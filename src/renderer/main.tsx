@@ -459,7 +459,13 @@ function App() {
         <div className="inspector">
           <div className="paneHeader">Inspector</div>
           {runGraph ? (
-            <RunInspector graph={runGraph} onApprove={(nodeId, decision) => window.anyHarness.resolveApproval({ runId: runGraph.run.id, nodeId, decision })} />
+            <RunInspector
+              graph={runGraph}
+              onApprove={(nodeId, decision) => window.anyHarness.resolveApproval({ runId: runGraph.run.id, nodeId, decision })}
+              onCancel={() => window.anyHarness.cancelRun({ runId: runGraph.run.id, reason: "Canceled from UI" })}
+              onRetry={(nodeId) => window.anyHarness.retryNode({ runId: runGraph.run.id, nodeId })}
+              onResume={(nodeId) => window.anyHarness.resumeFromNode({ runId: runGraph.run.id, nodeId })}
+            />
           ) : (
             <div className="empty">No run selected.</div>
           )}
@@ -776,18 +782,30 @@ function topologicalLayoutOrder(graph: UiWorkflowGraph) {
 
 function RunInspector({
   graph,
-  onApprove
+  onApprove,
+  onCancel,
+  onRetry,
+  onResume
 }: {
   graph: RunGraphSnapshot;
   onApprove: (nodeId: string, decision: "approved" | "rejected") => void;
+  onCancel: () => void;
+  onRetry: (nodeId: string) => void;
+  onResume: (nodeId: string) => void;
 }) {
   const waiting = graph.nodes.find((node) => node.status === "waiting");
+  const failed = graph.nodes.find((node) => node.status === "failed");
   const report = [...graph.events].reverse().find((event) => event.type === "artifact.created");
   return (
     <div className="inspectorBody">
       <div className="fieldPair">
         <span>{graph.run.status}</span>
         <small>{graph.run.id}</small>
+      </div>
+      <div className="approvalActions">
+        <Button type="danger" theme="borderless" onClick={onCancel} disabled={graph.run.status === "canceled" || graph.run.status === "succeeded"}>
+          Cancel run
+        </Button>
       </div>
       {waiting && (
         <div className="approvalBox">
@@ -798,6 +816,19 @@ function RunInspector({
             </Button>
             <Button icon={<IconClose />} onClick={() => onApprove(waiting.workflowNodeId, "rejected")} theme="solid" type="danger">
               Reject
+            </Button>
+          </div>
+        </div>
+      )}
+      {failed && (
+        <div className="approvalBox">
+          <strong>{failed.name}</strong>
+          <div className="approvalActions">
+            <Button onClick={() => onRetry(failed.workflowNodeId)} theme="solid" type="primary">
+              Retry node
+            </Button>
+            <Button onClick={() => onResume(failed.workflowNodeId)} theme="borderless">
+              Resume from here
             </Button>
           </div>
         </div>

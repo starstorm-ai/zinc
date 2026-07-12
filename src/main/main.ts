@@ -56,11 +56,17 @@ ipcMain.handle("runs:list", () => runService.listRuns());
 ipcMain.handle("runs:getGraph", (_event, runId: string) => runService.getRunGraph(runId));
 ipcMain.handle("runs:retryNode", (_event, input: { runId: string; nodeId: string }) => runService.retryNode(input.runId, input.nodeId));
 ipcMain.handle("runs:resumeFromNode", (_event, input: { runId: string; nodeId: string }) => runService.resumeFromNode(input.runId, input.nodeId));
+ipcMain.handle("runs:cancel", (_event, input: { runId: string; reason?: string }) => runService.cancelRun(input.runId, input.reason));
 ipcMain.handle("runs:resolveApproval", (_event, input: { runId: string; nodeId: string; decision: "approved" | "rejected" }) =>
   runService.resolveApproval(input.runId, input.nodeId, input.decision)
 );
 ipcMain.handle("agents:detect", () => agentService.detectAgents());
 ipcMain.handle("git:inspect", (_event, repoPath: string) => gitService.inspectRepository(repoPath));
+ipcMain.handle("git:exportPatch", (_event, input: { repoPath: string; outputPath: string }) => gitService.exportPatch(input));
+ipcMain.handle("git:applyPatch", (_event, input: { repoPath: string; patchPath: string; check?: boolean }) => gitService.applyPatch(input));
+ipcMain.handle("git:mergeWorktree", (_event, input: { targetRepoPath: string; worktreePath: string; strategy?: "gitMerge" | "applyPatch" }) =>
+  gitService.mergeWorktree(input)
+);
 
 runService.events.on("event", (event) => {
   mainWindow?.webContents.send("runs:event", event);

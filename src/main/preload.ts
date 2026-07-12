@@ -10,9 +10,13 @@ const api = {
   getRunGraph: (runId: string) => ipcRenderer.invoke("runs:getGraph", runId),
   retryNode: (input: unknown) => ipcRenderer.invoke("runs:retryNode", input),
   resumeFromNode: (input: unknown) => ipcRenderer.invoke("runs:resumeFromNode", input),
+  cancelRun: (input: unknown) => ipcRenderer.invoke("runs:cancel", input),
   resolveApproval: (input: unknown) => ipcRenderer.invoke("runs:resolveApproval", input),
   detectAgents: () => ipcRenderer.invoke("agents:detect"),
   inspectGit: (repoPath: string) => ipcRenderer.invoke("git:inspect", repoPath),
+  exportPatch: (input: unknown) => ipcRenderer.invoke("git:exportPatch", input),
+  applyPatch: (input: unknown) => ipcRenderer.invoke("git:applyPatch", input),
+  mergeWorktree: (input: unknown) => ipcRenderer.invoke("git:mergeWorktree", input),
   onRunEvent: (callback: (event: unknown) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
     ipcRenderer.on("runs:event", listener);

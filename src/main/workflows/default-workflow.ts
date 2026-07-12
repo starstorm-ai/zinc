@@ -11,7 +11,7 @@ export function createDefaultWorkflowGraph(): UiWorkflowGraph {
     settings: {
       maxConcurrency: 2,
       defaultTimeoutSec: 60,
-      workspaceMode: "shared"
+      workspaceMode: "isolatedPerRun"
     },
     nodes: [
       { id: "start", type: "start", name: "Start", config: {}, x: 60, y: 160 },

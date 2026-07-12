@@ -54,6 +54,26 @@ export class RunService {
       }
       return record;
     });
+    try {
+      const workspace = await this.git.prepareRunWorkspace({
+        runId: run.id,
+        repoPath,
+        mode: version.dslJson.settings.workspaceMode,
+        allowDirty: true
+      });
+      await this.store.mutate((data) => {
+        const savedRun = data.runs.find((item) => item.id === run.id);
+        if (savedRun) savedRun.workspaceRoot = workspace.worktrees[0]?.path ?? workspace.rootPath;
+      });
+      await this.addEvent(run.id, undefined, "workspace.prepared", {
+        mode: workspace.mode,
+        rootPath: workspace.rootPath,
+        worktrees: workspace.worktrees,
+        baseHeadSha: workspace.baseHeadSha
+      });
+    } catch (error) {
+      await this.addEvent(run.id, undefined, "workspace.warning", { message: error instanceof Error ? error.message : String(error) });
+    }
     void this.startRun(run.id);
     return run;
   }
@@ -80,10 +100,19 @@ export class RunService {
   async resolveApproval(runId: string, nodeId: string, decision: "approved" | "rejected") {
     await this.addEvent(runId, nodeId, "approval.resolved", { decision });
     if (decision === "rejected") {
+      await this.updateNode(runId, nodeId, "RESOLVE_WAIT");
+      await this.updateNode(runId, nodeId, "FAIL", undefined, `Approval rejected at ${nodeId}`);
       await this.failRun(runId, `Approval rejected at ${nodeId}`);
       return;
     }
+    const graph = await this.getRunGraph(runId);
+    const workflowNode = graph.workflow.nodes.find((node) => node.id === nodeId);
     await this.updateNode(runId, nodeId, "RESOLVE_WAIT");
+    if (workflowNode && workflowNode.type !== "approval") {
+      await this.ensureRunCanContinue(runId);
+      void this.executeNode(runId, workflowNode).then(() => this.continueRun(runId));
+      return;
+    }
     await this.updateNode(runId, nodeId, "SUCCEED", { decision });
     await this.updateRun(runId, "UNWAIT");
     void this.continueRun(runId);
@@ -101,6 +130,20 @@ export class RunService {
     await this.addEvent(runId, nodeId, "run.resume_from_node.requested", {});
     await this.ensureRunCanContinue(runId);
     void this.continueRun(runId);
+  }
+
+  async cancelRun(runId: string, reason = "User requested cancel") {
+    await this.addEvent(runId, undefined, "run.cancel.requested", { reason });
+    await this.updateRun(runId, "CANCEL");
+    await this.agents.stopRun(runId, reason);
+    await this.store.mutate((data) => {
+      for (const node of data.runNodes.filter((item) => item.runId === runId && (item.status === "running" || item.status === "waiting"))) {
+        node.status = "canceled";
+        node.endedAt = nowIso();
+      }
+    });
+    await this.updateRun(runId, "CANCELED");
+    await this.addEvent(runId, undefined, "run.canceled", { reason });
   }
 
   private async startRun(runId: string) {
@@ -123,6 +166,7 @@ export class RunService {
 
   private async continueRun(runId: string): Promise<void> {
     const snapshot = await this.getRunGraph(runId);
+    if (snapshot.run.status === "canceling" || snapshot.run.status === "canceled") return;
     const runnable = nextReadyNodes(snapshot.workflow, snapshot.nodes, snapshot.events, snapshot.workflow.settings.maxConcurrency);
     if (runnable.length === 0) {
       const hasWaiting = snapshot.nodes.some((node) => node.status === "waiting");
@@ -143,6 +187,7 @@ export class RunService {
   }
 
   private async executeNode(runId: string, node: WorkflowNode) {
+    if ((await this.getRunGraph(runId)).run.status === "canceling") return;
     await this.updateNode(runId, node.id, "READY");
     await this.updateNode(runId, node.id, "START");
     await this.addEvent(runId, node.id, "node.started", { name: node.name, type: node.type });
@@ -222,6 +267,28 @@ export class RunService {
     const graph = await this.getRunGraph(runId);
     const commandConfig = node.config.command as { command?: string; args?: string[] } | undefined;
     if (!commandConfig?.command) throw new Error("Missing shell command");
+    const permission = evaluateCommandPermission(node, commandConfig, graph.events);
+    await this.addEvent(runId, node.id, "command.prepared", {
+      command: commandConfig.command,
+      args: (commandConfig.args ?? []).map(redactValue),
+      envKeys: readEnvConfig(node).map((item) => item.name),
+      destructive: permission.destructive,
+      policy: permission.policy
+    });
+    if (permission.decision === "deny") {
+      throw new Error(`Command blocked by destructive command policy: ${commandConfig.command}`);
+    }
+    if (permission.decision === "ask") {
+      await this.addEvent(runId, node.id, "approval.requested", {
+        kind: "command",
+        message: `Approve command: ${commandConfig.command} ${(commandConfig.args ?? []).join(" ")}`,
+        options: ["approved", "rejected"],
+        destructive: permission.destructive
+      });
+      await this.updateNode(runId, node.id, "WAIT");
+      await this.updateRun(runId, "WAIT");
+      return;
+    }
     const result = await this.agents.runAgent({
       runId,
       nodeId: node.id,
@@ -237,6 +304,7 @@ export class RunService {
       prompt: "",
       cwd: graph.run.workspaceRoot,
       timeoutSec: node.timeoutSec ?? graph.workflow.settings.defaultTimeoutSec,
+      env: envConfigToRecord(readEnvConfig(node)),
       onEvent: (event) => {
         void this.addEvent(runId, node.id, `node.${event.type}`, { chunk: event.chunk });
       }
@@ -252,6 +320,13 @@ export class RunService {
     await this.addEvent(runId, nodeId, "node.completed", { outputJson });
     const graph = await this.getRunGraph(runId);
     try {
+      const checkpoint = await this.git.createCheckpoint({
+        runId,
+        nodeId,
+        repoPath: graph.run.workspaceRoot,
+        label: `${nodeId}-completed`
+      });
+      await this.addEvent(runId, nodeId, "checkpoint.created", checkpoint);
       const diff = await this.git.getDiff(graph.run.workspaceRoot);
       if (diff.files.length > 0) await this.addEvent(runId, nodeId, "workspace.diff.created", diff);
     } catch {
@@ -539,6 +614,54 @@ function isTerminal(status: NodeStatus) {
 
 function countEvents(events: RunEvent[], nodeId: string, type: string) {
   return events.filter((event) => event.nodeId === nodeId && event.type === type).length;
+}
+
+function evaluateCommandPermission(
+  node: WorkflowNode,
+  commandConfig: { command?: string; args?: string[] },
+  events: RunEvent[]
+): { destructive: boolean; policy: "deny" | "ask" | "allow"; decision: "deny" | "ask" | "allow" } {
+  const permissions = (node.config.permissions as { destructiveCommands?: "deny" | "ask" | "allow"; requiresApproval?: boolean } | undefined) ?? {};
+  const policy = permissions.destructiveCommands ?? "ask";
+  const commandLine = [commandConfig.command, ...(commandConfig.args ?? [])].filter(Boolean).join(" ");
+  const destructive = isDestructiveCommand(commandLine);
+  const approved = events.some((event) => event.nodeId === node.id && event.type === "approval.resolved" && (event.payload as { decision?: string }).decision === "approved");
+  if (approved) return { destructive, policy, decision: "allow" };
+  if (permissions.requiresApproval || destructive) {
+    if (policy === "allow" && !permissions.requiresApproval) return { destructive, policy, decision: "allow" };
+    return { destructive, policy, decision: policy === "deny" ? "deny" : "ask" };
+  }
+  return { destructive, policy, decision: "allow" };
+}
+
+function isDestructiveCommand(commandLine: string) {
+  return [
+    /\brm\s+(-[a-zA-Z]*r|-[a-zA-Z]*f|-[a-zA-Z]*rf|-[a-zA-Z]*fr)/i,
+    /\bRemove-Item\b.*\b-Recurse\b/i,
+    /\bdel\b.*\/s/i,
+    /\bgit\s+reset\s+--hard\b/i,
+    /\bgit\s+clean\b.*-[a-zA-Z]*f/i,
+    /\bgit\s+push\b/i,
+    /\bnpm\s+publish\b/i
+  ].some((pattern) => pattern.test(commandLine));
+}
+
+function readEnvConfig(node: WorkflowNode) {
+  return ((node.config.env as Array<{ name: string; value?: string; secretRef?: string; inherit?: boolean }> | undefined) ?? []).filter((item) => item.name);
+}
+
+function envConfigToRecord(env: Array<{ name: string; value?: string; secretRef?: string; inherit?: boolean }>) {
+  const result: Record<string, string> = {};
+  for (const item of env) {
+    if (item.secretRef) continue;
+    if (item.inherit && process.env[item.name]) result[item.name] = String(process.env[item.name]);
+    else if (item.value !== undefined) result[item.name] = item.value;
+  }
+  return result;
+}
+
+function redactValue(value: string) {
+  return /token|secret|password|key/i.test(value) ? "[REDACTED]" : value;
 }
 
 function delay(ms: number) {

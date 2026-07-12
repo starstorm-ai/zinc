@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import type { AgentProfile } from "../../shared/types";
 import type { JsonStore } from "../store/json-store";
 
@@ -9,6 +9,7 @@ export interface AgentRunInput {
   prompt: string;
   cwd: string;
   timeoutSec: number;
+  env?: Record<string, string>;
   onEvent: (event: { type: "stdout" | "stderr" | "message"; chunk: string }) => void;
 }
 
@@ -22,6 +23,8 @@ export interface AgentRunResult {
 }
 
 export class AgentAdapterService {
+  private readonly sessions = new Map<string, { runId: string; nodeId: string; child?: ChildProcess; canceled: boolean }>();
+
   constructor(private readonly store: JsonStore) {}
 
   async listProfiles() {
@@ -41,13 +44,34 @@ export class AgentAdapterService {
   }
 
   async runAgent(input: AgentRunInput): Promise<AgentRunResult> {
+    const sessionId = `${input.runId}:${input.nodeId}:${Date.now()}`;
+    this.sessions.set(sessionId, { runId: input.runId, nodeId: input.nodeId, canceled: false });
     if (input.profile.type === "fake") {
-      return this.runFakeAgent(input);
+      try {
+        return await this.runFakeAgent(input, sessionId);
+      } finally {
+        this.sessions.delete(sessionId);
+      }
     }
-    return this.runExternalAgent(input);
+    try {
+      return await this.runExternalAgent(input, sessionId);
+    } finally {
+      this.sessions.delete(sessionId);
+    }
   }
 
-  private async runFakeAgent(input: AgentRunInput): Promise<AgentRunResult> {
+  async stopRun(runId: string, reason = "canceled") {
+    await Promise.all(
+      [...this.sessions.entries()]
+        .filter(([, session]) => session.runId === runId)
+        .map(async ([, session]) => {
+          session.canceled = true;
+          if (session.child?.pid) await killProcessTree(session.child.pid, reason);
+        })
+    );
+  }
+
+  private async runFakeAgent(input: AgentRunInput, sessionId: string): Promise<AgentRunResult> {
     const lines = [
       `Harness context: run=${input.runId} node=${input.nodeId}`,
       `Prompt received: ${input.prompt}`,
@@ -55,6 +79,9 @@ export class AgentAdapterService {
       "Generated a prototype plan and handed off to verification."
     ];
     for (const line of lines) {
+      if (this.sessions.get(sessionId)?.canceled) {
+        return { exitCode: null, processStatus: "canceled", outputText: lines.join("\n"), agentReportedOutcome: "unknown" };
+      }
       input.onEvent({ type: "stdout", chunk: `${line}\n` });
       await delay(180);
     }
@@ -67,7 +94,7 @@ export class AgentAdapterService {
     };
   }
 
-  private async runExternalAgent(input: AgentRunInput): Promise<AgentRunResult> {
+  private async runExternalAgent(input: AgentRunInput, sessionId: string): Promise<AgentRunResult> {
     const prompt = withHarnessInstructions(input.prompt, input.runId, input.nodeId);
     const args =
       input.profile.type === "codex"
@@ -75,7 +102,10 @@ export class AgentAdapterService {
         : input.profile.type === "generic" && !input.prompt
           ? input.profile.defaultArgs
           : [...input.profile.defaultArgs, prompt];
-    return runProcess(input.profile.commandPath, args, input.cwd, input.timeoutSec, input.onEvent);
+    return runProcess(input.profile.commandPath, args, input.cwd, input.timeoutSec, withSafeEnv(input), input.onEvent, (child) => {
+      const session = this.sessions.get(sessionId);
+      if (session) session.child = child;
+    });
   }
 }
 
@@ -94,16 +124,21 @@ function runProcess(
   args: string[],
   cwd: string,
   timeoutSec: number,
-  onEvent: AgentRunInput["onEvent"]
+  env: Record<string, string>,
+  onEvent: AgentRunInput["onEvent"],
+  onChild: (child: ChildProcess) => void
 ): Promise<AgentRunResult> {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let timedOut = false;
-    const child = spawn(command, args, { cwd, shell: false, env: process.env });
+    let canceled = false;
+    onEvent({ type: "message", chunk: `Starting ${command} ${args.map(redactValue).join(" ")}\n` });
+    const child = spawn(command, args, { cwd, shell: false, env, detached: process.platform !== "win32" });
+    onChild(child);
     const timeout = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      if (child.pid) void killProcessTree(child.pid, "timeout");
     }, timeoutSec * 1000);
     child.stdout.on("data", (buffer: Buffer) => {
       const chunk = buffer.toString();
@@ -123,11 +158,14 @@ function runProcess(
       clearTimeout(timeout);
       resolve({
         exitCode: code,
-        processStatus: timedOut ? "timed_out" : code === 0 ? "completed" : "failed",
+        processStatus: canceled ? "canceled" : timedOut ? "timed_out" : code === 0 ? "completed" : "failed",
         outputText: stdout,
         errorText: stderr,
         agentReportedOutcome: "unknown"
       });
+    });
+    child.on("exit", (_code, signal) => {
+      if (signal) canceled = signal === "SIGTERM" || signal === "SIGKILL";
     });
   });
 }
@@ -142,4 +180,50 @@ function commandExists(command: string) {
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withSafeEnv(input: AgentRunInput) {
+  const allowedKeys = new Set(["PATH", "Path", "HOME", "USERPROFILE", "TEMP", "TMP", "SystemRoot", "ComSpec", "APPDATA", "LOCALAPPDATA"]);
+  const safe: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value && allowedKeys.has(key)) safe[key] = value;
+  }
+  for (const [key, value] of Object.entries(input.profile.defaultEnv ?? {})) safe[key] = value;
+  for (const [key, value] of Object.entries(input.env ?? {})) safe[key] = value;
+  return safe;
+}
+
+function redactValue(value: string) {
+  if (/token|secret|password|key/i.test(value)) return "[REDACTED]";
+  return value;
+}
+
+function killProcessTree(pid: number, reason: string) {
+  return new Promise<void>((resolve) => {
+    if (process.platform === "win32") {
+      const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { shell: false });
+      killer.on("close", () => resolve());
+      killer.on("error", () => resolve());
+      return;
+    }
+    try {
+      process.kill(-pid, "SIGTERM");
+      setTimeout(() => {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+        resolve();
+      }, 1200);
+    } catch {
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // Already gone.
+      }
+      resolve();
+    }
+    void reason;
+  });
 }
