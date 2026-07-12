@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Check, GitBranch, Play, RefreshCw, Save, Shield, SquareTerminal, Upload, X } from "lucide-react";
+import { Button, Input, TextArea } from "@douyinfe/semi-ui";
+import {
+  IconBranch,
+  IconClose,
+  IconPlay,
+  IconRefresh,
+  IconSave,
+  IconShield,
+  IconTerminal,
+  IconTickCircle,
+  IconUpload
+} from "@douyinfe/semi-icons";
 import type {
   AgentProfile,
   RunEvent,
@@ -137,25 +148,18 @@ function App() {
           <div className="subtle">Local AI coding workflow orchestrator</div>
         </div>
         <div className="topActions">
-          <button className="iconButton" onClick={validateDraft} title="Validate workflow">
-            <Check size={18} />
-          </button>
-          <button className="iconButton" onClick={saveDraft} title="Save draft">
-            <Save size={18} />
-          </button>
-          <button className="iconButton" onClick={publishDraft} title="Publish immutable version">
-            <Upload size={18} />
-          </button>
-          <button className="primaryButton" onClick={runWorkflow}>
-            <Play size={17} />
+          <Button icon={<IconTickCircle />} onClick={validateDraft} title="Validate workflow" theme="borderless" />
+          <Button icon={<IconSave />} onClick={saveDraft} title="Save draft" theme="borderless" />
+          <Button icon={<IconUpload />} onClick={publishDraft} title="Publish immutable version" theme="borderless" />
+          <Button icon={<IconPlay />} onClick={runWorkflow} theme="solid" type="primary">
             Run
-          </button>
+          </Button>
         </div>
       </header>
 
       <main className="workspace">
         <aside className="leftRail">
-          <SectionTitle icon={<GitBranch size={16} />} label="Workflows" />
+          <SectionTitle icon={<IconBranch />} label="Workflows" />
           {workflows.map((workflow) => (
             <button
               key={workflow.id}
@@ -170,7 +174,7 @@ function App() {
             </button>
           ))}
 
-          <SectionTitle icon={<Shield size={16} />} label="Agents" />
+          <SectionTitle icon={<IconShield />} label="Agents" />
           <div className="agentList">
             {agents.map((agent) => (
               <div className="agentRow" key={agent.profile.id}>
@@ -188,11 +192,11 @@ function App() {
           <div className="runInputs">
             <label>
               Task
-              <input value={task} onChange={(event) => setTask(event.target.value)} />
+              <Input value={task} onChange={setTask} />
             </label>
             <label>
               Repo
-              <input value={repoPath} onChange={(event) => setRepoPath(event.target.value)} />
+              <Input value={repoPath} onChange={setRepoPath} />
             </label>
           </div>
           <WorkflowCanvas
@@ -209,22 +213,23 @@ function App() {
         </section>
 
         <aside className="rightRail">
-          <SectionTitle icon={<SquareTerminal size={16} />} label="Node Config" />
+          <SectionTitle icon={<IconTerminal />} label="Node Config" />
           {selectedNode && (
             <>
               <div className="fieldPair">
                 <span>{selectedNode.name}</span>
                 <small>{selectedNode.type}</small>
               </div>
-              <textarea
+              <TextArea
                 className="jsonEditor"
+                autosize={false}
                 value={JSON.stringify(selectedNode.config, null, 2)}
-                onChange={(event) => updateSelectedNodeConfig(event.target.value)}
+                onChange={updateSelectedNodeConfig}
               />
             </>
           )}
 
-          <SectionTitle icon={<RefreshCw size={16} />} label="Runs" />
+          <SectionTitle icon={<IconRefresh />} label="Runs" />
           <div className="runList">
             {runs.map((run) => (
               <button
@@ -340,14 +345,12 @@ function RunInspector({
         <div className="approvalBox">
           <strong>{waiting.name}</strong>
           <div className="approvalActions">
-            <button className="primaryButton" onClick={() => onApprove(waiting.workflowNodeId, "approved")}>
-              <Check size={16} />
+            <Button icon={<IconTickCircle />} onClick={() => onApprove(waiting.workflowNodeId, "approved")} theme="solid" type="primary">
               Approve
-            </button>
-            <button className="dangerButton" onClick={() => onApprove(waiting.workflowNodeId, "rejected")}>
-              <X size={16} />
+            </Button>
+            <Button icon={<IconClose />} onClick={() => onApprove(waiting.workflowNodeId, "rejected")} theme="solid" type="danger">
               Reject
-            </button>
+            </Button>
           </div>
         </div>
       )}

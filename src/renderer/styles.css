@@ -1,3 +1,5 @@
+@import "../../node_modules/@douyinfe/semi-ui/dist/css/semi.min.css";
+
 :root {
   color: #e8edf7;
   background: #10141b;
@@ -14,9 +16,7 @@ body {
   overflow: hidden;
 }
 
-button,
-input,
-textarea {
+button {
   font: inherit;
 }
 
@@ -59,44 +59,12 @@ small {
   align-items: center;
 }
 
-.iconButton,
-.primaryButton,
-.dangerButton,
 .listRow,
 .runRow {
   border: 1px solid #30394a;
   color: #e8edf7;
   background: #1a202b;
   cursor: pointer;
-}
-
-.iconButton {
-  width: 38px;
-  height: 38px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 7px;
-}
-
-.primaryButton,
-.dangerButton {
-  height: 38px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  border-radius: 7px;
-  font-weight: 650;
-}
-
-.primaryButton {
-  background: #2f6fed;
-  border-color: #3e7fff;
-}
-
-.dangerButton {
-  background: #7f2637;
-  border-color: #a63348;
 }
 
 .workspace {
@@ -200,16 +168,6 @@ label {
   font-weight: 650;
 }
 
-input,
-textarea {
-  width: 100%;
-  border: 1px solid #30394a;
-  border-radius: 7px;
-  background: #151b25;
-  color: #eef4ff;
-  padding: 9px 10px;
-}
-
 .canvas {
   position: relative;
   overflow: auto;
@@ -304,6 +262,17 @@ textarea {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.runInputs .semi-input-wrapper,
+.jsonEditor.semi-input-textarea-wrapper {
+  background: #151b25;
+  border-color: #30394a;
+}
+
+.runInputs .semi-input,
+.jsonEditor .semi-input-textarea {
+  color: #eef4ff;
 }
 
 .bottomPane {
