@@ -1,10 +1,11 @@
 import type { UiWorkflowGraph, WorkflowDsl, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
-import type { JsonStore } from "../store/json-store";
+import type { StorePort } from "../ports";
+import { validateWorkflowDslStrict } from "./workflow-validator";
 
 export class WorkflowService {
-  constructor(private readonly store: JsonStore) {}
+  constructor(private readonly store: StorePort) {}
 
   async ensureSeed() {
     await this.store.mutate((data) => {
@@ -92,44 +93,5 @@ export function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
 }
 
 export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const nodeIds = new Set<string>();
-  for (const node of dsl.nodes) {
-    if (nodeIds.has(node.id)) errors.push(`Duplicate node id: ${node.id}`);
-    nodeIds.add(node.id);
-    if (node.type === "agent") {
-      if (!node.config.agentProfileId) errors.push(`${node.id}: agentProfileId is required`);
-      const prompt = node.config.prompt as { template?: string } | undefined;
-      if (!prompt?.template) errors.push(`${node.id}: prompt.template is required`);
-    }
-    if ((node.type === "shell" || node.type === "verify") && !(node.config.command as { command?: string } | undefined)?.command) {
-      errors.push(`${node.id}: shell command is required`);
-    }
-    if (node.type === "loop") {
-      const maxIterations = Number(node.config.maxIterations ?? 0);
-      if (!maxIterations) errors.push(`${node.id}: loop requires maxIterations`);
-      if (!node.config.condition) errors.push(`${node.id}: loop requires condition`);
-    }
-    if (node.type === "parallel" && dsl.edges.filter((edge) => edge.from === node.id).length < 2) {
-      warnings.push(`${node.id}: parallel nodes are most useful with two or more outgoing branches`);
-    }
-    if (node.type === "join" && dsl.edges.filter((edge) => edge.to === node.id).length < 2) {
-      warnings.push(`${node.id}: join nodes are most useful with two or more incoming branches`);
-    }
-  }
-  const startNodes = dsl.nodes.filter((node) => node.type === "start");
-  if (startNodes.length !== 1) errors.push("Workflow must have exactly one start node");
-  for (const edge of dsl.edges) {
-    if (!nodeIds.has(edge.from)) errors.push(`Edge ${edge.id} has unknown from node ${edge.from}`);
-    if (!nodeIds.has(edge.to)) errors.push(`Edge ${edge.id} has unknown to node ${edge.to}`);
-  }
-  for (const node of dsl.nodes.filter((item) => item.type === "if")) {
-    const outlets = dsl.edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet);
-    if (!outlets.includes("true") || !outlets.includes("false")) errors.push(`${node.id}: if node requires true and false outlets`);
-  }
-  if (dsl.settings.workspaceMode === "shared" && dsl.nodes.some((node) => node.type === "parallel")) {
-    warnings.push("Parallel workflows should use isolatedPerBranch workspaces.");
-  }
-  return { ok: errors.length === 0, errors, warnings };
+  return validateWorkflowDslStrict(dsl);
 }

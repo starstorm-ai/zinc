@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { AgentProfile } from "../../shared/types";
-import type { JsonStore } from "../store/json-store";
+import type { AgentRuntimePort, StorePort } from "../ports";
 
 export interface AgentRunInput {
   runId: string;
@@ -25,7 +25,10 @@ export interface AgentRunResult {
 export class AgentAdapterService {
   private readonly sessions = new Map<string, { runId: string; nodeId: string; child?: ChildProcess; canceled: boolean }>();
 
-  constructor(private readonly store: JsonStore) {}
+  constructor(
+    private readonly store: StorePort,
+    private readonly agentRuntime: AgentRuntimePort
+  ) {}
 
   async listProfiles() {
     const data = await this.store.load();
@@ -37,7 +40,7 @@ export class AgentAdapterService {
     return Promise.all(
       profiles.map(async (profile) => ({
         profile,
-        installed: profile.type === "fake" ? true : await commandExists(profile.commandPath),
+        installed: profile.type === "generic" ? await commandExists(profile.commandPath) : true,
         modes: profile.supportedModes
       }))
     );
@@ -72,36 +75,23 @@ export class AgentAdapterService {
   }
 
   private async runFakeAgent(input: AgentRunInput, sessionId: string): Promise<AgentRunResult> {
-    const lines = [
-      `Harness context: run=${input.runId} node=${input.nodeId}`,
-      `Prompt received: ${input.prompt}`,
-      "Thinking through the local workflow...",
-      "Generated a prototype plan and handed off to verification."
-    ];
-    for (const line of lines) {
-      if (this.sessions.get(sessionId)?.canceled) {
-        return { exitCode: null, processStatus: "canceled", outputText: lines.join("\n"), agentReportedOutcome: "unknown" };
-      }
-      input.onEvent({ type: "stdout", chunk: `${line}\n` });
-      await delay(180);
+    const controller = new AbortController();
+    const watcher = setInterval(() => {
+      if (this.sessions.get(sessionId)?.canceled) controller.abort();
+    }, 50);
+    try {
+      return await this.agentRuntime.run(input, controller.signal);
+    } finally {
+      clearInterval(watcher);
     }
-    return {
-      exitCode: 0,
-      processStatus: "completed",
-      outputText: lines.join("\n"),
-      agentReportedOutcome: "success",
-      summary: "Fake agent completed successfully and reported through the Harness protocol."
-    };
   }
 
   private async runExternalAgent(input: AgentRunInput, sessionId: string): Promise<AgentRunResult> {
+    if (input.profile.type !== "generic") {
+      return this.runFakeAgent(input, sessionId);
+    }
     const prompt = withHarnessInstructions(input.prompt, input.runId, input.nodeId);
-    const args =
-      input.profile.type === "codex"
-        ? ["exec", prompt, ...input.profile.defaultArgs]
-        : input.profile.type === "generic" && !input.prompt
-          ? input.profile.defaultArgs
-          : [...input.profile.defaultArgs, prompt];
+    const args = !input.prompt ? input.profile.defaultArgs : [...input.profile.defaultArgs, prompt];
     return runProcess(input.profile.commandPath, args, input.cwd, input.timeoutSec, withSafeEnv(input), input.onEvent, (child) => {
       const session = this.sessions.get(sessionId);
       if (session) session.child = child;
@@ -176,10 +166,6 @@ function commandExists(command: string) {
     probe.on("close", (code) => resolve(code === 0));
     probe.on("error", () => resolve(false));
   });
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function withSafeEnv(input: AgentRunInput) {

@@ -3,16 +3,23 @@ import path from "node:path";
 import { JsonStore } from "./store/json-store";
 import { WorkflowService } from "./workflows/workflow-service";
 import { AgentAdapterService } from "./agents/agent-adapter-service";
+import { MockAgentRuntime } from "./agents/mock-agent-runtime";
 import { GitService } from "./git/git-service";
 import { RunService } from "./runs/run-service";
+import { ShellRunnerService } from "./shell/shell-runner-service";
+import { HarnessRuntimeService } from "./harness/harness-runtime-service";
+import { z } from "zod";
+import type { UiWorkflowGraph } from "../shared/types";
 
 let mainWindow: BrowserWindow | undefined;
 
 const store = new JsonStore();
 const workflowService = new WorkflowService(store);
-const agentService = new AgentAdapterService(store);
+const agentService = new AgentAdapterService(store, new MockAgentRuntime());
 const gitService = new GitService();
-const runService = new RunService(store, workflowService, agentService, gitService);
+const shellService = new ShellRunnerService();
+const harnessRuntime = new HarnessRuntimeService();
+const runService = new RunService(store, workflowService, agentService, gitService, shellService, harnessRuntime);
 
 async function createWindow() {
   await workflowService.ensureSeed();
@@ -47,18 +54,27 @@ app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) void createWindow();
 });
 
-ipcMain.handle("workflows:list", () => workflowService.listWorkflows());
-ipcMain.handle("workflows:updateDraft", (_event, workflowId: string, graph) => workflowService.updateDraft(workflowId, graph));
-ipcMain.handle("workflows:validate", (_event, graph) => workflowService.validateGraph(graph));
-ipcMain.handle("workflows:publish", (_event, workflowId: string) => workflowService.publish(workflowId));
-ipcMain.handle("runs:createAndStart", (_event, input) => runService.createAndStart(input));
+ipcMain.handle("workflows:list", safeHandle(z.tuple([]), () => workflowService.listWorkflows()));
+ipcMain.handle("workflows:updateDraft", safeHandle(z.tuple([z.string(), z.unknown()]), ([workflowId, graph]) => workflowService.updateDraft(workflowId, graph as UiWorkflowGraph)));
+ipcMain.handle("workflows:validate", safeHandle(z.tuple([z.unknown()]), ([graph]) => workflowService.validateGraph(graph as UiWorkflowGraph)));
+ipcMain.handle("workflows:publish", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.publish(workflowId)));
+ipcMain.handle(
+  "runs:createAndStart",
+  safeHandle(z.tuple([z.object({ workflowId: z.string(), inputJson: z.record(z.unknown()) })]), ([input]) => runService.createAndStart(input))
+);
 ipcMain.handle("runs:list", () => runService.listRuns());
-ipcMain.handle("runs:getGraph", (_event, runId: string) => runService.getRunGraph(runId));
-ipcMain.handle("runs:retryNode", (_event, input: { runId: string; nodeId: string }) => runService.retryNode(input.runId, input.nodeId));
-ipcMain.handle("runs:resumeFromNode", (_event, input: { runId: string; nodeId: string }) => runService.resumeFromNode(input.runId, input.nodeId));
-ipcMain.handle("runs:cancel", (_event, input: { runId: string; reason?: string }) => runService.cancelRun(input.runId, input.reason));
-ipcMain.handle("runs:resolveApproval", (_event, input: { runId: string; nodeId: string; decision: "approved" | "rejected" }) =>
-  runService.resolveApproval(input.runId, input.nodeId, input.decision)
+ipcMain.handle("runs:getGraph", safeHandle(z.tuple([z.string()]), ([runId]) => runService.getRunGraph(runId)));
+ipcMain.handle("runs:retryNode", safeHandle(z.tuple([z.object({ runId: z.string(), nodeId: z.string() })]), ([input]) => runService.retryNode(input.runId, input.nodeId)));
+ipcMain.handle(
+  "runs:resumeFromNode",
+  safeHandle(z.tuple([z.object({ runId: z.string(), nodeId: z.string() })]), ([input]) => runService.resumeFromNode(input.runId, input.nodeId))
+);
+ipcMain.handle("runs:cancel", safeHandle(z.tuple([z.object({ runId: z.string(), reason: z.string().optional() })]), ([input]) => runService.cancelRun(input.runId, input.reason)));
+ipcMain.handle(
+  "runs:resolveApproval",
+  safeHandle(z.tuple([z.object({ runId: z.string(), nodeId: z.string(), decision: z.enum(["approved", "rejected"]) })]), ([input]) =>
+    runService.resolveApproval(input.runId, input.nodeId, input.decision)
+  )
 );
 ipcMain.handle("agents:detect", () => agentService.detectAgents());
 ipcMain.handle("git:inspect", (_event, repoPath: string) => gitService.inspectRepository(repoPath));
@@ -75,3 +91,21 @@ runService.events.on("event", (event) => {
 runService.events.on("updated", (runId) => {
   mainWindow?.webContents.send("runs:updated", runId);
 });
+
+function safeHandle<TArgs extends unknown[], TResult>(
+  schema: z.ZodType<TArgs>,
+  handler: (args: TArgs) => Promise<TResult> | TResult
+) {
+  return async (_event: Electron.IpcMainInvokeEvent, ...rawArgs: unknown[]) => {
+    const parsed = schema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return Promise.reject(Object.assign(new Error("Invalid IPC payload"), { code: "BAD_REQUEST", details: parsed.error.flatten() }));
+    }
+    try {
+      return await handler(parsed.data);
+    } catch (error) {
+      if (error instanceof Error) throw error;
+      throw new Error(String(error));
+    }
+  };
+}

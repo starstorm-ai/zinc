@@ -9,21 +9,20 @@ import type {
   WorkflowDsl,
   WorkflowNode
 } from "../../shared/types";
-import type { JsonStore } from "../store/json-store";
+import type { AgentServicePort, GitServicePort, HarnessRuntimePort, ShellRunnerPort, StorePort, WorkflowServicePort } from "../ports";
 import { createId, nowIso } from "../util/id";
 import { transitionNode, transitionRun } from "../state-machines/transition";
-import type { WorkflowService } from "../workflows/workflow-service";
-import type { AgentAdapterService } from "../agents/agent-adapter-service";
-import type { GitService } from "../git/git-service";
 
 export class RunService {
   readonly events = new EventEmitter();
 
   constructor(
-    private readonly store: JsonStore,
-    private readonly workflows: WorkflowService,
-    private readonly agents: AgentAdapterService,
-    private readonly git: GitService
+    private readonly store: StorePort,
+    private readonly workflows: WorkflowServicePort,
+    private readonly agents: AgentServicePort,
+    private readonly git: GitServicePort,
+    private readonly shell: ShellRunnerPort,
+    private readonly harness: HarnessRuntimePort
   ) {}
 
   async createAndStart(input: { workflowId: string; inputJson: Record<string, unknown> }) {
@@ -136,6 +135,7 @@ export class RunService {
     await this.addEvent(runId, undefined, "run.cancel.requested", { reason });
     await this.updateRun(runId, "CANCEL");
     await this.agents.stopRun(runId, reason);
+    await this.shell.stopRun(runId, reason);
     await this.store.mutate((data) => {
       for (const node of data.runNodes.filter((item) => item.runId === runId && (item.status === "running" || item.status === "waiting"))) {
         node.status = "canceled";
@@ -241,7 +241,8 @@ export class RunService {
     if (!profile) throw new Error(`Agent profile not found: ${String(node.config.agentProfileId)}`);
     const graph = await this.getRunGraph(runId);
     const promptConfig = node.config.prompt as { template?: string } | undefined;
-    const prompt = renderTemplate(promptConfig?.template ?? "", graph.run.inputJson);
+    const harnessSession = await this.harness.prepareNodeSession({ runId, nodeId: node.id, workspaceRoot: graph.run.workspaceRoot });
+    const prompt = `${renderTemplate(promptConfig?.template ?? "", graph.run.inputJson)}\n\n${harnessSession.instructions}`;
     const result = await this.agents.runAgent({
       runId,
       nodeId: node.id,
@@ -249,18 +250,24 @@ export class RunService {
       prompt,
       cwd: graph.run.workspaceRoot,
       timeoutSec: node.timeoutSec ?? graph.workflow.settings.defaultTimeoutSec,
+      env: harnessSession.env,
       onEvent: (event) => {
         void this.addEvent(runId, node.id, `node.${event.type}`, { chunk: event.chunk });
       }
     });
+    const harnessEvents = await this.harness.readNodeEvents({ runId, nodeId: node.id, reportDir: harnessSession.reportDir, token: harnessSession.token });
+    for (const event of harnessEvents) {
+      await this.addEvent(runId, node.id, harnessEventToRunEventType(event.type), event);
+    }
+    const done = [...harnessEvents].reverse().find((event) => event.type === "done") as { outcome?: "success" | "partial" | "blocked" | "failed"; summary?: string } | undefined;
     await this.addEvent(runId, node.id, "agent.reported", {
       processStatus: result.processStatus,
-      agentReportedOutcome: result.agentReportedOutcome,
-      summary: result.summary,
+      agentReportedOutcome: done?.outcome ?? result.agentReportedOutcome,
+      summary: done?.summary ?? result.summary,
       exitCode: result.exitCode
     });
     if (result.processStatus !== "completed") throw new Error(result.errorText || `Agent exited with ${result.processStatus}`);
-    await this.completeNode(runId, node.id, result);
+    await this.completeNode(runId, node.id, { ...result, agentReportedOutcome: done?.outcome ?? result.agentReportedOutcome });
   }
 
   private async executeShellNode(runId: string, node: WorkflowNode) {
@@ -289,34 +296,28 @@ export class RunService {
       await this.updateRun(runId, "WAIT");
       return;
     }
-    const result = await this.agents.runAgent({
+    const result = await this.shell.run({
       runId,
       nodeId: node.id,
-      profile: {
-        id: "generic-shell",
-        type: "generic",
-        name: "Generic Shell",
-        commandPath: commandConfig.command,
-        defaultArgs: commandConfig.args ?? [],
-        defaultEnv: {},
-        supportedModes: ["oneshot"]
-      },
-      prompt: "",
+      command: commandConfig.command,
+      args: commandConfig.args ?? [],
       cwd: graph.run.workspaceRoot,
       timeoutSec: node.timeoutSec ?? graph.workflow.settings.defaultTimeoutSec,
       env: envConfigToRecord(readEnvConfig(node)),
+      maxOutputBytes: Number(((node.config.output as { maxOutputBytes?: number } | undefined)?.maxOutputBytes) ?? 256000),
       onEvent: (event) => {
         void this.addEvent(runId, node.id, `node.${event.type}`, { chunk: event.chunk });
       }
     });
     const verificationStatus = result.processStatus === "completed" ? "passed" : "failed";
     await this.addEvent(runId, node.id, "verification.completed", { verificationStatus, exitCode: result.exitCode });
-    if (result.processStatus !== "completed") throw new Error(result.errorText || `Command failed with ${result.exitCode}`);
+    if (result.processStatus !== "completed") throw new Error(result.stderr || `Command failed with ${result.exitCode}`);
     await this.completeNode(runId, node.id, { ...result, verificationStatus });
   }
 
   private async completeNode(runId: string, nodeId: string, outputJson: unknown) {
     await this.updateNode(runId, nodeId, "SUCCEED", outputJson);
+    await this.updateNodeQuality(runId, nodeId, outputJson);
     await this.addEvent(runId, nodeId, "node.completed", { outputJson });
     const graph = await this.getRunGraph(runId);
     try {
@@ -430,6 +431,23 @@ export class RunService {
     this.events.emit("updated", runId);
   }
 
+  private async updateNodeQuality(runId: string, nodeId: string, outputJson: unknown) {
+    const output = (outputJson ?? {}) as {
+      processStatus?: RunNodeRecord["processStatus"];
+      agentReportedOutcome?: RunNodeRecord["agentReportedOutcome"];
+      verificationStatus?: RunNodeRecord["verificationStatus"];
+    };
+    await this.store.mutate((data) => {
+      const node = data.runNodes.find((item) => item.runId === runId && item.workflowNodeId === nodeId);
+      if (!node) return;
+      node.processStatus = output.processStatus ?? node.processStatus;
+      node.agentReportedOutcome = output.agentReportedOutcome ?? node.agentReportedOutcome;
+      node.verificationStatus = output.verificationStatus ?? node.verificationStatus;
+      node.qualityStatus = decideQualityStatus(node);
+    });
+    this.events.emit("updated", runId);
+  }
+
   private async skipNode(runId: string, nodeId: string, reason: string) {
     const graph = await this.getRunGraph(runId);
     const node = graph.nodes.find((item) => item.workflowNodeId === nodeId);
@@ -443,6 +461,10 @@ export class RunService {
     await this.store.mutate((data) => {
       for (const node of data.runNodes.filter((item) => item.runId === runId && unique.includes(item.workflowNodeId))) {
         node.status = node.type === "start" ? "succeeded" : "pending";
+        node.processStatus = undefined;
+        node.agentReportedOutcome = undefined;
+        node.verificationStatus = undefined;
+        node.qualityStatus = undefined;
         node.outputJson = undefined;
         node.errorJson = undefined;
         node.startedAt = undefined;
@@ -616,6 +638,14 @@ function countEvents(events: RunEvent[], nodeId: string, type: string) {
   return events.filter((event) => event.nodeId === nodeId && event.type === type).length;
 }
 
+function harnessEventToRunEventType(type: string) {
+  if (type === "done") return "agent.reported";
+  if (type === "metric") return "agent.metric.created";
+  if (type === "issue") return "agent.issue.created";
+  if (type === "artifact") return "artifact.created";
+  return "agent.report.created";
+}
+
 function evaluateCommandPermission(
   node: WorkflowNode,
   commandConfig: { command?: string; args?: string[] },
@@ -662,6 +692,15 @@ function envConfigToRecord(env: Array<{ name: string; value?: string; secretRef?
 
 function redactValue(value: string) {
   return /token|secret|password|key/i.test(value) ? "[REDACTED]" : value;
+}
+
+function decideQualityStatus(node: RunNodeRecord): RunNodeRecord["qualityStatus"] {
+  if (node.processStatus && node.processStatus !== "completed") return "failed";
+  if (node.verificationStatus === "failed") return "failed";
+  if (node.agentReportedOutcome === "blocked" || node.agentReportedOutcome === "partial") return "needs_review";
+  if (node.verificationStatus === "passed") return "passed";
+  if (node.agentReportedOutcome === "success" && !node.verificationStatus) return "needs_review";
+  return "unknown";
 }
 
 function delay(ms: number) {

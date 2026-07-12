@@ -121,6 +121,10 @@ export interface RunNodeRecord {
   type: WorkflowNodeType;
   status: NodeStatus;
   attempt: number;
+  processStatus?: "completed" | "failed" | "canceled" | "timed_out";
+  agentReportedOutcome?: "success" | "partial" | "blocked" | "failed" | "unknown";
+  verificationStatus?: "passed" | "failed" | "skipped" | "unknown";
+  qualityStatus?: "passed" | "failed" | "needs_review" | "unknown";
   outputJson?: unknown;
   errorJson?: unknown;
   startedAt?: string;
