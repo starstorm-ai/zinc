@@ -76,10 +76,13 @@ export interface UiWorkflowGraph {
   settings: WorkflowDsl["settings"];
 }
 
+export type WorkflowStatus = "draft" | "published" | "archived";
+
 export interface WorkflowRecord {
   id: string;
   name: string;
   description?: string;
+  status: WorkflowStatus;
   draftGraphJson: UiWorkflowGraph;
   createdAt: string;
   updatedAt: string;

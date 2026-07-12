@@ -1,10 +1,20 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 const api = {
-  listWorkflows: () => ipcRenderer.invoke("workflows:list"),
+  listWorkflows: (query?: unknown) => ipcRenderer.invoke("workflows:list", query),
+  createWorkflow: (input?: unknown) => ipcRenderer.invoke("workflows:create", input),
+  getWorkflow: (workflowId: string) => ipcRenderer.invoke("workflows:get", workflowId),
   updateWorkflowDraft: (workflowId: string, graph: unknown) => ipcRenderer.invoke("workflows:updateDraft", workflowId, graph),
+  renameWorkflow: (workflowId: string, input: unknown) => ipcRenderer.invoke("workflows:rename", workflowId, input),
+  duplicateWorkflow: (workflowId: string) => ipcRenderer.invoke("workflows:duplicate", workflowId),
+  archiveWorkflow: (workflowId: string) => ipcRenderer.invoke("workflows:archive", workflowId),
+  deleteWorkflow: (workflowId: string) => ipcRenderer.invoke("workflows:delete", workflowId),
   validateWorkflow: (graph: unknown) => ipcRenderer.invoke("workflows:validate", graph),
+  validateWorkflowDraft: (workflowId: string) => ipcRenderer.invoke("workflows:validateDraft", workflowId),
   publishWorkflow: (workflowId: string) => ipcRenderer.invoke("workflows:publish", workflowId),
+  listWorkflowVersions: (workflowId: string) => ipcRenderer.invoke("workflows:listVersions", workflowId),
+  exportWorkflow: (workflowId: string) => ipcRenderer.invoke("workflows:export", workflowId),
+  importWorkflow: (file: unknown) => ipcRenderer.invoke("workflows:import", file),
   createAndStartRun: (input: unknown) => ipcRenderer.invoke("runs:createAndStart", input),
   listRuns: () => ipcRenderer.invoke("runs:list"),
   getRunGraph: (runId: string) => ipcRenderer.invoke("runs:getGraph", runId),

@@ -54,10 +54,30 @@ app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) void createWindow();
 });
 
-ipcMain.handle("workflows:list", safeHandle(z.tuple([]), () => workflowService.listWorkflows()));
+ipcMain.handle("workflows:list", safeHandle(z.tuple([z.object({ includeArchived: z.boolean().optional() }).optional()]), ([query]) => workflowService.listWorkflows(query)));
+ipcMain.handle(
+  "workflows:create",
+  safeHandle(z.tuple([z.object({ name: z.string().optional(), description: z.string().optional(), graph: z.unknown().optional() }).optional()]), ([input]) =>
+    workflowService.createDraft(input ? { ...input, graph: input.graph as UiWorkflowGraph | undefined } : undefined)
+  )
+);
+ipcMain.handle("workflows:get", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.getWorkflow(workflowId)));
 ipcMain.handle("workflows:updateDraft", safeHandle(z.tuple([z.string(), z.unknown()]), ([workflowId, graph]) => workflowService.updateDraft(workflowId, graph as UiWorkflowGraph)));
+ipcMain.handle(
+  "workflows:rename",
+  safeHandle(z.tuple([z.string(), z.object({ name: z.string().optional(), description: z.string().optional() })]), ([workflowId, input]) =>
+    workflowService.renameWorkflow(workflowId, input)
+  )
+);
+ipcMain.handle("workflows:duplicate", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.duplicate(workflowId)));
+ipcMain.handle("workflows:archive", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.archive(workflowId)));
+ipcMain.handle("workflows:delete", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.deleteWorkflow(workflowId)));
 ipcMain.handle("workflows:validate", safeHandle(z.tuple([z.unknown()]), ([graph]) => workflowService.validateGraph(graph as UiWorkflowGraph)));
+ipcMain.handle("workflows:validateDraft", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.validateDraft(workflowId)));
 ipcMain.handle("workflows:publish", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.publish(workflowId)));
+ipcMain.handle("workflows:listVersions", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.listVersions(workflowId)));
+ipcMain.handle("workflows:export", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.exportWorkflow(workflowId)));
+ipcMain.handle("workflows:import", safeHandle(z.tuple([z.unknown()]), ([file]) => workflowService.importWorkflow(file as Parameters<typeof workflowService.importWorkflow>[0])));
 ipcMain.handle(
   "runs:createAndStart",
   safeHandle(z.tuple([z.object({ workflowId: z.string(), inputJson: z.record(z.unknown()) })]), ([input]) => runService.createAndStart(input))

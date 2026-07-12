@@ -20,10 +20,21 @@ export interface StorePort {
 
 export interface WorkflowServicePort {
   ensureSeed(): Promise<void>;
-  listWorkflows(): Promise<WorkflowRecord[]>;
+  createDraft(input?: { name?: string; description?: string; graph?: unknown }): Promise<WorkflowRecord>;
+  getWorkflow(id: string): Promise<WorkflowRecord>;
+  listWorkflows(query?: { includeArchived?: boolean }): Promise<WorkflowRecord[]>;
   updateDraft(id: string, graph: unknown): Promise<WorkflowRecord>;
+  renameWorkflow(id: string, input: { name?: string; description?: string }): Promise<WorkflowRecord>;
+  duplicate(id: string): Promise<WorkflowRecord>;
+  archive(id: string): Promise<WorkflowRecord>;
+  deleteWorkflow(id: string): Promise<{ ok: boolean }>;
   validateGraph(graph: unknown): Promise<WorkflowValidationResult>;
+  validateDraft(id: string): Promise<WorkflowValidationResult>;
   publish(id: string): Promise<WorkflowVersionRecord>;
+  listVersions(workflowId: string): Promise<WorkflowVersionRecord[]>;
+  getVersion(versionId: string): Promise<WorkflowVersionRecord>;
+  exportWorkflow(id: string): Promise<{ workflow: WorkflowRecord; versions: WorkflowVersionRecord[] }>;
+  importWorkflow(file: unknown): Promise<WorkflowRecord>;
 }
 
 export interface AgentRuntimePort {
