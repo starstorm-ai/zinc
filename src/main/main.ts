@@ -54,6 +54,8 @@ ipcMain.handle("workflows:publish", (_event, workflowId: string) => workflowServ
 ipcMain.handle("runs:createAndStart", (_event, input) => runService.createAndStart(input));
 ipcMain.handle("runs:list", () => runService.listRuns());
 ipcMain.handle("runs:getGraph", (_event, runId: string) => runService.getRunGraph(runId));
+ipcMain.handle("runs:retryNode", (_event, input: { runId: string; nodeId: string }) => runService.retryNode(input.runId, input.nodeId));
+ipcMain.handle("runs:resumeFromNode", (_event, input: { runId: string; nodeId: string }) => runService.resumeFromNode(input.runId, input.nodeId));
 ipcMain.handle("runs:resolveApproval", (_event, input: { runId: string; nodeId: string; decision: "approved" | "rejected" }) =>
   runService.resolveApproval(input.runId, input.nodeId, input.decision)
 );

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Input, TextArea } from "@douyinfe/semi-ui";
+import { Button, Input, Select, TextArea } from "@douyinfe/semi-ui";
 import {
   IconBranch,
   IconClose,
@@ -69,6 +69,9 @@ const nodeTemplates: Array<{ type: UiWorkflowGraph["nodes"][number]["type"]; nam
     }
   },
   { type: "if", name: "If / Else", config: { expression: "nodes.verify.verificationStatus == 'passed'" } },
+  { type: "parallel", name: "Parallel", config: { maxConcurrency: 2, failPolicy: "waitAll" } },
+  { type: "join", name: "Join", config: { strategy: "all" } },
+  { type: "loop", name: "Loop / Retry", config: { condition: "nodes.verify.verificationStatus == 'failed'", maxIterations: 3, loopTarget: "verify" } },
   { type: "approval", name: "Human Approval", config: { message: "Approve this step?", options: ["approved", "rejected"] } },
   { type: "report", name: "Report", config: { title: "Run Summary" } }
 ];
@@ -85,9 +88,12 @@ function App() {
   const [agents, setAgents] = useState<AgentDetection[]>([]);
   const [task, setTask] = useState("Add a retry guard and summarize the changed files");
   const [repoPath, setRepoPath] = useState("");
+  const [selectedEdgeId, setSelectedEdgeId] = useState("");
+  const [copiedNode, setCopiedNode] = useState<UiWorkflowGraph["nodes"][number] | null>(null);
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
-  const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId) ?? graph?.nodes[0];
+  const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
+  const selectedEdge = graph?.edges.find((edge) => edge.id === selectedEdgeId);
   const activeRunNode = runGraph?.nodes.find((node) => node.status === "running" || node.status === "waiting");
 
   useEffect(() => {
@@ -206,6 +212,24 @@ function App() {
     setSelectedNodeId(id);
   }
 
+  function updateSelectedNode(patch: Partial<UiWorkflowGraph["nodes"][number]>) {
+    if (!graph || !selectedNode) return;
+    setGraph({
+      ...graph,
+      nodes: graph.nodes.map((node) => (node.id === selectedNode.id ? { ...node, ...patch } : node))
+    });
+  }
+
+  function updateSelectedNodeConfigPatch(patch: Record<string, unknown>) {
+    if (!selectedNode) return;
+    updateSelectedNode({ config: { ...selectedNode.config, ...patch } });
+  }
+
+  function updatePromptTemplate(template: string) {
+    const prompt = (selectedNode?.config.prompt as Record<string, unknown> | undefined) ?? {};
+    updateSelectedNodeConfigPatch({ prompt: { ...prompt, template } });
+  }
+
   function deleteSelectedNode() {
     if (!graph || !selectedNode || selectedNode.type === "start") return;
     const nextGraph = {
@@ -215,6 +239,45 @@ function App() {
     };
     setGraph(nextGraph);
     setSelectedNodeId(nextGraph.nodes[0]?.id ?? "");
+  }
+
+  function copySelectedNode() {
+    if (!selectedNode) return;
+    setCopiedNode(structuredClone(selectedNode));
+  }
+
+  function pasteNode() {
+    if (!graph || !copiedNode) return;
+    const id = `${copiedNode.type}_${Date.now().toString(36)}`;
+    const node = {
+      ...structuredClone(copiedNode),
+      id,
+      name: `${copiedNode.name} Copy`,
+      x: copiedNode.x + 180,
+      y: copiedNode.y + 90
+    };
+    setGraph({ ...graph, nodes: [...graph.nodes, node] });
+    setSelectedNodeId(id);
+  }
+
+  function autoLayout() {
+    if (!graph) return;
+    const ordered = topologicalLayoutOrder(graph);
+    setGraph({
+      ...graph,
+      nodes: graph.nodes.map((node) => {
+        const slot = ordered.get(node.id) ?? { x: 0, y: 0 };
+        return { ...node, x: 80 + slot.x * 240, y: 100 + slot.y * 120 };
+      })
+    });
+  }
+
+  function updateSelectedEdgeOutlet(outlet: string) {
+    if (!graph || !selectedEdge) return;
+    setGraph({
+      ...graph,
+      edges: graph.edges.map((edge) => (edge.id === selectedEdge.id ? { ...edge, outlet: outlet || undefined } : edge))
+    });
   }
 
   const terminalEvents = useMemo(
@@ -233,6 +296,9 @@ function App() {
           <Button icon={<IconTickCircle />} onClick={validateDraft} title="Validate workflow" theme="borderless" />
           <Button icon={<IconSave />} onClick={saveDraft} title="Save draft" theme="borderless" />
           <Button icon={<IconUpload />} onClick={publishDraft} title="Publish immutable version" theme="borderless" />
+          <Button onClick={autoLayout} title="Auto layout" theme="borderless">
+            Layout
+          </Button>
           <Button icon={<IconPlay />} onClick={runWorkflow} theme="solid" type="primary">
             Run
           </Button>
@@ -295,6 +361,7 @@ function App() {
             selectedNodeId={selectedNode?.id ?? ""}
             runGraph={runGraph}
             onSelectNode={setSelectedNodeId}
+            onSelectEdge={setSelectedEdgeId}
             onGraphChange={setGraph}
           />
           <div className="statusStrip">
@@ -312,6 +379,21 @@ function App() {
                 <span>{selectedNode.name}</span>
                 <small>{selectedNode.type}</small>
               </div>
+              <div className="configForm">
+                <label>
+                  Name
+                  <Input value={selectedNode.name} onChange={(value) => updateSelectedNode({ name: value })} />
+                </label>
+                <NodeConfigForm node={selectedNode} graph={graph} onPatch={updateSelectedNodeConfigPatch} onPromptChange={updatePromptTemplate} />
+              </div>
+              <div className="inspectorActions">
+                <Button block onClick={copySelectedNode} theme="borderless">
+                  Copy node
+                </Button>
+                <Button block onClick={pasteNode} disabled={!copiedNode} theme="borderless">
+                  Paste node
+                </Button>
+              </div>
               <Button
                 block
                 icon={<IconDelete />}
@@ -322,6 +404,7 @@ function App() {
               >
                 Delete node
               </Button>
+              <SectionTitle icon={<IconTerminal />} label="Advanced JSON" />
               <TextArea
                 className="jsonEditor"
                 autosize={false}
@@ -329,6 +412,25 @@ function App() {
                 onChange={updateSelectedNodeConfig}
               />
             </>
+          )}
+          {selectedEdge && (
+            <div className="edgeEditor">
+              <SectionTitle icon={<IconBranch />} label="Selected Edge" />
+              <div className="fieldPair">
+                <span>{`${selectedEdge.from} -> ${selectedEdge.to}`}</span>
+                <small>{selectedEdge.id}</small>
+              </div>
+              <label>
+                Outlet
+                <Select value={selectedEdge.outlet ?? "default"} onChange={(value) => updateSelectedEdgeOutlet(String(value))}>
+                  <Select.Option value="default">default</Select.Option>
+                  <Select.Option value="true">true</Select.Option>
+                  <Select.Option value="false">false</Select.Option>
+                  <Select.Option value="loop">loop</Select.Option>
+                  <Select.Option value="done">done</Select.Option>
+                </Select>
+              </label>
+            </div>
           )}
 
           <SectionTitle icon={<IconRefresh />} label="Runs" />
@@ -381,12 +483,14 @@ function WorkflowCanvas({
   selectedNodeId,
   runGraph,
   onSelectNode,
+  onSelectEdge,
   onGraphChange
 }: {
   graph: UiWorkflowGraph | null;
   selectedNodeId: string;
   runGraph: RunGraphSnapshot | null;
   onSelectNode: (id: string) => void;
+  onSelectEdge: (id: string) => void;
   onGraphChange: (graph: UiWorkflowGraph) => void;
 }) {
   const runNodes = useMemo(() => new Map(runGraph?.nodes.map((node) => [node.workflowNodeId, node]) ?? []), [runGraph]);
@@ -480,8 +584,18 @@ function WorkflowCanvas({
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
-          onNodeClick={(_event, node) => onSelectNode(node.id)}
-          onPaneClick={() => onSelectNode("")}
+          onNodeClick={(_event, node) => {
+            onSelectNode(node.id);
+            onSelectEdge("");
+          }}
+          onEdgeClick={(_event, edge) => {
+            onSelectEdge(edge.id);
+            onSelectNode("");
+          }}
+          onPaneClick={() => {
+            onSelectNode("");
+            onSelectEdge("");
+          }}
           fitView
           minZoom={0.3}
           maxZoom={1.8}
@@ -501,15 +615,163 @@ const nodeTypes = {
 };
 
 function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
+  const outlets =
+    data.nodeType === "if"
+      ? ["true", "false"]
+      : data.nodeType === "loop"
+        ? ["loop", "done"]
+        : ["default"];
   return (
     <div className={`flowNode ${selected ? "selected" : ""} ${data.status ?? ""}`}>
       <Handle className="flowHandle" type="target" position={Position.Left} />
       <small>{data.nodeType}</small>
       <span>{data.label}</span>
       {data.status && <em>{data.status}</em>}
-      <Handle className="flowHandle" type="source" position={Position.Right} />
+      {outlets.map((outlet, index) => (
+        <Handle
+          key={outlet}
+          id={outlet}
+          className={`flowHandle sourceHandle ${outlet}`}
+          type="source"
+          position={Position.Right}
+          style={{ top: outlets.length === 1 ? "50%" : `${32 + index * 26}%` }}
+        />
+      ))}
     </div>
   );
+}
+
+function NodeConfigForm({
+  node,
+  graph,
+  onPatch,
+  onPromptChange
+}: {
+  node: UiWorkflowGraph["nodes"][number];
+  graph: UiWorkflowGraph | null;
+  onPatch: (patch: Record<string, unknown>) => void;
+  onPromptChange: (template: string) => void;
+}) {
+  if (node.type === "agent") {
+    const prompt = node.config.prompt as { template?: string } | undefined;
+    return (
+      <>
+        <label>
+          Agent profile
+          <Input value={String(node.config.agentProfileId ?? "")} onChange={(value) => onPatch({ agentProfileId: value })} />
+        </label>
+        <label>
+          Prompt
+          <TextArea autosize={{ minRows: 3, maxRows: 5 }} value={prompt?.template ?? ""} onChange={onPromptChange} />
+        </label>
+      </>
+    );
+  }
+  if (node.type === "shell" || node.type === "verify") {
+    const command = node.config.command as { command?: string; args?: string[] } | undefined;
+    return (
+      <>
+        <label>
+          Command
+          <Input
+            value={command?.command ?? ""}
+            onChange={(value) => onPatch({ command: { ...(command ?? { mode: "argv" }), command: value } })}
+          />
+        </label>
+        <label>
+          Args
+          <Input
+            value={(command?.args ?? []).join(" ")}
+            onChange={(value) => onPatch({ command: { ...(command ?? { mode: "argv" }), args: value.split(" ").filter(Boolean) } })}
+          />
+        </label>
+      </>
+    );
+  }
+  if (node.type === "if") {
+    return (
+      <label>
+        Expression
+        <Input value={String(node.config.expression ?? "")} onChange={(value) => onPatch({ expression: value })} />
+      </label>
+    );
+  }
+  if (node.type === "parallel") {
+    return (
+      <label>
+        Max concurrency
+        <Input value={String(node.config.maxConcurrency ?? 2)} onChange={(value) => onPatch({ maxConcurrency: Number(value) || 1 })} />
+      </label>
+    );
+  }
+  if (node.type === "loop") {
+    return (
+      <>
+        <label>
+          Condition
+          <Input value={String(node.config.condition ?? "")} onChange={(value) => onPatch({ condition: value })} />
+        </label>
+        <label>
+          Max iterations
+          <Input value={String(node.config.maxIterations ?? 3)} onChange={(value) => onPatch({ maxIterations: Number(value) || 1 })} />
+        </label>
+        <label>
+          Loop target
+          <Select value={String(node.config.loopTarget ?? "")} onChange={(value) => onPatch({ loopTarget: String(value) })}>
+            {(graph?.nodes ?? []).map((candidate) => (
+              <Select.Option key={candidate.id} value={candidate.id}>
+                {candidate.name}
+              </Select.Option>
+            ))}
+          </Select>
+        </label>
+      </>
+    );
+  }
+  if (node.type === "approval") {
+    return (
+      <label>
+        Message
+        <Input value={String(node.config.message ?? "")} onChange={(value) => onPatch({ message: value })} />
+      </label>
+    );
+  }
+  if (node.type === "report") {
+    return (
+      <label>
+        Title
+        <Input value={String(node.config.title ?? "")} onChange={(value) => onPatch({ title: value })} />
+      </label>
+    );
+  }
+  return null;
+}
+
+function topologicalLayoutOrder(graph: UiWorkflowGraph) {
+  const incomingCount = new Map(graph.nodes.map((node) => [node.id, 0]));
+  for (const edge of graph.edges) incomingCount.set(edge.to, (incomingCount.get(edge.to) ?? 0) + 1);
+  const levels = new Map<string, { x: number; y: number }>();
+  let frontier = graph.nodes.filter((node) => (incomingCount.get(node.id) ?? 0) === 0).map((node) => node.id);
+  if (frontier.length === 0) frontier = [graph.nodes[0]?.id].filter(Boolean);
+  const visited = new Set<string>();
+  let depth = 0;
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    frontier.forEach((nodeId, row) => {
+      if (visited.has(nodeId)) return;
+      visited.add(nodeId);
+      levels.set(nodeId, { x: depth, y: row });
+      for (const edge of graph.edges.filter((item) => item.from === nodeId)) {
+        if (!visited.has(edge.to)) next.push(edge.to);
+      }
+    });
+    frontier = [...new Set(next)];
+    depth += 1;
+  }
+  graph.nodes.forEach((node, index) => {
+    if (!levels.has(node.id)) levels.set(node.id, { x: depth + Math.floor(index / 4), y: index % 4 });
+  });
+  return levels;
 }
 
 function RunInspector({

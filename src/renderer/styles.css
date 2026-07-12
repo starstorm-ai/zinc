@@ -236,6 +236,22 @@ label {
   background: #78aaff;
 }
 
+.sourceHandle.true {
+  background: #39b478;
+}
+
+.sourceHandle.false {
+  background: #d34f66;
+}
+
+.sourceHandle.loop {
+  background: #d8a440;
+}
+
+.sourceHandle.done {
+  background: #78aaff;
+}
+
 .react-flow {
   background: transparent;
 }
@@ -301,11 +317,31 @@ label {
 }
 
 .jsonEditor {
+  margin-top: 10px;
   min-height: 210px;
   resize: vertical;
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.configForm {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.inspectorActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.edgeEditor {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid #252c38;
 }
 
 .runInputs .semi-input-wrapper,

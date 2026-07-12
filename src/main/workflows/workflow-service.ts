@@ -109,6 +109,13 @@ export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult 
     if (node.type === "loop") {
       const maxIterations = Number(node.config.maxIterations ?? 0);
       if (!maxIterations) errors.push(`${node.id}: loop requires maxIterations`);
+      if (!node.config.condition) errors.push(`${node.id}: loop requires condition`);
+    }
+    if (node.type === "parallel" && dsl.edges.filter((edge) => edge.from === node.id).length < 2) {
+      warnings.push(`${node.id}: parallel nodes are most useful with two or more outgoing branches`);
+    }
+    if (node.type === "join" && dsl.edges.filter((edge) => edge.to === node.id).length < 2) {
+      warnings.push(`${node.id}: join nodes are most useful with two or more incoming branches`);
     }
   }
   const startNodes = dsl.nodes.filter((node) => node.type === "start");

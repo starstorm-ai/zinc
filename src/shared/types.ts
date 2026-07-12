@@ -37,6 +37,13 @@ export interface WorkflowNode {
   name: string;
   config: Record<string, unknown>;
   timeoutSec?: number;
+  retry?: {
+    maxAttempts: number;
+    backoffMs?: number;
+    backoffMultiplier?: number;
+    retryOnExitCodes?: number[];
+    retryOnErrorCodes?: string[];
+  };
 }
 
 export interface WorkflowEdge {

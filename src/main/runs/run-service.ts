@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import type {
+  NodeStatus,
   RunEvent,
   RunGraphSnapshot,
   RunNodeRecord,
@@ -88,6 +89,20 @@ export class RunService {
     void this.continueRun(runId);
   }
 
+  async retryNode(runId: string, nodeId: string) {
+    await this.resetNodes(runId, collectDownstreamNodeIds((await this.getRunGraph(runId)).workflow, nodeId, true));
+    await this.addEvent(runId, nodeId, "node.retry.requested", {});
+    await this.ensureRunCanContinue(runId);
+    void this.continueRun(runId);
+  }
+
+  async resumeFromNode(runId: string, nodeId: string) {
+    await this.resetNodes(runId, collectDownstreamNodeIds((await this.getRunGraph(runId)).workflow, nodeId, true));
+    await this.addEvent(runId, nodeId, "run.resume_from_node.requested", {});
+    await this.ensureRunCanContinue(runId);
+    void this.continueRun(runId);
+  }
+
   private async startRun(runId: string) {
     try {
       await this.updateRun(runId, "PREPARE");
@@ -108,21 +123,22 @@ export class RunService {
 
   private async continueRun(runId: string): Promise<void> {
     const snapshot = await this.getRunGraph(runId);
-    const runnable = nextReadyNode(snapshot.workflow, snapshot.nodes);
-    if (!runnable) {
+    const runnable = nextReadyNodes(snapshot.workflow, snapshot.nodes, snapshot.events, snapshot.workflow.settings.maxConcurrency);
+    if (runnable.length === 0) {
       const hasWaiting = snapshot.nodes.some((node) => node.status === "waiting");
       const hasFailed = snapshot.nodes.some((node) => node.status === "failed");
+      const hasPending = snapshot.nodes.some((node) => node.status === "pending" || node.status === "ready" || node.status === "running");
       if (hasWaiting) {
         await this.updateRun(runId, "WAIT");
       } else if (hasFailed) {
         await this.failRun(runId, "One or more nodes failed.");
-      } else {
+      } else if (!hasPending) {
         await this.updateRun(runId, "COMPLETE");
         await this.addEvent(runId, undefined, "run.completed", {});
       }
       return;
     }
-    await this.executeNode(runId, runnable);
+    await Promise.all(runnable.map((node) => this.executeNode(runId, node)));
     await this.continueRun(runId);
   }
 
@@ -138,7 +154,18 @@ export class RunService {
       } else if (node.type === "shell" || node.type === "verify") {
         await this.executeShellNode(runId, node);
       } else if (node.type === "if") {
-        await this.completeNode(runId, node.id, { result: Boolean(node.config.value ?? true) });
+        const graph = await this.getRunGraph(runId);
+        const result = evaluateCondition(String(node.config.expression ?? node.config.value ?? "true"), graph);
+        await this.completeNode(runId, node.id, { result });
+        await this.skipInactiveIfBranches(runId, node.id, result);
+      } else if (node.type === "parallel") {
+        await this.completeNode(runId, node.id, {
+          branches: this.getOutgoingEdges((await this.getRunGraph(runId)).workflow, node.id).map((edge) => edge.to)
+        });
+      } else if (node.type === "join") {
+        await this.completeNode(runId, node.id, { joined: true });
+      } else if (node.type === "loop") {
+        await this.executeLoopNode(runId, node);
       } else if (node.type === "approval") {
         await this.addEvent(runId, node.id, "approval.requested", {
           message: node.config.message ?? "Approve this step?",
@@ -154,8 +181,12 @@ export class RunService {
         await this.completeNode(runId, node.id, { skippedPrototypeExecutor: node.type });
       }
     } catch (error) {
-      await this.updateNode(runId, node.id, "FAIL", undefined, error instanceof Error ? error.message : String(error));
-      await this.addEvent(runId, node.id, "node.failed", { error: error instanceof Error ? error.message : String(error) });
+      const message = error instanceof Error ? error.message : String(error);
+      const willRetry = await this.tryRetryNode(runId, node, message);
+      if (!willRetry) {
+        await this.updateNode(runId, node.id, "FAIL", undefined, message);
+        await this.addEvent(runId, node.id, "node.failed", { error: message });
+      }
     }
   }
 
@@ -228,6 +259,51 @@ export class RunService {
     }
   }
 
+  private async executeLoopNode(runId: string, node: WorkflowNode) {
+    const graph = await this.getRunGraph(runId);
+    const maxIterations = Number(node.config.maxIterations ?? 1);
+    const iteration = countEvents(graph.events, node.id, "loop.iteration.started");
+    const condition = evaluateCondition(String(node.config.condition ?? "false"), graph);
+    if (condition && iteration < maxIterations) {
+      const target = String(node.config.loopTarget ?? this.getOutgoingEdges(graph.workflow, node.id)[0]?.to ?? "");
+      if (!target) throw new Error("Loop node needs loopTarget or an outgoing target.");
+      await this.addEvent(runId, node.id, "loop.iteration.started", { iteration: iteration + 1, target, maxIterations });
+      await this.resetNodes(runId, collectDownstreamNodeIds(graph.workflow, target, true, node.id));
+      await this.completeNode(runId, node.id, { looped: true, iteration: iteration + 1, target });
+      await this.resetNodes(runId, [node.id]);
+      return;
+    }
+    await this.completeNode(runId, node.id, { looped: false, iteration, maxIterations });
+  }
+
+  private async tryRetryNode(runId: string, node: WorkflowNode, error: string) {
+    const retry = node.retry as { maxAttempts?: number; backoffMs?: number } | undefined;
+    if (!retry?.maxAttempts) return false;
+    const graph = await this.getRunGraph(runId);
+    const record = graph.nodes.find((item) => item.workflowNodeId === node.id);
+    if (!record || record.attempt >= retry.maxAttempts) return false;
+    await this.addEvent(runId, node.id, "node.retry.scheduled", { attempt: record.attempt + 1, maxAttempts: retry.maxAttempts, error });
+    if (retry.backoffMs) await delay(retry.backoffMs);
+    await this.resetNodes(runId, [node.id]);
+    return true;
+  }
+
+  private async skipInactiveIfBranches(runId: string, nodeId: string, result: boolean) {
+    const graph = await this.getRunGraph(runId);
+    const selected = result ? "true" : "false";
+    const skippedTargets = this
+      .getOutgoingEdges(graph.workflow, nodeId)
+      .filter((edge) => (edge.outlet ?? "default") !== selected)
+      .flatMap((edge) => collectDownstreamNodeIds(graph.workflow, edge.to, true, undefined, new Set(["join"])));
+    for (const skipped of skippedTargets) {
+      await this.skipNode(runId, skipped, `if ${nodeId} selected ${selected}`);
+    }
+  }
+
+  private getOutgoingEdges(workflow: WorkflowDsl, nodeId: string) {
+    return workflow.edges.filter((edge) => edge.from === nodeId);
+  }
+
   private async updateRun(runId: string, event: Parameters<typeof transitionRun>[1]) {
     await this.store.mutate((data) => {
       const run = data.runs.find((item) => item.id === runId);
@@ -270,6 +346,49 @@ export class RunService {
     this.events.emit("updated", runId);
   }
 
+  private async setNodeState(runId: string, nodeId: string, status: NodeStatus, patch: Partial<RunNodeRecord> = {}) {
+    await this.store.mutate((data) => {
+      const node = data.runNodes.find((item) => item.runId === runId && item.workflowNodeId === nodeId);
+      if (!node) throw new Error(`Run node not found: ${nodeId}`);
+      Object.assign(node, patch, { status });
+    });
+    this.events.emit("updated", runId);
+  }
+
+  private async skipNode(runId: string, nodeId: string, reason: string) {
+    const graph = await this.getRunGraph(runId);
+    const node = graph.nodes.find((item) => item.workflowNodeId === nodeId);
+    if (!node || isTerminal(node.status)) return;
+    await this.setNodeState(runId, nodeId, "skipped", { endedAt: nowIso(), outputJson: { skipped: true, reason } });
+    await this.addEvent(runId, nodeId, "node.skipped", { reason });
+  }
+
+  private async resetNodes(runId: string, nodeIds: string[]) {
+    const unique = [...new Set(nodeIds)];
+    await this.store.mutate((data) => {
+      for (const node of data.runNodes.filter((item) => item.runId === runId && unique.includes(item.workflowNodeId))) {
+        node.status = node.type === "start" ? "succeeded" : "pending";
+        node.outputJson = undefined;
+        node.errorJson = undefined;
+        node.startedAt = undefined;
+        node.endedAt = undefined;
+      }
+    });
+    this.events.emit("updated", runId);
+  }
+
+  private async ensureRunCanContinue(runId: string) {
+    await this.store.mutate((data) => {
+      const run = data.runs.find((item) => item.id === runId);
+      if (!run) throw new Error(`Run not found: ${runId}`);
+      if (run.status === "failed" || run.status === "waiting" || run.status === "succeeded") {
+        run.status = "running";
+        run.endedAt = undefined;
+      }
+    });
+    this.events.emit("updated", runId);
+  }
+
   private async failRun(runId: string, error: string) {
     await this.addEvent(runId, undefined, "run.failed", { error });
     await this.updateRun(runId, "FAIL");
@@ -296,18 +415,134 @@ export class RunService {
   }
 }
 
-function nextReadyNode(workflow: WorkflowDsl, nodes: RunNodeRecord[]) {
+function nextReadyNodes(workflow: WorkflowDsl, nodes: RunNodeRecord[], events: RunEvent[], limit: number) {
   const byId = new Map(nodes.map((node) => [node.workflowNodeId, node]));
-  return workflow.nodes.find((node) => {
+  const ready = workflow.nodes.filter((node) => {
     const record = byId.get(node.id);
     if (!record || record.status !== "pending" && record.status !== "ready") return false;
+    if (node.type === "join") {
+      const incoming = workflow.edges.filter((edge) => edge.to === node.id);
+      return incoming.length > 0 && incoming.every((edge) => {
+        const status = byId.get(edge.from)?.status;
+        return status === "succeeded" || status === "skipped";
+      });
+    }
     const incoming = workflow.edges.filter((edge) => edge.to === node.id);
-    return incoming.every((edge) => byId.get(edge.from)?.status === "succeeded");
+    return incoming.every((edge) => edgeAllowsExecution(edge, workflow, byId, events));
   });
+  return ready.slice(0, Math.max(1, limit || 1));
+}
+
+function edgeAllowsExecution(
+  edge: WorkflowDsl["edges"][number],
+  workflow: WorkflowDsl,
+  nodes: Map<string, RunNodeRecord>,
+  events: RunEvent[]
+) {
+  const source = nodes.get(edge.from);
+  if (!source) return false;
+  const sourceNode = workflow.nodes.find((node) => node.id === edge.from);
+  if (sourceNode?.type === "if") {
+    const decision = getIfDecision(events, edge.from);
+    if (decision === undefined) return false;
+    return source.status === "succeeded" && (edge.outlet ?? "default") === (decision ? "true" : "false");
+  }
+  return source.status === "succeeded";
 }
 
 function renderTemplate(template: string, inputs: Record<string, unknown>) {
   return template.replace(/\{\{\s*inputs\.([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key) => String(inputs[key] ?? ""));
+}
+
+function evaluateCondition(expression: string, graph: RunGraphSnapshot): boolean {
+  const trimmed = expression.trim();
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (trimmed.includes("&&")) return trimmed.split("&&").every((part) => evaluateCondition(part, graph));
+  if (trimmed.includes("||")) return trimmed.split("||").some((part) => evaluateCondition(part, graph));
+  const match = trimmed.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+  if (!match) return Boolean(resolveValue(trimmed, graph));
+  const left = resolveValue(match[1].trim(), graph);
+  const right = resolveValue(match[3].trim(), graph);
+  const op = match[2];
+  if (op === "==") return String(left) === String(right);
+  if (op === "!=") return String(left) !== String(right);
+  const leftNum = Number(left);
+  const rightNum = Number(right);
+  if (Number.isNaN(leftNum) || Number.isNaN(rightNum)) return false;
+  if (op === ">=") return leftNum >= rightNum;
+  if (op === "<=") return leftNum <= rightNum;
+  if (op === ">") return leftNum > rightNum;
+  return leftNum < rightNum;
+}
+
+function resolveValue(raw: string, graph: RunGraphSnapshot): unknown {
+  const value = raw.trim().replace(/^["']|["']$/g, "");
+  if (raw.startsWith("'") || raw.startsWith("\"")) return value;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
+  if (value.startsWith("inputs.")) return getPath(graph.run.inputJson, value.slice("inputs.".length));
+  if (value.startsWith("nodes.")) {
+    const [, nodeId, ...pathParts] = value.split(".");
+    const node = graph.nodes.find((item) => item.workflowNodeId === nodeId);
+    if (!node) return undefined;
+    const root = pathParts[0] === "status" ? { status: node.status } : node.outputJson;
+    const path = pathParts[0] === "output" ? pathParts.slice(1).join(".") : pathParts.join(".");
+    return path ? getPath(root, path) : root;
+  }
+  if (value.startsWith("events.")) return graph.events.filter((event) => event.type === value.slice("events.".length)).length;
+  return value;
+}
+
+function getPath(source: unknown, pathValue: string) {
+  return pathValue.split(".").filter(Boolean).reduce<unknown>((current, key) => {
+    if (current && typeof current === "object" && key in current) return (current as Record<string, unknown>)[key];
+    return undefined;
+  }, source);
+}
+
+function getIfDecision(events: RunEvent[], nodeId: string) {
+  const event = [...events].reverse().find((item) => item.nodeId === nodeId && item.type === "node.completed");
+  const payload = event?.payload as { outputJson?: { result?: boolean } } | undefined;
+  return payload?.outputJson?.result;
+}
+
+function collectDownstreamNodeIds(
+  workflow: WorkflowDsl,
+  startNodeId: string,
+  includeStart = false,
+  stopBeforeNodeId?: string,
+  stopTypes = new Set<WorkflowNode["type"]>()
+) {
+  const result = new Set<string>();
+  const queue = [startNodeId];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || current === stopBeforeNodeId) continue;
+    const node = workflow.nodes.find((item) => item.id === current);
+    if (!node) continue;
+    if (current !== startNodeId || includeStart) {
+      if (stopTypes.has(node.type)) continue;
+      result.add(current);
+    }
+    for (const edge of workflow.edges.filter((item) => item.from === current)) {
+      if (!result.has(edge.to)) queue.push(edge.to);
+    }
+  }
+  return [...result];
+}
+
+function isTerminal(status: NodeStatus) {
+  return status === "succeeded" || status === "failed" || status === "skipped" || status === "canceled";
+}
+
+function countEvents(events: RunEvent[], nodeId: string, type: string) {
+  return events.filter((event) => event.nodeId === nodeId && event.type === type).length;
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function buildReport(graph: RunGraphSnapshot) {
