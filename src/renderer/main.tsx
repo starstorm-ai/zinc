@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, Input, TextArea } from "@douyinfe/semi-ui";
 import {
   IconBranch,
   IconClose,
+  IconDelete,
+  IconPlus,
   IconPlay,
   IconRefresh,
   IconSave,
@@ -21,9 +23,55 @@ import type {
   WorkflowRecord,
   WorkflowValidationResult
 } from "../shared/types";
+import {
+  Background,
+  Controls,
+  MiniMap,
+  Handle,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  addEdge,
+  applyEdgeChanges,
+  applyNodeChanges,
+  type Connection,
+  type Edge,
+  type EdgeChange,
+  type Node,
+  type NodeChange,
+  type NodeProps
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 import "./styles.css";
 
 type AgentDetection = { profile: AgentProfile; installed: boolean; modes: string[] };
+type WorkflowFlowNodeData = { label: string; nodeType: UiWorkflowGraph["nodes"][number]["type"]; status?: string };
+type WorkflowFlowNode = Node<WorkflowFlowNodeData>;
+type WorkflowFlowEdge = Edge;
+
+const nodeTemplates: Array<{ type: UiWorkflowGraph["nodes"][number]["type"]; name: string; config: Record<string, unknown> }> = [
+  {
+    type: "agent",
+    name: "Agent CLI",
+    config: {
+      agentProfileId: "fake-default",
+      executionMode: "oneshot",
+      prompt: { template: "Handle {{ inputs.task }}", appendHarnessInstructions: true }
+    }
+  },
+  {
+    type: "verify",
+    name: "Verify",
+    config: {
+      shell: { kind: "powershell" },
+      command: { mode: "argv", command: "node", args: ["--version"] },
+      success: { successExitCodes: [0], markVerificationStatus: true }
+    }
+  },
+  { type: "if", name: "If / Else", config: { expression: "nodes.verify.verificationStatus == 'passed'" } },
+  { type: "approval", name: "Human Approval", config: { message: "Approve this step?", options: ["approved", "rejected"] } },
+  { type: "report", name: "Report", config: { title: "Run Summary" } }
+];
 
 function App() {
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
@@ -135,6 +183,40 @@ function App() {
     }
   }
 
+  function addWorkflowNode(template: (typeof nodeTemplates)[number]) {
+    if (!graph) return;
+    const id = `${template.type}_${Date.now().toString(36)}`;
+    const maxX = Math.max(...graph.nodes.map((node) => node.x), 60);
+    const maxY = Math.max(...graph.nodes.map((node) => node.y), 120);
+    const nextGraph = {
+      ...graph,
+      nodes: [
+        ...graph.nodes,
+        {
+          id,
+          type: template.type,
+          name: template.name,
+          config: structuredClone(template.config),
+          x: maxX + 220,
+          y: maxY
+        }
+      ]
+    };
+    setGraph(nextGraph);
+    setSelectedNodeId(id);
+  }
+
+  function deleteSelectedNode() {
+    if (!graph || !selectedNode || selectedNode.type === "start") return;
+    const nextGraph = {
+      ...graph,
+      nodes: graph.nodes.filter((node) => node.id !== selectedNode.id),
+      edges: graph.edges.filter((edge) => edge.from !== selectedNode.id && edge.to !== selectedNode.id)
+    };
+    setGraph(nextGraph);
+    setSelectedNodeId(nextGraph.nodes[0]?.id ?? "");
+  }
+
   const terminalEvents = useMemo(
     () => runGraph?.events.filter((event) => event.type === "node.stdout" || event.type === "node.stderr") ?? [],
     [runGraph]
@@ -174,6 +256,15 @@ function App() {
             </button>
           ))}
 
+          <SectionTitle icon={<IconPlus />} label="Node Library" />
+          <div className="nodeLibrary">
+            {nodeTemplates.map((template) => (
+              <Button key={template.type} block theme="borderless" onClick={() => addWorkflowNode(template)}>
+                {template.name}
+              </Button>
+            ))}
+          </div>
+
           <SectionTitle icon={<IconShield />} label="Agents" />
           <div className="agentList">
             {agents.map((agent) => (
@@ -204,6 +295,7 @@ function App() {
             selectedNodeId={selectedNode?.id ?? ""}
             runGraph={runGraph}
             onSelectNode={setSelectedNodeId}
+            onGraphChange={setGraph}
           />
           <div className="statusStrip">
             <span>{selectedWorkflow?.name ?? "No workflow"}</span>
@@ -220,6 +312,16 @@ function App() {
                 <span>{selectedNode.name}</span>
                 <small>{selectedNode.type}</small>
               </div>
+              <Button
+                block
+                icon={<IconDelete />}
+                type="danger"
+                theme="borderless"
+                disabled={selectedNode.type === "start"}
+                onClick={deleteSelectedNode}
+              >
+                Delete node
+              </Button>
               <TextArea
                 className="jsonEditor"
                 autosize={false}
@@ -278,50 +380,134 @@ function WorkflowCanvas({
   graph,
   selectedNodeId,
   runGraph,
-  onSelectNode
+  onSelectNode,
+  onGraphChange
 }: {
   graph: UiWorkflowGraph | null;
   selectedNodeId: string;
   runGraph: RunGraphSnapshot | null;
   onSelectNode: (id: string) => void;
+  onGraphChange: (graph: UiWorkflowGraph) => void;
 }) {
+  const runNodes = useMemo(() => new Map(runGraph?.nodes.map((node) => [node.workflowNodeId, node]) ?? []), [runGraph]);
+  const nodes = useMemo(
+    () =>
+      graph?.nodes.map<WorkflowFlowNode>((node) => ({
+        id: node.id,
+        type: "workflow",
+        position: { x: node.x, y: node.y },
+        selected: node.id === selectedNodeId,
+        data: {
+          label: node.name,
+          nodeType: node.type,
+          status: runNodes.get(node.id)?.status
+        }
+      })) ?? [],
+    [graph, runNodes, selectedNodeId]
+  );
+  const edges = useMemo(
+    () =>
+      graph?.edges.map<WorkflowFlowEdge>((edge) => ({
+        id: edge.id,
+        source: edge.from,
+        target: edge.to,
+        sourceHandle: edge.outlet,
+        animated: Boolean(runNodes.get(edge.from)?.status === "running"),
+        label: edge.outlet && edge.outlet !== "default" ? edge.outlet : undefined,
+        type: "smoothstep"
+      })) ?? [],
+    [graph, runNodes]
+  );
+  const onNodesChange = useCallback(
+    (changes: NodeChange<WorkflowFlowNode>[]) => {
+      if (!graph) return;
+      const changed = applyNodeChanges(changes, nodes);
+      const positions = new Map(changed.map((node) => [node.id, node.position]));
+      const removed = new Set(changes.filter((change) => change.type === "remove").map((change) => change.id));
+      onGraphChange({
+        ...graph,
+        nodes: graph.nodes
+          .filter((node) => !removed.has(node.id) || node.type === "start")
+          .map((node) => {
+            const position = positions.get(node.id);
+            return position ? { ...node, x: Math.round(position.x), y: Math.round(position.y) } : node;
+          }),
+        edges: graph.edges.filter((edge) => !removed.has(edge.from) && !removed.has(edge.to))
+      });
+    },
+    [graph, nodes, onGraphChange]
+  );
+  const onEdgesChange = useCallback(
+    (changes: EdgeChange<WorkflowFlowEdge>[]) => {
+      if (!graph) return;
+      const changed = applyEdgeChanges(changes, edges);
+      onGraphChange({
+        ...graph,
+        edges: changed.map((edge) => ({
+          id: edge.id,
+          from: edge.source,
+          to: edge.target,
+          outlet: typeof edge.sourceHandle === "string" ? edge.sourceHandle : undefined
+        }))
+      });
+    },
+    [edges, graph, onGraphChange]
+  );
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      if (!graph) return;
+      const changed = addEdge({ ...connection, id: `e_${connection.source}_${connection.target}_${Date.now().toString(36)}`, type: "smoothstep" }, edges);
+      onGraphChange({
+        ...graph,
+        edges: changed.map((edge) => ({
+          id: edge.id,
+          from: edge.source,
+          to: edge.target,
+          outlet: typeof edge.sourceHandle === "string" ? edge.sourceHandle : undefined
+        }))
+      });
+    },
+    [edges, graph, onGraphChange]
+  );
   if (!graph) return <div className="empty">No workflow loaded.</div>;
-  const runNodes = new Map(runGraph?.nodes.map((node) => [node.workflowNodeId, node]) ?? []);
   return (
     <div className="canvas">
-      <svg className="edges">
-        {graph.edges.map((edge) => {
-          const from = graph.nodes.find((node) => node.id === edge.from);
-          const to = graph.nodes.find((node) => node.id === edge.to);
-          if (!from || !to) return null;
-          return (
-            <line
-              key={edge.id}
-              x1={from.x + 170}
-              y1={from.y + 36}
-              x2={to.x}
-              y2={to.y + 36}
-              stroke="#526078"
-              strokeWidth="2"
-            />
-          );
-        })}
-      </svg>
-      {graph.nodes.map((node) => {
-        const status = runNodes.get(node.id)?.status;
-        return (
-          <button
-            key={node.id}
-            className={`flowNode ${node.id === selectedNodeId ? "selected" : ""} ${status ?? ""}`}
-            style={{ left: node.x, top: node.y }}
-            onClick={() => onSelectNode(node.id)}
-          >
-            <small>{node.type}</small>
-            <span>{node.name}</span>
-            {status && <em>{status}</em>}
-          </button>
-        );
-      })}
+      <ReactFlowProvider>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={(_event, node) => onSelectNode(node.id)}
+          onPaneClick={() => onSelectNode("")}
+          fitView
+          minZoom={0.3}
+          maxZoom={1.8}
+          deleteKeyCode={["Backspace", "Delete"]}
+        >
+          <Background color="#2a3343" gap={28} />
+          <Controls position="bottom-right" />
+          <MiniMap position="bottom-left" pannable zoomable />
+        </ReactFlow>
+      </ReactFlowProvider>
+    </div>
+  );
+}
+
+const nodeTypes = {
+  workflow: WorkflowNodeView
+};
+
+function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
+  return (
+    <div className={`flowNode ${selected ? "selected" : ""} ${data.status ?? ""}`}>
+      <Handle className="flowHandle" type="target" position={Position.Left} />
+      <small>{data.nodeType}</small>
+      <span>{data.label}</span>
+      {data.status && <em>{data.status}</em>}
+      <Handle className="flowHandle" type="source" position={Position.Right} />
     </div>
   );
 }
