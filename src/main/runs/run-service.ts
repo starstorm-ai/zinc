@@ -341,7 +341,7 @@ export class RunService {
     const iteration = countEvents(graph.events, node.id, "loop.iteration.started");
     const condition = evaluateCondition(String(node.config.condition ?? "false"), graph);
     if (condition && iteration < maxIterations) {
-      const target = String(node.config.loopTarget ?? this.getOutgoingEdges(graph.workflow, node.id)[0]?.to ?? "");
+      const target = String(node.config.loopTarget ?? this.getOutgoingEdges(graph.workflow, node.id).find((edge) => edge.outlet === "loop")?.to ?? this.getOutgoingEdges(graph.workflow, node.id)[0]?.to ?? "");
       if (!target) throw new Error("Loop node needs loopTarget or an outgoing target.");
       await this.addEvent(runId, node.id, "loop.iteration.started", { iteration: iteration + 1, target, maxIterations });
       await this.resetNodes(runId, collectDownstreamNodeIds(graph.workflow, target, true, node.id));
@@ -544,6 +544,13 @@ function edgeAllowsExecution(
     if (decision === undefined) return false;
     return source.status === "succeeded" && (edge.outlet ?? "default") === (decision ? "true" : "false");
   }
+  if (sourceNode?.type === "loop") {
+    const decision = getLoopDecision(events, edge.from);
+    if (decision === undefined) return false;
+    const outlet = edge.outlet ?? "default";
+    if (outlet === "loop") return source.status === "succeeded" && decision;
+    if (outlet === "done") return source.status === "succeeded" && !decision;
+  }
   return source.status === "succeeded";
 }
 
@@ -603,6 +610,12 @@ function getIfDecision(events: RunEvent[], nodeId: string) {
   const event = [...events].reverse().find((item) => item.nodeId === nodeId && item.type === "node.completed");
   const payload = event?.payload as { outputJson?: { result?: boolean } } | undefined;
   return payload?.outputJson?.result;
+}
+
+function getLoopDecision(events: RunEvent[], nodeId: string) {
+  const event = [...events].reverse().find((item) => item.nodeId === nodeId && item.type === "node.completed");
+  const payload = event?.payload as { outputJson?: { looped?: boolean } } | undefined;
+  return payload?.outputJson?.looped;
 }
 
 function collectDownstreamNodeIds(

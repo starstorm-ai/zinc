@@ -1,4 +1,4 @@
-import type { UiWorkflowGraph, WorkflowDsl, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
+import type { UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import type { StorePort } from "../ports";
@@ -9,6 +9,9 @@ export interface CreateWorkflowInput {
   description?: string;
   graph?: UiWorkflowGraph;
 }
+
+export type WorkflowNodeDraft = Omit<WorkflowNode, "config"> & { config?: Record<string, unknown>; x?: number; y?: number };
+export type WorkflowEdgeDraft = Omit<WorkflowEdge, "id"> & { id?: string };
 
 export interface WorkflowExportFile {
   workflow: WorkflowRecord;
@@ -21,18 +24,6 @@ export class WorkflowService {
   async ensureSeed() {
     await this.store.mutate((data) => {
       data.workflows = data.workflows.map(normalizeWorkflowRecord);
-      if (data.workflows.length > 0) return;
-      const now = nowIso();
-      const graph = createDefaultWorkflowGraph();
-      data.workflows.push({
-        id: graph.id,
-        name: graph.name,
-        description: "Built-in executable workflow for the Electron prototype.",
-        status: "draft",
-        draftGraphJson: graph,
-        createdAt: now,
-        updatedAt: now
-      });
     });
   }
 
@@ -72,9 +63,109 @@ export class WorkflowService {
     return this.store.mutate((data) => {
       const workflow = data.workflows.find((item) => item.id === id);
       if (!workflow) throw new Error(`Workflow not found: ${id}`);
-      workflow.name = graph.name;
+      const normalizedGraph = normalizeUiGraph({ ...graph, id });
+      workflow.name = normalizedGraph.name;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.draftGraphJson = normalizedGraph;
+      workflow.updatedAt = nowIso();
+      return normalizeWorkflowRecord(workflow);
+    });
+  }
+
+  async addNode(workflowId: string, input: WorkflowNodeDraft) {
+    return this.store.mutate((data) => {
+      const workflow = findWorkflow(data.workflows, workflowId);
+      const graph = normalizeUiGraph(workflow.draftGraphJson);
+      if (graph.nodes.some((node) => node.id === input.id)) throw new Error(`Node already exists: ${input.id}`);
+      const node = normalizeUiNode({ ...input, x: input.x ?? 80, y: input.y ?? 80 });
+      graph.nodes.push(node);
       workflow.draftGraphJson = graph;
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.updatedAt = nowIso();
+      return node;
+    });
+  }
+
+  async updateNode(workflowId: string, nodeId: string, patch: Partial<WorkflowNodeDraft>) {
+    return this.store.mutate((data) => {
+      const workflow = findWorkflow(data.workflows, workflowId);
+      const graph = normalizeUiGraph(workflow.draftGraphJson);
+      const index = graph.nodes.findIndex((node) => node.id === nodeId);
+      if (index < 0) throw new Error(`Node not found: ${nodeId}`);
+      if (patch.id && patch.id !== nodeId) {
+        if (graph.nodes.some((node) => node.id === patch.id)) throw new Error(`Node already exists: ${patch.id}`);
+        for (const edge of graph.edges) {
+          if (edge.from === nodeId) edge.from = patch.id;
+          if (edge.to === nodeId) edge.to = patch.id;
+        }
+      }
+      graph.nodes[index] = normalizeUiNode({ ...graph.nodes[index], ...patch });
+      workflow.draftGraphJson = graph;
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.updatedAt = nowIso();
+      return graph.nodes[index];
+    });
+  }
+
+  async deleteNode(workflowId: string, nodeId: string) {
+    return this.store.mutate((data) => {
+      const workflow = findWorkflow(data.workflows, workflowId);
+      const graph = normalizeUiGraph(workflow.draftGraphJson);
+      const node = graph.nodes.find((item) => item.id === nodeId);
+      if (!node) throw new Error(`Node not found: ${nodeId}`);
+      if (node.type === "start") throw new Error("Start node cannot be deleted");
+      graph.nodes = graph.nodes.filter((item) => item.id !== nodeId);
+      graph.edges = graph.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
+      workflow.draftGraphJson = graph;
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.updatedAt = nowIso();
+      return normalizeWorkflowRecord(workflow);
+    });
+  }
+
+  async addEdge(workflowId: string, input: WorkflowEdgeDraft) {
+    return this.store.mutate((data) => {
+      const workflow = findWorkflow(data.workflows, workflowId);
+      const graph = normalizeUiGraph(workflow.draftGraphJson);
+      ensureNodeExists(graph, input.from);
+      ensureNodeExists(graph, input.to);
+      const edge = normalizeEdge({ ...input, id: input.id ?? createId("edge") });
+      if (graph.edges.some((item) => item.id === edge.id)) throw new Error(`Edge already exists: ${edge.id}`);
+      graph.edges.push(edge);
+      workflow.draftGraphJson = graph;
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.updatedAt = nowIso();
+      return edge;
+    });
+  }
+
+  async updateEdge(workflowId: string, edgeId: string, patch: Partial<WorkflowEdgeDraft>) {
+    return this.store.mutate((data) => {
+      const workflow = findWorkflow(data.workflows, workflowId);
+      const graph = normalizeUiGraph(workflow.draftGraphJson);
+      const index = graph.edges.findIndex((edge) => edge.id === edgeId);
+      if (index < 0) throw new Error(`Edge not found: ${edgeId}`);
+      const edge = normalizeEdge({ ...graph.edges[index], ...patch, id: patch.id ?? graph.edges[index].id });
+      ensureNodeExists(graph, edge.from);
+      ensureNodeExists(graph, edge.to);
+      if (edge.id !== edgeId && graph.edges.some((item) => item.id === edge.id)) throw new Error(`Edge already exists: ${edge.id}`);
+      graph.edges[index] = edge;
+      workflow.draftGraphJson = graph;
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.updatedAt = nowIso();
+      return edge;
+    });
+  }
+
+  async deleteEdge(workflowId: string, edgeId: string) {
+    return this.store.mutate((data) => {
+      const workflow = findWorkflow(data.workflows, workflowId);
+      const graph = normalizeUiGraph(workflow.draftGraphJson);
+      const existed = graph.edges.some((edge) => edge.id === edgeId);
+      if (!existed) throw new Error(`Edge not found: ${edgeId}`);
+      graph.edges = graph.edges.filter((edge) => edge.id !== edgeId);
+      workflow.draftGraphJson = graph;
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
       workflow.updatedAt = nowIso();
       return normalizeWorkflowRecord(workflow);
     });
@@ -214,14 +305,15 @@ export class WorkflowService {
 }
 
 export function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
+  const normalized = normalizeUiGraph(graph);
   return {
     schemaVersion: "0.1",
-    id: graph.id,
-    name: graph.name,
-    inputs: graph.inputs,
-    settings: graph.settings,
-    nodes: graph.nodes.map(({ x: _x, y: _y, ...node }) => node),
-    edges: graph.edges
+    id: normalized.id,
+    name: normalized.name,
+    inputs: normalized.inputs,
+    settings: normalized.settings,
+    nodes: normalized.nodes.map(({ x: _x, y: _y, ...node }) => node),
+    edges: normalized.edges
   };
 }
 
@@ -232,6 +324,91 @@ export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult 
 function normalizeWorkflowRecord(workflow: WorkflowRecord): WorkflowRecord {
   return {
     ...workflow,
-    status: workflow.status ?? "draft"
+    status: workflow.status ?? "draft",
+    draftGraphJson: normalizeUiGraph(workflow.draftGraphJson)
   };
+}
+
+function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {
+  const nodes = (graph.nodes ?? []).filter(isSupportedNodeDraft).map(normalizeUiNode);
+  if (!nodes.some((node) => node.type === "start")) {
+    nodes.unshift({ id: "start", type: "start", name: "Start", config: { mode: "manual" }, x: 80, y: 180 });
+  }
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  return {
+    id: String(graph.id || createId("wf")),
+    name: String(graph.name || "Untitled workflow"),
+    inputs: graph.inputs ?? {},
+    settings: {
+      maxConcurrency: Number(graph.settings?.maxConcurrency ?? 2),
+      defaultTimeoutSec: Number(graph.settings?.defaultTimeoutSec ?? 600),
+      workspaceMode: graph.settings?.workspaceMode ?? "isolatedPerRun"
+    },
+    nodes,
+    edges: (graph.edges ?? []).map(normalizeEdge).filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to))
+  };
+}
+
+function normalizeUiNode(node: WorkflowNodeDraft): UiWorkflowGraph["nodes"][number] {
+  return {
+    id: String(node.id),
+    type: node.type,
+    name: String(node.name || labelForNodeType(node.type)),
+    config: normalizeNodeConfig(node.type, node.config ?? {}),
+    timeoutSec: node.timeoutSec,
+    retry: node.retry,
+    x: Number(node.x ?? 0),
+    y: Number(node.y ?? 0)
+  };
+}
+
+function normalizeNodeConfig(type: WorkflowNode["type"], config: Record<string, unknown>) {
+  if (type === "agent") {
+    const prompt = typeof config.prompt === "string" ? { template: config.prompt } : ((config.prompt as Record<string, unknown> | undefined) ?? {});
+    return {
+      executionMode: config.executionMode ?? "oneshot",
+      ...config,
+      prompt: { appendHarnessInstructions: true, ...prompt }
+    };
+  }
+  if (type === "shell" || type === "verify") {
+    return {
+      shell: { kind: "bash", ...((config.shell as Record<string, unknown> | undefined) ?? {}) },
+      cwdStrategy: config.cwdStrategy ?? "workspaceRoot",
+      ...config
+    };
+  }
+  if (type === "if") return { expression: "true", ...config };
+  if (type === "loop") return { condition: "false", maxIterations: 1, ...config };
+  if (type === "parallel") return { maxConcurrency: 2, failPolicy: "waitAll", ...config };
+  if (type === "join") return { waitFor: "all", ...config };
+  if (type === "approval") return { options: ["approved", "rejected"], ...config };
+  return config;
+}
+
+function normalizeEdge(edge: WorkflowEdgeDraft): WorkflowEdge {
+  return {
+    id: String(edge.id || createId("edge")),
+    from: String(edge.from),
+    to: String(edge.to),
+    outlet: edge.outlet || "default"
+  };
+}
+
+function isSupportedNodeDraft(node: WorkflowNodeDraft): node is WorkflowNodeDraft {
+  return ["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"].includes(String(node.type));
+}
+
+function findWorkflow(workflows: WorkflowRecord[], workflowId: string) {
+  const workflow = workflows.find((item) => item.id === workflowId);
+  if (!workflow) throw new Error(`Workflow not found: ${workflowId}`);
+  return workflow;
+}
+
+function ensureNodeExists(graph: UiWorkflowGraph, nodeId: string) {
+  if (!graph.nodes.some((node) => node.id === nodeId)) throw new Error(`Node not found: ${nodeId}`);
+}
+
+function labelForNodeType(type: WorkflowNode["type"]) {
+  return type.charAt(0).toUpperCase() + type.slice(1);
 }

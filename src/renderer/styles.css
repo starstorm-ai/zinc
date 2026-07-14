@@ -147,25 +147,6 @@ button.primary:hover {
   overflow: hidden;
 }
 
-.canvasToolbar {
-  position: absolute;
-  z-index: 8;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(760px, calc(100% - 32px));
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: var(--shadow-overlay);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px;
-  backdrop-filter: blur(8px);
-}
-
 .toolbarGroup {
   display: flex;
   align-items: center;
@@ -173,35 +154,17 @@ button.primary:hover {
   min-width: 0;
 }
 
-.iconButton {
-  width: 32px;
-  padding: 0;
-}
-
-.iconButton.focused {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 2px var(--brand-subtler);
-}
-
-.tabButton {
-  border-color: transparent;
-}
-
-.tabButton.active {
-  color: var(--brand);
-  background: var(--brand-subtle);
-  border-color: var(--brand-subtler);
-}
-
 .flowStage {
-  height: 100%;
+  position: absolute;
+  inset: 0;
   min-width: 0;
   min-height: 0;
-  padding: 84px 408px 104px 28px;
 }
 
 .react-flow {
   background: transparent;
+  width: 100%;
+  height: 100%;
 }
 
 .react-flow__edge-path {
@@ -213,6 +176,21 @@ button.primary:hover {
   stroke: var(--brand);
 }
 
+.react-flow__node {
+  cursor: pointer;
+  overflow: visible;
+}
+
+.react-flow__node-workflow {
+  overflow: visible;
+  visibility: visible !important;
+  z-index: 5 !important;
+}
+
+.react-flow__node.selected {
+  z-index: 20 !important;
+}
+
 .react-flow__controls,
 .react-flow__minimap {
   overflow: hidden;
@@ -222,6 +200,26 @@ button.primary:hover {
   box-shadow: var(--shadow-raised);
 }
 
+.react-flow__minimap {
+  left: 0 !important;
+  bottom: 0 !important;
+  width: 164px;
+  height: 112px;
+  z-index: 9;
+}
+
+.react-flow__controls {
+  left: 176px !important;
+  bottom: 0 !important;
+  z-index: 9;
+}
+
+.react-flow__attribution {
+  right: 0 !important;
+  left: auto !important;
+  bottom: 0 !important;
+}
+
 .react-flow__controls-button {
   border-bottom-color: var(--border);
   background: var(--bg);
@@ -229,6 +227,8 @@ button.primary:hover {
 }
 
 .flowNode {
+  position: relative;
+  overflow: visible;
   width: 238px;
   min-height: 116px;
   border: 1px solid var(--border);
@@ -239,15 +239,50 @@ button.primary:hover {
   display: grid;
   gap: 10px;
   color: var(--text);
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 120ms ease;
+}
+
+.flowNode.logsOpen {
+  width: 318px;
 }
 
 .flowNode:hover {
   border-color: var(--focused);
+  box-shadow: 0 0 0 2px #cfe1fd, var(--shadow-overlay);
 }
 
-.flowNode.selected {
+.flowNode.selected,
+.react-flow__node.selected .flowNode {
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px var(--brand-subtler), var(--shadow-overlay);
+  box-shadow:
+    0 0 0 3px var(--brand-subtler),
+    0 8px 12px #1e1f2126,
+    0 0 0 1px var(--brand);
+  transform: translateY(-1px);
+}
+
+.nodeDeleteBubble {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-subtlest);
+  box-shadow: var(--shadow-raised);
+}
+
+.nodeDeleteBubble:hover {
+  color: var(--red);
+  border-color: #fd9891;
+  background: var(--red-bg);
 }
 
 .nodeHead {
@@ -283,6 +318,62 @@ button.primary:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  align-items: center;
+}
+
+.nodeLogToggle {
+  width: 28px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-subtle);
+  background: var(--bg-neutral);
+}
+
+.nodeLogToggle.active {
+  color: var(--brand);
+  border-color: var(--brand-subtler);
+  background: var(--brand-subtle);
+}
+
+.nodeLogHint {
+  color: var(--text-subtlest);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.nodeLogPanel {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+}
+
+.nodeLogPanel strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-subtle);
+  font-size: 11px;
+  line-height: 14px;
+  text-transform: uppercase;
+}
+
+.nodeLogPanel pre {
+  margin: 0;
+  max-height: 92px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #17202a;
+  color: #edf2f7;
+  padding: 8px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 15px;
+  white-space: pre-wrap;
 }
 
 .glyph {
@@ -330,15 +421,22 @@ button.primary:hover {
 }
 
 .chip,
-.status {
+.status,
+.nodeBubble {
   border-radius: 999px;
-  padding: 2px 8px;
+  min-height: 22px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
 }
 
-.chip {
+.chip,
+.nodeBubble {
+  flex: 0 0 auto;
   border: 1px solid var(--border);
   background: var(--bg-neutral);
   color: var(--text-subtle);
@@ -346,7 +444,6 @@ button.primary:hover {
 
 .status {
   font-weight: 550;
-  border: 1px solid transparent;
 }
 
 .status.ready {
@@ -380,22 +477,92 @@ button.primary:hover {
 }
 
 .flowHandle {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: rgba(24, 104, 219, 0.08);
+  border-radius: 999px;
+  transform: none;
+  z-index: 20 !important;
+  cursor: crosshair;
+  pointer-events: auto !important;
+}
+
+.flowHandle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 10px;
   height: 10px;
   border: 2px solid var(--bg);
+  border-radius: 999px;
   background: var(--brand);
+  box-shadow: var(--shadow-raised);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.flowHandle:hover::after {
+  width: 14px;
+  height: 14px;
+  background: var(--focused);
+}
+
+.flowHandle.active::after {
+  width: 16px;
+  height: 16px;
+  box-shadow:
+    0 0 0 4px var(--brand-subtler),
+    var(--shadow-raised);
+}
+
+.targetHandle {
+  left: -17px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.sourceHandle {
+  right: -17px;
+  transform: translateY(-50%);
+}
+
+.sourceHandle.single {
+  top: 50%;
+}
+
+.sourceHandle.split.index-0 {
+  top: 36%;
+}
+
+.sourceHandle.split.index-1 {
+  top: 64%;
 }
 
 .sourceHandle.true,
 .sourceHandle.done {
+  background: rgba(33, 110, 78, 0.08);
+}
+
+.sourceHandle.true::after,
+.sourceHandle.done::after {
   background: var(--green);
 }
 
 .sourceHandle.false {
+  background: rgba(174, 46, 36, 0.08);
+}
+
+.sourceHandle.false::after {
   background: var(--red);
 }
 
 .sourceHandle.loop {
+  background: rgba(158, 76, 0, 0.08);
+}
+
+.sourceHandle.loop::after {
   background: var(--orange);
 }
 
@@ -403,41 +570,37 @@ button.primary:hover {
   position: absolute;
   z-index: 7;
   left: 16px;
-  bottom: 18px;
-  width: min(520px, calc(100% - 392px));
-  display: grid;
-  gap: 8px;
-}
-
-.workflowCardActions {
-  display: flex;
-  gap: 6px;
-  padding: 8px;
+  bottom: 144px;
+  width: 172px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.94);
   box-shadow: var(--shadow-overlay);
   backdrop-filter: blur(8px);
+  padding: 8px;
 }
 
 .workflowCardList {
+  max-height: 272px;
   display: flex;
+  flex-direction: column;
   gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
+  overflow-y: auto;
+  padding: 2px;
 }
 
 .workflowCard {
-  width: 168px;
-  min-height: 76px;
+  position: relative;
+  width: 148px;
+  min-height: 48px;
   flex: 0 0 auto;
   display: grid;
   justify-items: start;
-  align-content: start;
+  align-content: center;
   text-align: left;
-  gap: 3px;
   background: rgba(255, 255, 255, 0.96);
   box-shadow: var(--shadow-raised);
+  padding-right: 30px;
 }
 
 .workflowCard.selected {
@@ -445,34 +608,66 @@ button.primary:hover {
   box-shadow: 0 0 0 2px var(--brand-subtler), var(--shadow-overlay);
 }
 
-.workflowCard strong,
-.workflowCard span {
+.workflowCard strong {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.workflowCard span,
-.workflowCard em {
+.workflowCardAdd {
+  place-items: center;
+  justify-items: center;
+  padding-right: 12px;
+  color: var(--brand);
+  border-style: dashed;
+  background: var(--brand-subtle);
+  border-color: var(--brand-subtler);
+}
+
+.workflowCardAdd span {
+  font-size: 24px;
+  line-height: 24px;
+  font-weight: 650;
+}
+
+.workflowDeleteBubble {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
   color: var(--text-subtlest);
-  font-size: 12px;
-  font-style: normal;
+  box-shadow: var(--shadow-raised);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.workflowDeleteBubble:hover {
+  color: var(--red);
+  border-color: #fd9891;
+  background: var(--red-bg);
 }
 
 .nodeDock {
   position: absolute;
   z-index: 8;
   left: 50%;
-  bottom: 18px;
+  top: 14px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  width: min(560px, calc(100% - 520px));
-  min-width: 360px;
-  padding: 8px;
+  gap: 5px;
+  width: min(800px, calc(100% - 440px));
+  min-width: 640px;
+  flex-wrap: nowrap;
+  padding: 7px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.94);
@@ -483,9 +678,15 @@ button.primary:hover {
 .dockButton {
   flex: 1 1 0;
   min-width: 0;
+  padding: 8px 10px;
+  gap: 7px;
+  white-space: nowrap;
 }
 
 .dockButton strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 700;
 }
 
@@ -572,7 +773,6 @@ textarea {
 }
 
 .panelTitle,
-.toggleRow,
 .kv {
   display: flex;
   align-items: center;
@@ -586,32 +786,10 @@ textarea {
   font-weight: 700;
 }
 
-.toggleRow,
 .kv {
   color: var(--text-subtle);
   font-size: 12px;
   line-height: 16px;
-}
-
-.switch {
-  width: 34px;
-  height: 20px;
-  border-radius: 999px;
-  border: 1px solid var(--brand);
-  background: var(--brand);
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.switch::after {
-  content: "";
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  top: 2px;
-  right: 2px;
-  background: var(--bg);
-  border-radius: 50%;
 }
 
 .buttonGrid {
@@ -619,6 +797,36 @@ textarea {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-top: 12px;
+}
+
+.inlineFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.checkGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.toggleField {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  background: var(--bg-sunken);
+  color: var(--text-subtle);
+}
+
+.toggleField input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
 }
 
 .dangerText {
@@ -637,6 +845,55 @@ textarea {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.compactJson {
+  min-height: 88px;
+}
+
+.jsonBox.invalid {
+  border-color: #fd9891;
+  background: var(--red-bg);
+}
+
+.runControlToast {
+  position: absolute;
+  z-index: 12;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  min-width: 390px;
+  max-width: calc(100% - 440px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-overlay);
+  backdrop-filter: blur(8px);
+  padding: 8px;
+}
+
+.controlButton {
+  min-width: 68px;
+  font-weight: 650;
+}
+
+.primaryControl {
+  color: var(--text-inverse);
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+.primaryControl:hover {
+  background: var(--brand-hover);
+}
+
+.stopControl {
+  color: var(--red);
+  border-color: #fd9891;
 }
 
 .trace {
@@ -707,19 +964,16 @@ td strong {
 }
 
 @media (max-width: 1180px) {
-  .flowStage {
-    padding-right: 380px;
-  }
-
   .workflowCards {
-    width: min(440px, calc(100% - 380px));
+    width: 172px;
   }
 
   .nodeDock {
     left: auto;
     right: 380px;
     transform: none;
-    width: 360px;
+    width: 520px;
+    min-width: 0;
   }
 }
 
@@ -738,18 +992,9 @@ td strong {
     overflow: visible;
   }
 
-  .canvasToolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .toolbarGroup {
     width: 100%;
     overflow-x: auto;
-  }
-
-  .flowStage {
-    padding: 116px 16px 360px;
   }
 
   .inspectorPanel {
@@ -766,19 +1011,49 @@ td strong {
     right: 12px;
     bottom: 150px;
     width: auto;
+    display: grid;
+  }
+
+  .workflowCardList {
+    max-height: 86px;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .workflowCard {
+    width: 148px;
   }
 
   .nodeDock {
     left: 12px;
     right: 12px;
-    bottom: 18px;
+    top: 12px;
     width: auto;
     min-width: 0;
     transform: none;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
   }
 
   .dockButton {
-    flex: 1 1 42%;
+    flex: 0 0 86px;
+  }
+
+  .runControlToast {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    transform: none;
+    min-width: 0;
+    max-width: none;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+
+  .inlineFields,
+  .checkGrid {
+    grid-template-columns: 1fr;
   }
 }

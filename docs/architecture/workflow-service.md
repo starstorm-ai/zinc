@@ -161,9 +161,9 @@ interface WorkflowService {
 
 结构规则：
 
-- 必须且只能有一个 `start` 节点。
 - 每个节点 `id` 唯一。
 - 每条边的 `from` 和 `to` 必须存在。
+- 必须且只能有一个 `start` 节点，由系统创建，但可在右侧面板编辑基础配置。
 - 除 `start` 外，所有可执行节点必须从 `start` 可达。
 - `if` 节点必须有 `true` 和 `false` 两个出口。
 - `parallel` 节点必须声明 branches 或连接到多个分支入口。

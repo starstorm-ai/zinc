@@ -21,6 +21,34 @@ const shellService = new ShellRunnerService();
 const harnessRuntime = new HarnessRuntimeService();
 const runService = new RunService(store, workflowService, agentService, gitService, shellService, harnessRuntime);
 
+const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]);
+const workflowNodeDraftSchema = z.object({
+  id: z.string(),
+  type: workflowNodeTypeSchema,
+  name: z.string(),
+  config: z.record(z.unknown()).optional(),
+  timeoutSec: z.number().optional(),
+  retry: z
+    .object({
+      maxAttempts: z.number(),
+      backoffMs: z.number().optional(),
+      backoffMultiplier: z.number().optional(),
+      retryOnExitCodes: z.array(z.number()).optional(),
+      retryOnErrorCodes: z.array(z.string()).optional()
+    })
+    .optional(),
+  x: z.number().optional(),
+  y: z.number().optional()
+});
+const workflowNodePatchSchema = workflowNodeDraftSchema.partial();
+const workflowEdgeDraftSchema = z.object({
+  id: z.string().optional(),
+  from: z.string(),
+  to: z.string(),
+  outlet: z.string().optional()
+});
+const workflowEdgePatchSchema = workflowEdgeDraftSchema.partial();
+
 async function createWindow() {
   await workflowService.ensureSeed();
   mainWindow = new BrowserWindow({
@@ -63,6 +91,18 @@ ipcMain.handle(
 );
 ipcMain.handle("workflows:get", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.getWorkflow(workflowId)));
 ipcMain.handle("workflows:updateDraft", safeHandle(z.tuple([z.string(), z.unknown()]), ([workflowId, graph]) => workflowService.updateDraft(workflowId, graph as UiWorkflowGraph)));
+ipcMain.handle("workflows:addNode", safeHandle(z.tuple([z.string(), workflowNodeDraftSchema]), ([workflowId, input]) => workflowService.addNode(workflowId, input)));
+ipcMain.handle(
+  "workflows:updateNode",
+  safeHandle(z.tuple([z.string(), z.string(), workflowNodePatchSchema]), ([workflowId, nodeId, patch]) => workflowService.updateNode(workflowId, nodeId, patch))
+);
+ipcMain.handle("workflows:deleteNode", safeHandle(z.tuple([z.string(), z.string()]), ([workflowId, nodeId]) => workflowService.deleteNode(workflowId, nodeId)));
+ipcMain.handle("workflows:addEdge", safeHandle(z.tuple([z.string(), workflowEdgeDraftSchema]), ([workflowId, input]) => workflowService.addEdge(workflowId, input)));
+ipcMain.handle(
+  "workflows:updateEdge",
+  safeHandle(z.tuple([z.string(), z.string(), workflowEdgePatchSchema]), ([workflowId, edgeId, patch]) => workflowService.updateEdge(workflowId, edgeId, patch))
+);
+ipcMain.handle("workflows:deleteEdge", safeHandle(z.tuple([z.string(), z.string()]), ([workflowId, edgeId]) => workflowService.deleteEdge(workflowId, edgeId)));
 ipcMain.handle(
   "workflows:rename",
   safeHandle(z.tuple([z.string(), z.object({ name: z.string().optional(), description: z.string().optional() })]), ([workflowId, input]) =>

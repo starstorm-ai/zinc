@@ -24,6 +24,12 @@ export interface WorkflowServicePort {
   getWorkflow(id: string): Promise<WorkflowRecord>;
   listWorkflows(query?: { includeArchived?: boolean }): Promise<WorkflowRecord[]>;
   updateDraft(id: string, graph: unknown): Promise<WorkflowRecord>;
+  addNode(workflowId: string, input: unknown): Promise<unknown>;
+  updateNode(workflowId: string, nodeId: string, patch: unknown): Promise<unknown>;
+  deleteNode(workflowId: string, nodeId: string): Promise<WorkflowRecord>;
+  addEdge(workflowId: string, input: unknown): Promise<unknown>;
+  updateEdge(workflowId: string, edgeId: string, patch: unknown): Promise<unknown>;
+  deleteEdge(workflowId: string, edgeId: string): Promise<WorkflowRecord>;
   renameWorkflow(id: string, input: { name?: string; description?: string }): Promise<WorkflowRecord>;
   duplicate(id: string): Promise<WorkflowRecord>;
   archive(id: string): Promise<WorkflowRecord>;

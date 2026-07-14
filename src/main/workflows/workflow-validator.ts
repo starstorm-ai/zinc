@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { WorkflowDsl, WorkflowValidationResult } from "../../shared/types";
+import type { WorkflowDsl, WorkflowNode, WorkflowValidationResult } from "../../shared/types";
 
 const retrySchema = z
   .object({
@@ -76,6 +76,19 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
   for (const node of dsl.nodes.filter((item) => item.type === "if")) {
     const outlets = dsl.edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet);
     if (!outlets.includes("true") || !outlets.includes("false")) errors.push(`${node.id}: if node requires true and false outlets`);
+    if (!node.config.expression) errors.push(`${node.id}: if node requires expression`);
+  }
+  for (const node of dsl.nodes.filter((item) => item.type === "parallel")) {
+    const outgoing = dsl.edges.filter((edge) => edge.from === node.id);
+    const branches = node.config.branches as unknown[] | undefined;
+    if (outgoing.length < 2 && (!branches || branches.length < 2)) errors.push(`${node.id}: parallel node requires at least two outgoing branches or config.branches`);
+  }
+  for (const node of dsl.nodes.filter((item) => item.type === "loop")) {
+    const outgoing = dsl.edges.filter((edge) => edge.from === node.id);
+    const outlets = outgoing.map((edge) => edge.outlet ?? "default");
+    if (!node.config.loopTarget && outgoing.length === 0 && !outlets.includes("loop")) {
+      errors.push(`${node.id}: loop node requires loopTarget or a loop outlet`);
+    }
   }
   const cycle = findIllegalCycle(dsl);
   if (cycle) errors.push(`Illegal cycle detected: ${cycle.join(" -> ")}. Use a loop node for controlled cycles.`);
@@ -88,11 +101,19 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
 function validateNodeConfig(node: WorkflowDsl["nodes"][number], errors: string[], warnings: string[]) {
   if (node.type === "agent") {
     if (!node.config.agentProfileId) errors.push(`${node.id}: agentProfileId is required`);
+    if (!["oneshot", "interactive"].includes(String(node.config.executionMode ?? ""))) errors.push(`${node.id}: executionMode must be oneshot or interactive`);
     const prompt = node.config.prompt as { template?: string } | undefined;
     if (!prompt?.template) errors.push(`${node.id}: prompt.template is required`);
+    validateTemplateReferences(node, prompt?.template, errors);
   }
-  if ((node.type === "shell" || node.type === "verify") && !(node.config.command as { command?: string } | undefined)?.command) {
-    errors.push(`${node.id}: shell command is required`);
+  if (node.type === "shell" || node.type === "verify") {
+    const command = node.config.command as { command?: string; args?: string[] } | undefined;
+    if (!command?.command) errors.push(`${node.id}: shell command is required`);
+    if (!node.config.cwdStrategy) errors.push(`${node.id}: cwdStrategy is required`);
+    if (command?.command && isDestructiveCommand([command.command, ...(command.args ?? [])].join(" "))) {
+      const permissions = node.config.permissions as { requiresApproval?: boolean; destructiveCommands?: string } | undefined;
+      if (!permissions?.requiresApproval && permissions?.destructiveCommands !== "allow") warnings.push(`${node.id}: destructive command should require approval`);
+    }
   }
   if (node.type === "loop") {
     const maxIterations = Number(node.config.maxIterations ?? 0);
@@ -100,7 +121,33 @@ function validateNodeConfig(node: WorkflowDsl["nodes"][number], errors: string[]
     if (!node.config.condition) errors.push(`${node.id}: loop requires condition`);
   }
   if (node.type === "parallel" && Number(node.config.maxConcurrency ?? 2) < 1) errors.push(`${node.id}: parallel maxConcurrency must be >= 1`);
-  if (node.type === "approval" && !node.config.message) warnings.push(`${node.id}: approval nodes should define a message`);
+  if (node.type === "join" && !["all", "any"].includes(String(node.config.waitFor ?? ""))) errors.push(`${node.id}: join waitFor must be all or any`);
+  if (node.type === "approval") {
+    if (!node.config.message) warnings.push(`${node.id}: approval nodes should define a message`);
+    const options = node.config.options;
+    if (options !== undefined && (!Array.isArray(options) || options.length < 2)) errors.push(`${node.id}: approval options must include at least two choices`);
+  }
+}
+
+function validateTemplateReferences(node: WorkflowNode, template: string | undefined, errors: string[]) {
+  if (!template) return;
+  for (const match of template.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) {
+    const ref = match[1].trim();
+    if (/^(inputs|nodes|system|env)\./.test(ref)) continue;
+    errors.push(`${node.id}: unsupported template reference ${ref}`);
+  }
+}
+
+function isDestructiveCommand(commandLine: string) {
+  return [
+    /\brm\s+(-[a-zA-Z]*r|-[a-zA-Z]*f|-[a-zA-Z]*rf|-[a-zA-Z]*fr)/i,
+    /\bRemove-Item\b.*\b-Recurse\b/i,
+    /\bdel\b.*\/s/i,
+    /\bgit\s+reset\s+--hard\b/i,
+    /\bgit\s+clean\b.*-[a-zA-Z]*f/i,
+    /\bgit\s+push\b/i,
+    /\bnpm\s+publish\b/i
+  ].some((pattern) => pattern.test(commandLine));
 }
 
 function collectReachable(dsl: WorkflowDsl, startId: string) {
