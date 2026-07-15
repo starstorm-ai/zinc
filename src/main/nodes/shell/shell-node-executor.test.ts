@@ -26,12 +26,15 @@ describe("ShellNodeExecutor", () => {
 
     const outcome = await executor.execute({
       runId: "run_1",
+      executionId: "nex_1",
+      attempt: 1,
+      scopeId: "scope_1",
       node,
       snapshot: createSnapshot(node, { task: "shell-ok" }),
       emit: async (type, payload) => { emitted.push({ type, payload }); }
     });
 
-    expect(outcome).toMatchObject({ status: "completed", output: { processStatus: "completed", stdout: "shell-ok", exitCode: 0 } });
+    expect(outcome).toMatchObject({ status: "succeeded", output: { processStatus: "completed", stdout: "shell-ok", exitCode: 0 } });
     expect(emitted.map((event) => event.type)).toEqual([
       "command.prepared",
       "shell.session.started",
@@ -45,7 +48,7 @@ describe("ShellNodeExecutor", () => {
   });
 
   it("returns waiting without starting the runner when a script needs approval", async () => {
-    const shell = { run: vi.fn(), stopRun: vi.fn(async () => undefined) };
+    const shell = { run: vi.fn(), stopExecution: vi.fn(async () => undefined), stopRun: vi.fn(async () => undefined) };
     const executor = new ShellNodeExecutor(shell);
     const node: WorkflowNode = {
       id: "script_1",
@@ -60,7 +63,7 @@ describe("ShellNodeExecutor", () => {
     };
 
     const emit = vi.fn(async () => undefined);
-    await expect(executor.execute({ runId: "run_1", node, snapshot: createSnapshot(node, {}), emit })).resolves.toMatchObject({
+    await expect(executor.execute({ runId: "run_1", executionId: "nex_2", attempt: 1, scopeId: "scope_1", node, snapshot: createSnapshot(node, {}), emit })).resolves.toMatchObject({
       status: "waiting",
       reason: "command_approval"
     });
@@ -83,13 +86,14 @@ function createSnapshot(node: WorkflowNode, inputJson: Record<string, unknown>):
     nodes: [],
     events: [],
     workflow: {
-      schemaVersion: "0.1",
+      schemaVersion: "0.2",
       id: "wf_1",
       name: "Test",
       inputs: {},
       nodes: [node],
       edges: [],
       settings: { maxConcurrency: 1, defaultTimeoutSec: 5, workspaceMode: "shared" }
-    }
+    },
+    executions: [], tokens: [], scopes: [], joinArrivals: []
   };
 }

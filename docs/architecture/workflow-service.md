@@ -2,9 +2,9 @@
 
 日期：2026-07-15
 
-版本边界：本文描述当前 `schemaVersion: "0.1"` 的实现。结构化 If/Parallel/Join/Loop 的目标 DSL 是 breaking `0.2` 设计，见 `control-flow-orchestration.md`；在 validator/compiler 实现前不得把该目标语义视为当前能力。
+版本边界：当前 compiler 和 validator 只接受 breaking `schemaVersion: "0.2"`。结构化 If/Parallel/Join/Loop 约束见 `control-flow-orchestration.md`。
 
-Agent 结果边界：DSL `0.2` 同时删除旧 `harness` 字段，新增 `result` contract 和 Runtime MCP capability 校验，见 `runtime-mcp-result.md`。本节示例是目标 schema，当前 validator 尚未实现。
+Agent 结果边界：DSL `0.2` 删除旧 `harness` 字段，新增 `result` contract 和 Runtime MCP capability 校验，见 `runtime-mcp-result.md`。旧字段不会被归一化兼容，validator 会明确拒绝。
 
 本文档描述当前 `src/main/workflows/workflow-service.ts` 和 `src/main/workflows/workflow-validator.ts` 的实现。历史设计中尚未落地的 repository、template、独立 schema 文件等内容不再作为当前行为描述。
 
@@ -125,7 +125,7 @@ interface WorkflowExportFile {
 
 ```ts
 interface WorkflowDsl {
-  schemaVersion: "0.1";
+  schemaVersion: "0.2";
   id: string;
   name: string;
   inputs: Record<string, { type: string; required?: boolean; default?: unknown }>;
@@ -286,7 +286,7 @@ class WorkflowService {
 function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
   const normalized = normalizeUiGraph(graph);
   return {
-    schemaVersion: "0.1",
+    schemaVersion: "0.2",
     id: normalized.id,
     name: normalized.name,
     inputs: normalized.inputs,
@@ -303,7 +303,7 @@ function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
 
 基础 schema：
 
-- `schemaVersion` 必须是 `"0.1"`。
+- `schemaVersion` 必须是 `"0.2"`。
 - `id`、`name` 必须非空。
 - `inputs` 的每个 input 必须有非空 `type`。
 - `nodes` 至少一个。
@@ -323,8 +323,11 @@ function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
 - 必须且只能有一个 `start` 节点。
 - 每条 edge 的 `from` 和 `to` 必须引用存在的节点。
 - `if` 源节点的 edge 必须使用 `"true"` 或 `"false"` outlet。
-- `if` 节点必须同时拥有 `true` 和 `false` 出口。
-- `loop` 源节点的 outlet 只能是 `"loop"`、`"done"`、`"default"`。
+- `if` 节点必须各有且仅有一个 `true` 和 `false` 出口。
+- `loop` 源节点必须各有且仅有一个 `"loop"` 和 `"done"` outlet，body 必须能返回该 loop。
+- `parallel` 必须声明 `joinId`，至少两个唯一 branch outlet，且每个分支都可达绑定 Join。
+- `join.gatewayId` 必须引用绑定的 Parallel 或 If；If join 必须使用 exclusive mode。
+- 普通节点禁止歧义的多个 incoming/outgoing edge。
 - 只有 `loop` 节点允许形成受控环；非 loop cycle 会报错。
 - 从 `start` 不可达的节点产生 warning，不阻止发布。
 
@@ -336,18 +339,18 @@ function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
 - `shell` / `verify`：需要 `config.command.command`。
 - `shell` / `verify`：需要 `cwdStrategy`。
 - `if`：需要 `config.expression`。
-- `parallel`：需要至少两个 outgoing edges，或 `config.branches` 至少两个元素。
+- `parallel`：需要至少两个 outgoing edges 和绑定的 `config.joinId`。
 - `parallel`：`config.maxConcurrency` 必须大于等于 `1`。
 - `join`：`waitFor` 必须是 `"all"` 或 `"any"`。
 - `loop`：`maxIterations` 必须在 `1..100`。
 - `loop`：需要 `condition`。
-- `loop`：需要 `loopTarget`，或至少一个 outgoing edge，或一个 `"loop"` outlet。
+- `loop`：需要严格的 `"loop"` / `"done"` outlet 和 `onLimit: "fail" | "done"`。
 - `approval`：缺少 `message` 只产生 warning。
 - `approval`：如果提供 `options`，必须是至少两个元素的数组。
 
 模板变量规则：
 
-- 当前只检查 `agent.config.prompt.template`。
+- 当前检查 `agent.config.prompt.template` 的引用语法。
 - 支持以 `inputs.`、`nodes.`、`system.`、`env.` 开头的引用。
 - 其他 `{{ ... }}` 引用会报错。
 
@@ -396,7 +399,7 @@ interface WorkflowExportFile {
 
 ## 12. Agent Runtime、Runtime MCP 与验证节点建模
 
-目标执行语义由 Run Service/Orchestration Engine 消费 published DSL：
+执行语义由 Run Service/Orchestration Engine 消费 published DSL：
 
 - Agent Node：Workflow DSL 只保存 `agentProfileId`、prompt、上下文和权限等声明。执行时 Run Service 根据 profile 调用 Agent Runtime Service。
 - Agent Runtime Service：通过 Codex App Server、OpenCode server 或 fake server 执行 agent session。
@@ -498,6 +501,6 @@ Workflow Validator 必须校验 `result` 结构、JSON Schema 子集和大小上
 - 结构化 `WorkflowServiceError` / `WorkflowErrorCode`。
 - 严格的上游节点输出变量解析。
 - `verify` 的 diff rule、schema rule、reviewer prompt 多形态校验。
-- Agent Node `result` contract、JSON Schema 子集和 Runtime MCP capability preflight。
-- DSL `0.2` 的 gateway/join 配对、结构化 control region、普通节点多 incoming 禁止规则。
-- Parallel branch scope/workspace、Loop iteration 和 execution-aware output reference 校验。
+- 独立 schema 文件和生成式表单。
+- 完整的 scope-aware、execution-aware output reference 静态校验。
+- Parallel branch worktree/reconcile 的发布前能力检查。

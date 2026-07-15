@@ -2,7 +2,9 @@
 
 日期：2026-07-15
 
-状态：设计完成，尚未实现。本文描述下一阶段 `if / parallel / join / loop` 的目标行为，不把当前 Run Service 中的原型逻辑描述成已完成能力。
+状态：核心本地编排已实现。`if / parallel / join / loop` 已由统一 token scheduler、持久化 execution/scope/arrival 与独立 `ControlNodeHandler` 驱动。
+
+当前完成范围包括 typed outcome 原子落库、重试/退避、取消、approval 唤醒、启动恢复、deadlock 检测、parallel all/any、failFast/waitAll/continueOnError 和 loop iteration。多进程 scheduler lease、分支 worktree reconcile、完整 scope-aware template resolver 属于生产部署增强，不影响当前单进程服务的控制流闭环。
 
 ## 1. 设计依据
 
@@ -23,7 +25,7 @@
 - Run Event 由编排层统一分配顺序并持久化。
 - `NodeStatus`、`processStatus`、Runtime MCP `agentReportedOutcome`、`verificationStatus` 继续保持不同语义。
 
-需要修正的现状：
+本次实现已修正的旧模型问题：
 
 - 一个 `RunNodeRecord` 不能表达 Loop 中同一 Agent 的多次执行。
 - 静态检查所有 incoming node 状态无法表达 Parallel scope 和 Join barrier。
@@ -848,36 +850,36 @@ orchestration.transition.rejected
 - 单独增加 opt-in 的 Codex App Server workflow E2E：Agent execution completed 后生成下游 token。
 - 不把外部 Codex 可用性作为核心 scheduler 测试前提。
 
-## 20. 实施顺序
+## 20. 实施记录
 
-### Phase 1：运行时基础
+### Phase 1：运行时基础（已完成）
 
 - 新增 execution/token/scope/arrival schema 和 repository。
 - 新增 Execution Machine 和非法迁移事件。
 - 把当前顺序 Start -> Shell -> Agent 迁移到 token scheduler，保持行为不变。
 
-### Phase 2：If 与 Exclusive Join
+### Phase 2：If 与 Exclusive Join（已完成）
 
 - Expression parser。
 - IfHandler、exclusive JoinHandler。
 - 移除批量 skip branch 逻辑。
 
-### Phase 3：Parallel 与 Join
+### Phase 3：Parallel 与 Join（核心已完成）
 
 - Parallel scope、branch limiter、all/any barrier。
 - failure/cancel policy。
-- branch workspace 和 reconcile port。
+- branch workspace 和 reconcile port（生产增强项）。
 
-### Phase 4：Loop
+### Phase 4：Loop（核心已完成）
 
 - Loop scope 和 iteration execution。
 - execution-aware Agent/session/result。
-- scope-aware template resolver。
+- scope-aware template resolver（生产增强项）。
 - 移除 reset downstream loop 原型。
 
-### Phase 5：恢复与 UI
+### Phase 5：恢复与 UI（本地恢复已完成）
 
-- scheduler lease、crash recovery、deadlock detection。
+- crash recovery、deadlock detection 已完成；多进程 scheduler lease 为生产增强项。
 - execution/scope/iteration 查询 API。
 - UI branch/iteration trace。
 

@@ -2,9 +2,9 @@
 
 日期：2026-07-15
 
-控制流扩展：Agent/Shell/Verify 继续使用本文的 `NodeExecutor`；`if / parallel / join / loop` 不启动外部进程，目标设计使用独立的 `ControlNodeHandler` 返回 route/fork/wait/release/iterate outcome。完整契约见 `control-flow-orchestration.md`。
+控制流扩展：Agent/Shell/Verify 使用本文的 `NodeExecutor`；`if / parallel / join / loop` 不启动外部进程，已使用独立 `ControlNodeHandler` 返回 route/fork/wait/release/iterate outcome。完整契约见 `control-flow-orchestration.md`。
 
-Agent 结果说明：目标设计删除 Agent Report CLI，使用 `turn/completed + typed executor outcome + Runtime MCP structured result`，详见 `runtime-mcp-result.md`。当前代码的 `completed | waiting + throw` 和 Harness 读取属于待迁移实现。
+Agent 结果说明：Agent Report CLI 和 Harness 读取已删除；当前使用 `turn/completed + typed executor outcome + Runtime MCP structured result`，详见 `runtime-mcp-result.md`。
 
 ## 目标
 
@@ -22,6 +22,9 @@ src/main/nodes/
     agent-node-executor.ts
   shell/
     shell-node-executor.ts
+  control/
+    control-node-handler.ts
+    expression.ts
 ```
 
 `src/main/main.ts` 是 composition root：它创建具体服务、executor 和 registry，再把 registry 注入 Run Service。
@@ -32,12 +35,14 @@ src/main/nodes/
 interface NodeExecutor {
   readonly nodeTypes: readonly WorkflowNodeType[];
   execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome>;
+  cancelExecution?(executionId: string, reason?: string): Promise<void>;
   cancelRun?(runId: string, reason?: string): Promise<void>;
 }
 
 interface NodeExecutorPort {
   has(nodeType: WorkflowNodeType): boolean;
   execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome>;
+  cancelExecution(executionId: string, reason?: string): Promise<void>;
   cancelRun(runId: string, reason?: string): Promise<void>;
 }
 

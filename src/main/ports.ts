@@ -50,6 +50,7 @@ export interface AgentServicePort {
   sendInput(sessionId: string, content: string): Promise<void>;
   resolveRequest(requestId: string, response: unknown): Promise<void>;
   stopRun(runId: string, reason?: string): Promise<void>;
+  stopExecution(executionId: string, reason?: string): Promise<void>;
 }
 
 export interface GitServicePort {
@@ -76,25 +77,8 @@ export interface GitServicePort {
 
 export interface ShellRunnerPort {
   run(input: ShellRunInput): Promise<ShellRunResult>;
+  stopExecution(executionId: string, reason?: string): Promise<void>;
   stopRun(runId: string, reason?: string): Promise<void>;
-}
-
-export interface HarnessRuntimePort {
-  prepareNodeSession(input: { runId: string; nodeId: string; workspaceRoot: string }): Promise<{
-    token: string;
-    reportDir: string;
-    env: Record<string, string>;
-    instructions: string;
-  }>;
-  readNodeEvents(input: { runId: string; nodeId: string; reportDir: string; token: string }): Promise<
-    Array<
-      | { type: "done"; outcome: "success" | "partial" | "blocked" | "failed"; summary: string; ts: string }
-      | { type: "metric"; name: string; value: string | number | boolean; ts: string }
-      | { type: "issue"; severity: "info" | "warning" | "error"; message: string; ts: string }
-      | { type: "artifact"; artifactType: string; artifactPath: string; ts: string }
-      | { type: "report"; summary: string; ts: string }
-    >
-  >;
 }
 
 export interface RunServicePort {

@@ -1,6 +1,6 @@
 # Agent Runtime Service
 
-Runtime MCP 说明：`turn/completed + typed executor outcome + Runtime MCP structured result` 的目标契约见 `runtime-mcp-result.md`。当前 Codex App Server connector 已实现 `turn/completed`，Runtime MCP binding 和 structured result 尚未落地。
+Runtime MCP 说明：`turn/completed + typed executor outcome + Runtime MCP structured result` 已落地，完整契约见 `runtime-mcp-result.md`。Codex App Server 与 fake connector 均使用 execution-scoped Runtime MCP binding。
 
 ## 1. 状态与依据
 
@@ -31,8 +31,8 @@ AgentNodeExecutor
     v
 Agent Runtime Service
     |
-    +-- RuntimeMcpBindingPort (target)
-    +-- AgentResultRepositoryPort (target)
+    +-- RuntimeMcpBindingPort
+    +-- AgentResultRepositoryPort
     |
     | AgentServerConnector
     +-- CodexAppServerConnector
@@ -74,7 +74,7 @@ interface AgentServerSession {
 }
 ```
 
-目标 `AgentSessionInput` 携带 orchestration 分配的 `executionId` 和可选 `RuntimeMcpBinding`。Connector 只把 binding 转换成 provider 支持的 MCP 配置，不解释 result payload，也不推进状态机。
+`AgentSessionInput` 携带 orchestration 分配的 `executionId` 和可选 `RuntimeMcpBinding`。Connector 只把 binding 转换成 provider 支持的 MCP 配置，不解释 result payload，也不推进状态机。
 
 新增其他 CLI server 时实现新的 connector，并注册到 `AgentRuntimeService`。不得让 Run Service 拼接 provider 命令或解析 provider 原始消息。
 
@@ -129,7 +129,7 @@ Connector 为请求生成本地 `requestId`，Runtime Service 写入 `agent_serv
 
 ### 4.5 Runtime MCP Binding
 
-目标实现为每个 Agent execution 创建独立的 `any-harness-runtime` MCP binding，并通过 Codex connector 注入当前 turn。系统 MCP 与用户配置的业务 MCP 分离：
+当前实现为每个 Agent execution 创建独立的 `any-harness-runtime` MCP binding，并通过 Codex connector 注入当前 thread。系统 MCP 与用户配置的业务 MCP 分离：
 
 - binding 由 `sessionId + executionId + attempt` 限定。
 - Agent 不在工具参数中传入可信的 run/node/execution identity。
@@ -137,7 +137,7 @@ Connector 为请求生成本地 `requestId`，Runtime Service 写入 `agent_serv
 - `turn/completed` 后 Runtime Service 关闭 binding，读取最后一个 accepted revision，并随 `AgentRuntimeResult` 返回。
 - Connector 不支持动态 Runtime MCP binding 时，required result 节点在启动前 fail fast。
 
-`codex-cli 0.134.0` 的生成 schema提供 `thread/start.config`、`thread/start.developerInstructions` 和 `turn/start.outputSchema`。Codex connector 应通过 thread-scoped `config` 注入 Runtime MCP，不写全局 config；`outputSchema` 只可作为 final message 约束，不能替代 Runtime MCP submission 或 typed outcome。
+`codex-cli 0.134.0` 的生成 schema 提供 `thread/start.config`、`thread/start.developerInstructions` 和 `turn/start.outputSchema`。Codex connector 通过 thread-scoped `config.mcp_servers` 注入 Runtime MCP，不写全局 config；`outputSchema` 只可作为 final message 约束，不能替代 Runtime MCP submission 或 typed outcome。
 
 详细 tool schema、幂等、安全和恢复语义见 `runtime-mcp-result.md`。
 
@@ -172,11 +172,11 @@ SQLite 表：
 - `agent_mcp_calls`：MCP server/tool、arguments、result、error 和状态。
 - `agent_protocol_events`：双向原始协议事件，按 session sequence 排序。
 - `agent_server_requests`：反向请求及 pending/resolved/rejected/canceled 状态。
-- `agent_runtime_bindings`：目标表，保存 session/execution binding 生命周期，不保存明文 secret。
-- `agent_result_submissions`：目标表，保存结构化结果 revision、payload hash 和 finalized/orphaned 状态。
-- `agent_result_metrics`、`agent_result_issues`、`agent_result_artifacts`：目标表，保存 Runtime MCP 结构化证据引用。
+- `agent_runtime_bindings`：保存 session/execution binding 生命周期，不保存明文 secret。
+- `agent_result_submissions`：保存结构化结果 revision、payload hash 和 finalized/orphaned 状态。
+- `agent_result_metrics`、`agent_result_issues`、`agent_result_artifacts`：保存 Runtime MCP 结构化证据引用。
 
-所有 session/message/tool/MCP/result 目标记录都必须关联 `executionId`，确保 Loop iteration 和 Parallel branch 不串写。原始 payload 使用 JSON 字段保存，索引字段保持列式存储。敏感环境变量和 binding secret 不会写入这些记录；Runtime Service 只向子进程传递 allowlist 环境变量和 profile env。
+所有 session/message/tool/MCP/result 记录都关联 `executionId`，确保 Loop iteration 和 Parallel branch 不串写。原始 payload 使用 JSON 字段保存，索引字段保持列式存储。敏感环境变量和 binding secret 不会写入这些记录；Runtime Service 只向子进程传递 allowlist 环境变量和 profile env。
 
 ## 7. Tests
 
@@ -206,12 +206,11 @@ src/main/agents/
     events.ts
     runtime-repository.ts
     runtime-service.ts
-    runtime-mcp-binding.ts       # target
-    result-repository.ts         # target
-  runtime-mcp/                   # target
-    server.ts
+  runtime-mcp/
+    runtime-mcp-service.ts
+    result-repository.ts
     schemas.ts
-    tools/
+    runtime-mcp-service.test.ts
   connectors/
     codex/
       client.ts

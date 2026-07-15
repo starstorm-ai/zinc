@@ -5,11 +5,11 @@ import type { ShellRunInput, ShellRunResult } from "./core/types";
 export type { ShellRunEvent, ShellRunInput, ShellRunResult } from "./core/types";
 
 export class ShellRunnerService {
-  private readonly sessions = new Map<string, { runId: string; nodeId: string; child?: ChildProcess; canceled: boolean }>();
+  private readonly sessions = new Map<string, { runId: string; nodeId: string; executionId: string; child?: ChildProcess; canceled: boolean }>();
 
   async run(input: ShellRunInput): Promise<ShellRunResult> {
     const sessionId = `shell-${randomUUID()}`;
-    this.sessions.set(sessionId, { runId: input.runId, nodeId: input.nodeId, canceled: false });
+    this.sessions.set(sessionId, { runId: input.runId, nodeId: input.nodeId, executionId: input.executionId, canceled: false });
     try {
       return await runProcess(sessionId, input, (child) => {
         const session = this.sessions.get(sessionId);
@@ -20,15 +20,19 @@ export class ShellRunnerService {
     }
   }
 
+  async stopExecution(executionId: string, reason = "canceled") {
+    await this.stopSessions((session) => session.executionId === executionId, reason);
+  }
+
   async stopRun(runId: string, reason = "canceled") {
-    await Promise.all(
-      [...this.sessions.values()]
-        .filter((session) => session.runId === runId)
-        .map(async (session) => {
-          session.canceled = true;
-          if (session.child?.pid) await killProcessTree(session.child.pid, reason);
-        })
-    );
+    await this.stopSessions((session) => session.runId === runId, reason);
+  }
+
+  private async stopSessions(predicate: (session: { runId: string; nodeId: string; executionId: string }) => boolean, reason: string) {
+    await Promise.all([...this.sessions.values()].filter(predicate).map(async (session) => {
+      session.canceled = true;
+      if (session.child?.pid) await killProcessTree(session.child.pid, reason);
+    }));
   }
 }
 

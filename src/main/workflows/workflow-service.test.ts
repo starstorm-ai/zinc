@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HarnessStoreShape } from "../store/json-store";
+import { createEmptyStoreShape, type HarnessStoreShape } from "../store/json-store";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import { WorkflowService, compileUiGraphToDsl, validateWorkflowDsl } from "./workflow-service";
 
@@ -15,7 +15,7 @@ describe("workflow validation", () => {
     graph.edges.push({ id: "e_start_gate", from: "start", to: "gate" });
     const validation = validateWorkflowDsl(compileUiGraphToDsl(graph));
     expect(validation.ok).toBe(false);
-    expect(validation.errors.join("\n")).toContain("if node requires true and false outlets");
+    expect(validation.errors.join("\n")).toContain("if node requires exactly one true and one false outlet");
   });
 
   it("manages workflow nodes and edges through the service and publishes DSL", async () => {
@@ -47,23 +47,33 @@ describe("workflow validation", () => {
     expect(validation.ok).toBe(false);
     expect(validation.errors.join("\n")).toContain("parallel node requires at least two outgoing branches");
   });
+
+  it("rejects legacy agent harness fields instead of normalizing them away", () => {
+    const graph = createDefaultWorkflowGraph();
+    graph.nodes.push({
+      id: "legacy_agent",
+      type: "agent",
+      name: "Legacy agent",
+      config: {
+        agentProfileId: "fake",
+        harness: { requireReport: true },
+        prompt: { template: "Run", appendHarnessInstructions: true }
+      },
+      x: 100,
+      y: 300
+    });
+    graph.edges.push({ id: "e_start_agent", from: "start", to: "legacy_agent" });
+
+    const validation = validateWorkflowDsl(compileUiGraphToDsl(graph));
+
+    expect(validation.ok).toBe(false);
+    expect(validation.errors.join("\n")).toContain("legacy config.harness is not supported in DSL 0.2");
+    expect(validation.errors.join("\n")).toContain("legacy prompt.appendHarnessInstructions is not supported in DSL 0.2");
+  });
 });
 
 function createMemoryStore() {
-  const data: HarnessStoreShape = {
-    workflows: [],
-    versions: [],
-    runs: [],
-    runNodes: [],
-    events: [],
-    agentProfiles: [],
-    agentSessions: [],
-    agentMessages: [],
-    agentToolCalls: [],
-    agentMcpCalls: [],
-    agentProtocolEvents: [],
-    agentServerRequests: []
-  };
+  const data: HarnessStoreShape = createEmptyStoreShape();
   return {
     async load() {
       return data;

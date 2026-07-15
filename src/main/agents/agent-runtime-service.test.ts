@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentProfile } from "../../shared/types";
-import type { HarnessStoreShape } from "../store/json-store";
+import { createEmptyStoreShape, type HarnessStoreShape } from "../store/json-store";
 import { AgentRuntimeService } from "./agent-runtime-service";
 import { CodexAppServerConnector } from "./connectors/codex/connector";
 import { FakeAgentServerConnector } from "./connectors/fake/connector";
@@ -15,10 +15,13 @@ describe("AgentRuntimeService", () => {
     const result = await service.runTurn({
       runId: "run_1",
       nodeId: "impl",
+      executionId: "nex_1",
+      attempt: 1,
       profile: fakeProfile,
       prompt: "Implement the feature",
       cwd: process.cwd(),
       timeoutSec: 5,
+      resultContract: resultContract("optional"),
       onEvent: (event) => events.push(event.type)
     });
 
@@ -27,7 +30,12 @@ describe("AgentRuntimeService", () => {
     expect(data.agentSessions[0]).toMatchObject({ runtimeKind: "fake", status: "completed" });
     expect(data.agentMessages.map((message) => message.role)).toEqual(expect.arrayContaining(["user", "agent"]));
     expect(data.agentToolCalls).toEqual([expect.objectContaining({ itemType: "fakeTool", name: "fake.inspect", status: "completed" })]);
-    expect(data.agentMcpCalls).toEqual([expect.objectContaining({ serverName: "fake-mcp", toolName: "fake_tool", status: "completed" })]);
+    expect(data.agentMcpCalls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ serverName: "fake-mcp", toolName: "fake_tool", status: "completed" }),
+      expect.objectContaining({ serverName: "any-harness-runtime", toolName: "submit_result", status: "completed" })
+    ]));
+    expect(result.structuredResult).toMatchObject({ outcome: "success", output: { ok: true } });
+    expect(data.agentResultSubmissions).toEqual([expect.objectContaining({ executionId: "nex_1", status: "finalized" })]);
     expect(data.agentProtocolEvents).toHaveLength(1);
     expect(events).toEqual(expect.arrayContaining(["protocol", "message", "tool_call", "mcp_call"]));
   });
@@ -41,10 +49,13 @@ describe("AgentRuntimeService", () => {
     const result = await service.runTurn({
       runId: "run_2",
       nodeId: "impl",
+      executionId: "nex_2",
+      attempt: 1,
       profile: codexProfile,
       prompt: "Run tests",
       cwd: "/workspace/project",
       timeoutSec: 5,
+      resultContract: resultContract("optional"),
       onEvent: () => undefined
     });
 
@@ -52,12 +63,14 @@ describe("AgentRuntimeService", () => {
     expect(result).toMatchObject({ processStatus: "completed", threadId: "thr_123", turnId: "turn_456", outputText: "All tests pass." });
     expect(transport.sent.slice(0, 4).map((message) => message.method)).toEqual(["initialize", "initialized", "thread/start", "turn/start"]);
     expect(transport.sent[2]).toMatchObject({ params: { cwd: "/workspace/project", approvalPolicy: "never", sandbox: "workspace-write" } });
+    expect(transport.sent[2]).toMatchObject({ params: { config: { mcp_servers: { "any-harness-runtime": { enabled: true } } } } });
     expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_123", input: [{ type: "text", text: "Run tests" }] } });
     expect(data.agentSessions[0]).toMatchObject({ protocolSessionId: "thr_123", threadId: "thr_123", turnId: "turn_456", status: "completed" });
     expect(data.agentMessages.find((message) => message.itemId === "msg_1")).toMatchObject({ content: "All tests pass.", phase: "final_answer" });
     expect(data.agentToolCalls).toEqual([expect.objectContaining({ itemId: "cmd_1", status: "completed", name: "npm test" })]);
     expect(data.agentMcpCalls).toEqual([expect.objectContaining({ itemId: "mcp_1", status: "completed", serverName: "docs", toolName: "search" })]);
     expect(data.agentProtocolEvents.some((event) => event.method === "turn/completed")).toBe(true);
+    expect(JSON.stringify(data.agentProtocolEvents)).not.toContain("Bearer ");
   });
 
   it("persists and resolves Codex server requests through the active connector session", async () => {
@@ -68,10 +81,13 @@ describe("AgentRuntimeService", () => {
     const run = service.runTurn({
       runId: "run_3",
       nodeId: "impl",
+      executionId: "nex_3",
+      attempt: 1,
       profile: codexProfile,
       prompt: "Inspect status",
       cwd: "/workspace/project",
       timeoutSec: 5,
+      resultContract: resultContract("optional"),
       onEvent: () => undefined
     });
 
@@ -94,14 +110,15 @@ const codexProfile: AgentProfile = {
 };
 
 function createMemoryStore(agentProfiles: AgentProfile[]) {
-  const data: HarnessStoreShape = {
-    workflows: [], versions: [], runs: [], runNodes: [], events: [], agentProfiles,
-    agentSessions: [], agentMessages: [], agentToolCalls: [], agentMcpCalls: [], agentProtocolEvents: [], agentServerRequests: []
-  };
+  const data: HarnessStoreShape = { ...createEmptyStoreShape(), agentProfiles };
   return {
     async load() { return data; },
     async mutate<T>(fn: (shape: HarnessStoreShape) => T | Promise<T>) { return fn(data); }
   };
+}
+
+function resultContract(submission: "disabled" | "optional" | "required") {
+  return { submission, maxBytes: 256000, allowRevisions: true, evidence: { artifacts: false, metrics: false, issues: false } } as const;
 }
 
 async function waitFor<T>(read: () => Promise<T | undefined>, timeoutMs = 1000): Promise<T> {

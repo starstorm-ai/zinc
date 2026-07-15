@@ -77,11 +77,20 @@ export function mapCodexProtocolMessage(
     : "response" as const;
   const params = message.params as Record<string, unknown> | undefined;
   return {
-    type: "protocol", direction, kind, method, payload: raw,
+    type: "protocol", direction, kind, method, payload: redactProtocolSecrets(raw),
     threadId: typeof params?.threadId === "string" ? params.threadId : threadId,
     turnId: typeof params?.turnId === "string" ? params.turnId : turnId,
     ts: nowIso()
   };
+}
+
+function redactProtocolSecrets(value: unknown, key = ""): unknown {
+  if (["authorization", "token", "http_headers"].includes(key.toLowerCase())) return "[REDACTED]";
+  if (Array.isArray(value)) return value.map((item) => redactProtocolSecrets(item));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([entryKey, item]) => [entryKey, redactProtocolSecrets(item, entryKey)]));
+  }
+  return value;
 }
 
 function toolName(item: Record<string, unknown>) {

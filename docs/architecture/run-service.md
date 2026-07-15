@@ -2,9 +2,9 @@
 
 日期：2026-07-15
 
-控制流说明：本文第 8 节描述当前 Run Service 的职责边界。`if / parallel / join / loop` 的下一阶段完整语义、运行时数据模型和实施计划以 `control-flow-orchestration.md` 为准；其中标记为目标设计的内容尚未实现。
+控制流说明：`if / parallel / join / loop` 已按 `control-flow-orchestration.md` 落地为 token-driven scheduler，并使用持久化 execution、scope、token 和 join arrival。
 
-Agent 结果说明：目标架构删除 Agent Report CLI，使用 `turn/completed + typed executor outcome + Runtime MCP structured result`。完整契约见 `runtime-mcp-result.md`；当前代码仍存在 `HarnessRuntimePort` 和 report file 读取，属于下一步 breaking migration。
+Agent 结果说明：Agent Report CLI 与 report file 链路已删除。当前完成链路是 `turn/completed + typed executor outcome + Runtime MCP structured result`，完整契约见 `runtime-mcp-result.md`。
 
 ## 1. 一句话定位
 
@@ -176,17 +176,15 @@ Scheduler 职责：
 
 Scheduler 不直接调用 agent server。它只调用对应 executor。
 
-当前实现通过 `RunNodeRecord`、静态 edge 和递归 `continueRun()` 推进顺序节点，已跑通 Start -> Shell -> Agent 和 approval resume。该实现不能作为完整控制流的最终模型：Loop 会重复激活同一 workflow node，Parallel 需要区分 branch scope，Join 需要持久化 barrier arrival。
-
-目标设计采用：
+当前实现采用：
 
 - `NodeExecutionRecord`：一次节点激活，Loop/Parallel 各实例独立。
 - `FlowTokenRecord`：控制权到达节点的持久化事实。
 - `ControlScopeRecord`：Parallel/Loop 的结构化作用域。
 - `JoinArrivalRecord`：Join barrier 的幂等到达记录。
-- 串行 run scheduler lease + 并发 external executor。
+- 单进程串行 scheduler tick + 并发 external executor。
 
-详见 `control-flow-orchestration.md`。在目标设计落地后，Run Service 只保留 API facade 和 orchestration engine 调用，不再内置四类控制节点执行逻辑。
+纯控制决策通过注入的 `ControlNodeHandlerPort` 完成，Run Service 负责在事务内应用 handler outcome。多进程 scheduler lease 是后续部署增强。
 
 ## 9. Node Executors
 
@@ -200,9 +198,9 @@ RunService -> NodeExecutorPort <- NodeExecutorRegistry -> NodeExecutor
 
 核心契约位于 `src/main/nodes/core`：
 
-- `NodeExecutor`：声明支持的 `nodeTypes`、`execute()` 和可选 `cancelRun()`。
+- `NodeExecutor`：声明支持的 `nodeTypes`、`execute()`、可选 `cancelExecution()` 和 `cancelRun()`。
 - `NodeExecutionContext`：包含 immutable run snapshot、workflow node 和结构化 `emit()`。
-- `NodeExecutionOutcome`：目标为 `succeeded | failed | canceled | waiting` typed union；当前代码的 `completed | waiting + throw` 待迁移。
+- `NodeExecutionOutcome`：`succeeded | failed | canceled | waiting` typed union；可预期失败不通过 throw 传递。
 - `NodeExecutorRegistry`：注册、重复类型校验、执行分发和 run 级取消。
 
 当前具体实现：
@@ -210,7 +208,7 @@ RunService -> NodeExecutorPort <- NodeExecutorRegistry -> NodeExecutor
 - `AgentNodeExecutor`：调用 Agent Runtime Service，并把 terminal runtime result 和 finalized structured result 转成 typed outcome。
 - `ShellNodeExecutor`：执行 shell/verify 独立进程，转发实时终端事件。
 
-Start/If/Parallel/Join/Loop/Approval/Report 暂时保留在 Run Service 内部，后续迁移时只需新增 executor 并在 composition root 注册。
+Agent/Shell/Verify 使用 `NodeExecutorRegistry`；If/Parallel/Join/Loop 使用独立 `ControlNodeHandlerRegistry`。Start、Approval、Report 是编排内建节点，不获得外部服务依赖。
 
 ## 10. Agent Node Refine
 
@@ -419,6 +417,7 @@ Scope 示例：
 src/main/runs/
   run-service.ts
   run-service.integration.test.ts
+  run-service.reliability.test.ts
 src/main/nodes/
   core/
     node-executor.ts
@@ -428,6 +427,9 @@ src/main/nodes/
     agent-node-executor.ts
   shell/
     shell-node-executor.ts
+  control/
+    control-node-handler.ts
+    expression.ts
 src/main/shell/
   core/types.ts
   shell-runner-service.ts

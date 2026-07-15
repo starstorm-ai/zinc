@@ -2,9 +2,9 @@
 
 日期：2026-07-12
 
-控制节点说明：本文当前重点仍是 Agent/Shell schema。If/Parallel/Join/Loop 的完整 breaking DSL `0.2` schema、outlet 和结构化 region 约束见 `control-flow-orchestration.md`，尚未实现到 validator。
+控制节点说明：本文重点是 Agent/Shell schema。If/Parallel/Join/Loop 的 breaking DSL `0.2` schema、outlet 和结构化 region 约束已进入 validator，完整语义见 `control-flow-orchestration.md`。
 
-Agent 结果说明：本文的 `result` 配置属于 breaking DSL `0.2` 目标设计，替代当前代码中的 `harness` 配置；Runtime MCP 落地前不得视为现有 validator 行为。完整运行时契约见 `runtime-mcp-result.md`。
+Agent 结果说明：`result` 配置是当前 breaking DSL `0.2` 契约，旧 `harness` 配置已删除且被 validator 拒绝。完整运行时契约见 `runtime-mcp-result.md`。
 
 ## 1. 定位
 

@@ -73,6 +73,47 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
     threadId: z.string().optional(),
     turnId: z.string().optional(),
     ts: z.string()
+  }),
+  z.object({
+    type: z.literal("result_submission"),
+    status: z.enum(["accepted", "rejected", "finalized", "orphaned"]),
+    submissionId: z.string(),
+    revision: z.number(),
+    outcome: z.enum(["success", "partial", "blocked", "failed"]).optional(),
+    summary: z.string().optional(),
+    output: z.unknown().optional(),
+    error: z.unknown().optional(),
+    executionId: z.string(),
+    ts: z.string()
+  }),
+  z.object({
+    type: z.literal("result_metric"),
+    metricId: z.string(),
+    name: z.string(),
+    value: z.union([z.string(), z.number(), z.boolean()]),
+    unit: z.string().optional(),
+    executionId: z.string(),
+    ts: z.string()
+  }),
+  z.object({
+    type: z.literal("result_issue"),
+    issueId: z.string(),
+    severity: z.enum(["info", "warning", "error"]),
+    code: z.string().optional(),
+    message: z.string(),
+    details: z.unknown().optional(),
+    executionId: z.string(),
+    ts: z.string()
+  }),
+  z.object({
+    type: z.literal("result_artifact"),
+    artifactId: z.string(),
+    kind: z.string(),
+    path: z.string(),
+    label: z.string().optional(),
+    mediaType: z.string().optional(),
+    executionId: z.string(),
+    ts: z.string()
   })
 ]);
 
@@ -83,6 +124,24 @@ export const agentRuntimeResultSchema = z.object({
   turnId: z.string().optional(),
   outputText: z.string(),
   errorText: z.string().optional(),
+  structuredResult: z.object({
+    submissionId: z.string(),
+    revision: z.number(),
+    outcome: z.enum(["success", "partial", "blocked", "failed"]),
+    summary: z.string(),
+    output: z.unknown().optional(),
+    submittedAt: z.string()
+  }).optional(),
+  structuredResultDiagnostics: z.object({
+    acceptedCount: z.number(),
+    rejectedCount: z.number(),
+    lastRejection: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }).optional()
+  }).optional(),
+  evidence: z.object({
+    artifactIds: z.array(z.string()),
+    metricIds: z.array(z.string()),
+    issueIds: z.array(z.string())
+  }).optional(),
   metadata: z.record(z.unknown()).optional()
 });
 

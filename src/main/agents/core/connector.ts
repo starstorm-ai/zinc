@@ -1,14 +1,17 @@
 import type { AgentProfile } from "../../../shared/types";
 import type { AgentRuntimeEvent, AgentRuntimeResult } from "./events";
+import type { RuntimeMcpBindingDescriptor } from "../runtime-mcp/runtime-mcp-service";
 
 export interface AgentSessionInput {
   localSessionId: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   profile: AgentProfile;
   prompt: string;
   workspaceRoot: string;
   env: Record<string, string>;
+  runtimeMcp?: RuntimeMcpBindingDescriptor;
 }
 
 export interface AgentServerHealth {
@@ -22,6 +25,7 @@ export interface AgentRuntimeCapabilities {
   supportsCancel: boolean;
   supportsMcp: boolean;
   supportsServerRequests: boolean;
+  supportsRuntimeMcpBinding: boolean;
   protocol: string;
 }
 

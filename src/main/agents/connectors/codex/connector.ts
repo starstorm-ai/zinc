@@ -52,6 +52,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
       supportsCancel: true,
       supportsMcp: true,
       supportsServerRequests: true,
+      supportsRuntimeMcpBinding: true,
       protocol: "codex-app-server-jsonrpc-v2"
     };
   }
@@ -165,7 +166,9 @@ export class CodexAppServerConnector implements AgentServerConnector {
         cwd: input.workspaceRoot,
         approvalPolicy: input.profile.approvalPolicy ?? "never",
         sandbox: input.profile.sandboxMode ?? "workspace-write",
-        serviceName: "any_harness"
+        serviceName: "any_harness",
+        developerInstructions: input.runtimeMcp?.developerInstructions ?? null,
+        config: threadConfig(input.profile, input.runtimeMcp)
       }));
       threadId = thread.thread.id;
       const turn = turnStartResponseSchema.parse(await client.request("turn/start", {
@@ -208,6 +211,27 @@ export class CodexAppServerConnector implements AgentServerConnector {
       close
     };
   }
+}
+
+function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runtimeMcp"]) {
+  const configured = asRecord(profile.connectorConfig?.threadConfig);
+  if (!runtimeMcp) return Object.keys(configured).length > 0 ? configured : null;
+  const mcpServers = asRecord(configured.mcp_servers);
+  return {
+    ...configured,
+    mcp_servers: {
+      ...mcpServers,
+      [runtimeMcp.serverName]: {
+        url: runtimeMcp.url,
+        http_headers: runtimeMcp.headers,
+        enabled: true
+      }
+    }
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 function sandboxPolicy(profile: AgentProfile, workspaceRoot: string) {

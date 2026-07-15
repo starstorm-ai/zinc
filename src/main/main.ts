@@ -6,10 +6,10 @@ import { AgentRuntimeService } from "./agents/agent-runtime-service";
 import { GitService } from "./git/git-service";
 import { RunService } from "./runs/run-service";
 import { ShellRunnerService } from "./shell/shell-runner-service";
-import { HarnessRuntimeService } from "./harness/harness-runtime-service";
 import { NodeExecutorRegistry } from "./nodes/core/node-executor-registry";
 import { AgentNodeExecutor } from "./nodes/agent/agent-node-executor";
 import { ShellNodeExecutor } from "./nodes/shell/shell-node-executor";
+import { createDefaultControlNodeHandlers } from "./nodes/control/control-node-handler";
 import { z } from "zod";
 import type { UiWorkflowGraph } from "../shared/types";
 
@@ -20,12 +20,12 @@ const workflowService = new WorkflowService(store);
 const agentService = new AgentRuntimeService(store);
 const gitService = new GitService();
 const shellService = new ShellRunnerService();
-const harnessRuntime = new HarnessRuntimeService();
 const nodeExecutors = new NodeExecutorRegistry([
-  new AgentNodeExecutor(agentService, harnessRuntime),
+  new AgentNodeExecutor(agentService),
   new ShellNodeExecutor(shellService)
 ]);
-const runService = new RunService(store, workflowService, gitService, nodeExecutors);
+const controlNodes = createDefaultControlNodeHandlers();
+const runService = new RunService(store, workflowService, gitService, nodeExecutors, controlNodes);
 
 const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]);
 const workflowNodeDraftSchema = z.object({
@@ -57,6 +57,7 @@ const workflowEdgePatchSchema = workflowEdgeDraftSchema.partial();
 
 async function createWindow() {
   await workflowService.ensureSeed();
+  await runService.recoverActiveRuns();
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 940,
@@ -86,6 +87,10 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+});
+
+app.on("before-quit", () => {
+  void agentService.close();
 });
 
 ipcMain.handle("workflows:list", safeHandle(z.tuple([z.object({ includeArchived: z.boolean().optional() }).optional()]), ([query]) => workflowService.listWorkflows(query)));

@@ -1,18 +1,23 @@
-import type { AgentProfile } from "../../../shared/types";
+import type { AgentProfile, AgentResultContract } from "../../../shared/types";
 import type { AgentServicePort, StorePort } from "../../ports";
 import { createId } from "../../util/id";
 import type { AgentServerConnector, AgentServerSession } from "./connector";
 import { agentRuntimeEventSchema, type AgentRuntimeEvent, type AgentRuntimeResult } from "./events";
 import { AgentRuntimeRepository } from "./runtime-repository";
+import { AgentResultRepository } from "../runtime-mcp/result-repository";
+import { RuntimeMcpService } from "../runtime-mcp/runtime-mcp-service";
 
 export interface AgentTurnInput {
   runId: string;
   nodeId: string;
+  executionId: string;
+  attempt: number;
   profile: AgentProfile;
   prompt: string;
   cwd: string;
   timeoutSec: number;
   env?: Record<string, string>;
+  resultContract: AgentResultContract;
   onEvent: (event: AgentRuntimeEvent) => void;
 }
 
@@ -20,12 +25,14 @@ export type AgentTurnResult = AgentRuntimeResult;
 
 export class AgentRuntimeService implements AgentServicePort {
   private readonly connectors = new Map<string, AgentServerConnector>();
-  private readonly activeSessions = new Map<string, { runId: string; session: AgentServerSession; controller: AbortController }>();
+  private readonly activeSessions = new Map<string, { runId: string; executionId: string; session: AgentServerSession; controller: AbortController }>();
   private readonly requestSessions = new Map<string, string>();
   private readonly repository: AgentRuntimeRepository;
+  private readonly runtimeMcp: RuntimeMcpService;
 
-  constructor(private readonly store: StorePort, connectors: AgentServerConnector[]) {
+  constructor(private readonly store: StorePort, connectors: AgentServerConnector[], runtimeMcp?: RuntimeMcpService) {
     this.repository = new AgentRuntimeRepository(store);
+    this.runtimeMcp = runtimeMcp ?? new RuntimeMcpService(new AgentResultRepository(store));
     for (const connector of connectors) {
       if (this.connectors.has(connector.kind)) throw new Error(`Duplicate agent connector: ${connector.kind}`);
       this.connectors.set(connector.kind, connector);
@@ -50,6 +57,7 @@ export class AgentRuntimeService implements AgentServicePort {
     const controller = new AbortController();
     let timedOut = false;
     let session: AgentServerSession | undefined;
+    let bindingId: string | undefined;
     const timeout = setTimeout(() => {
       timedOut = true;
       controller.abort();
@@ -57,29 +65,67 @@ export class AgentRuntimeService implements AgentServicePort {
 
     await this.repository.createSession(localSessionId, input);
     try {
+      const capabilities = await connector.capabilities(input.profile);
+      const needsRequiredMcp = input.resultContract.submission === "required";
+      if (needsRequiredMcp && !capabilities.supportsRuntimeMcpBinding) {
+        throw new Error(`Agent connector ${connector.kind} does not support required Runtime MCP binding.`);
+      }
+      const binding = capabilities.supportsRuntimeMcpBinding
+        ? await this.runtimeMcp.createBinding({
+            sessionId: localSessionId,
+            runId: input.runId,
+            nodeId: input.nodeId,
+            executionId: input.executionId,
+            attempt: input.attempt,
+            workspaceRoot: input.cwd,
+            timeoutSec: input.timeoutSec,
+            contract: input.resultContract,
+            onEvent: input.onEvent
+          })
+        : undefined;
+      bindingId = binding?.bindingId;
       session = await connector.startSession({
         localSessionId,
         runId: input.runId,
         nodeId: input.nodeId,
+        executionId: input.executionId,
         profile: input.profile,
         prompt: input.prompt,
         workspaceRoot: input.cwd,
-        env: safeEnvironment(input.profile, input.env)
+        env: safeEnvironment(input.profile, input.env),
+        runtimeMcp: binding
       }, controller.signal);
-      this.activeSessions.set(localSessionId, { runId: input.runId, session, controller });
+      this.activeSessions.set(localSessionId, { runId: input.runId, executionId: input.executionId, session, controller });
       await this.repository.markSessionStarted(localSessionId, session.sessionId);
 
       const eventPump = this.consumeEvents(localSessionId, input, session.events);
       const result = await session.result;
       await eventPump;
       const processStatus = timedOut ? "timed_out" : result.processStatus;
-      await this.repository.markSessionEnded(localSessionId, processStatus, result);
-      return { ...result, processStatus };
+      const finalized = await this.runtimeMcp.finalizeBinding(bindingId, processStatus);
+      const completeResult = {
+        ...result,
+        processStatus,
+        structuredResult: finalized?.structuredResult,
+        structuredResultDiagnostics: finalized?.diagnostics,
+        evidence: finalized?.evidence
+      };
+      await this.repository.markSessionEnded(localSessionId, processStatus, completeResult);
+      return completeResult;
     } catch (error) {
-      const processStatus = timedOut ? "timed_out" : controller.signal.aborted ? "canceled" : "failed";
+      const processStatus: AgentRuntimeResult["processStatus"] = timedOut ? "timed_out" : controller.signal.aborted ? "canceled" : "failed";
       const message = error instanceof Error ? error.message : String(error);
-      await this.repository.markSessionEnded(localSessionId, processStatus, { errorText: message, outputText: "", processStatus });
-      return { processStatus, outputText: "", errorText: message };
+      const finalized = await this.runtimeMcp.finalizeBinding(bindingId, processStatus).catch(() => undefined);
+      const failedResult = {
+        processStatus,
+        outputText: "",
+        errorText: message,
+        structuredResult: finalized?.structuredResult,
+        structuredResultDiagnostics: finalized?.diagnostics,
+        evidence: finalized?.evidence
+      };
+      await this.repository.markSessionEnded(localSessionId, processStatus, failedResult);
+      return failedResult;
     } finally {
       clearTimeout(timeout);
       this.activeSessions.delete(localSessionId);
@@ -87,6 +133,7 @@ export class AgentRuntimeService implements AgentServicePort {
         if (sessionId === localSessionId) this.requestSessions.delete(requestId);
       }
       await session?.close();
+      await this.runtimeMcp.closeBinding(bindingId);
     }
   }
 
@@ -119,6 +166,20 @@ export class AgentRuntimeService implements AgentServicePort {
         await active.session.cancel(reason);
         await this.repository.markSessionEnded(sessionId, "canceled", { processStatus: "canceled", outputText: "", metadata: { reason } });
       }));
+  }
+
+  async stopExecution(executionId: string, reason = "canceled") {
+    await Promise.all([...this.activeSessions.entries()]
+      .filter(([, active]) => active.executionId === executionId)
+      .map(async ([sessionId, active]) => {
+        active.controller.abort();
+        await active.session.cancel(reason);
+        await this.repository.markSessionEnded(sessionId, "canceled", { processStatus: "canceled", outputText: "", metadata: { reason } });
+      }));
+  }
+
+  close() {
+    return this.runtimeMcp.close();
   }
 
   private connectorFor(profile: AgentProfile) {

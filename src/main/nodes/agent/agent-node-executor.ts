@@ -1,91 +1,96 @@
-import type { AgentServicePort, HarnessRuntimePort } from "../../ports";
+import type { AgentResultContract } from "../../../shared/types";
 import type { AgentRuntimeEvent } from "../../agents/schemas";
-import type { NodeExecutionContext, NodeExecutor } from "../core/node-executor";
+import type { AgentServicePort } from "../../ports";
+import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
 import { renderNodeTemplate } from "../core/template-renderer";
 
 interface AgentPromptConfig {
   template?: string;
   system?: string;
-  appendHarnessInstructions?: boolean;
 }
 
-interface AgentHarnessConfig {
-  enabled?: boolean;
-  requireReport?: boolean | "strict";
-}
+const defaultResultContract: AgentResultContract = {
+  submission: "optional",
+  maxBytes: 256_000,
+  allowRevisions: true,
+  evidence: { artifacts: true, metrics: true, issues: true }
+};
 
 export class AgentNodeExecutor implements NodeExecutor {
   readonly nodeTypes = ["agent"] as const;
 
-  constructor(
-    private readonly agents: AgentServicePort,
-    private readonly harness: HarnessRuntimePort
-  ) {}
+  constructor(private readonly agents: AgentServicePort) {}
 
-  async execute(context: NodeExecutionContext) {
+  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome> {
     const { node, snapshot } = context;
     const profileId = String(node.config.agentProfileId ?? "");
     const profile = (await this.agents.listProfiles()).find((item) => item.id === profileId);
-    if (!profile) throw new Error(`Agent profile not found: ${profileId}`);
+    if (!profile) return failed("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`);
 
     const executionMode = String(node.config.executionMode ?? "oneshot") as "oneshot" | "interactive";
     if (!profile.supportedModes.includes(executionMode)) {
-      throw new Error(`Agent profile ${profile.id} does not support ${executionMode} mode`);
+      return failed("AGENT_MODE_UNSUPPORTED", `Agent profile ${profile.id} does not support ${executionMode} mode`);
     }
 
     const promptConfig = (node.config.prompt as AgentPromptConfig | undefined) ?? {};
-    if (!promptConfig.template?.trim()) throw new Error("Agent node prompt.template is required");
-    const harnessConfig = (node.config.harness as AgentHarnessConfig | undefined) ?? {};
-    const harnessEnabled = harnessConfig.enabled !== false;
-    const harnessSession = harnessEnabled
-      ? await this.harness.prepareNodeSession({ runId: context.runId, nodeId: node.id, workspaceRoot: snapshot.run.workspaceRoot })
-      : undefined;
-    const prompt = buildPrompt(promptConfig, snapshot, harnessSession?.instructions);
-    const env = { ...readEnv(node.config.env), ...(harnessSession?.env ?? {}) };
+    if (!promptConfig.template?.trim()) return failed("AGENT_PROMPT_REQUIRED", "Agent node prompt.template is required");
+    const resultContract = readResultContract(node.config.result);
+    const prompt = buildPrompt(promptConfig, snapshot);
 
     let eventWrites = Promise.resolve();
     const result = await this.agents.runTurn({
       runId: context.runId,
       nodeId: node.id,
+      executionId: context.executionId,
+      attempt: context.attempt,
       profile,
       prompt,
       cwd: snapshot.run.workspaceRoot,
       timeoutSec: readTimeoutSec(node, snapshot.workflow.settings.defaultTimeoutSec),
-      env,
+      env: readEnv(node.config.env),
+      resultContract,
       onEvent: (event) => {
         eventWrites = eventWrites.then(() => context.emit(agentRuntimeEventName(event), event));
       }
     });
     await eventWrites;
 
-    const harnessEvents = harnessSession
-      ? await this.harness.readNodeEvents({
-          runId: context.runId,
-          nodeId: node.id,
-          reportDir: harnessSession.reportDir,
-          token: harnessSession.token
-        })
-      : [];
-    for (const event of harnessEvents) {
-      if (event.type !== "done") await context.emit(harnessEventName(event.type), event);
+    if (result.processStatus === "canceled") return { status: "canceled", reason: result.errorText, partialOutput: result };
+    if (result.processStatus !== "completed") {
+      const code = result.processStatus === "timed_out" ? "AGENT_TIMEOUT" : "AGENT_PROCESS_FAILED";
+      return { status: "failed", error: { code, message: result.errorText || `Agent exited with ${result.processStatus}` }, retryable: true, partialOutput: result };
+    }
+    if (resultContract.submission === "required" && !result.structuredResult) {
+      const rejection = result.structuredResultDiagnostics?.lastRejection;
+      return {
+        status: "failed",
+        error: rejection ?? { code: "AGENT_RESULT_REQUIRED", message: "Agent completed without a valid structured result." },
+        retryable: true,
+        partialOutput: result
+      };
     }
 
-    const done = [...harnessEvents].reverse().find((event) => event.type === "done") as
-      | { outcome: "success" | "partial" | "blocked" | "failed"; summary: string }
-      | undefined;
-    if (harnessConfig.requireReport === "strict" && !done) throw new Error("Agent node requires a harness done report");
-
+    const reported = result.structuredResult;
+    const output = {
+      runtime: result,
+      processStatus: result.processStatus,
+      agentReportedOutcome: reported?.outcome ?? "unknown",
+      summary: reported?.summary,
+      result: reported?.output,
+      outputText: result.outputText,
+      evidence: result.evidence
+    };
     await context.emit("agent.reported", {
       processStatus: result.processStatus,
-      agentReportedOutcome: done?.outcome ?? "unknown",
-      summary: done?.summary
+      agentReportedOutcome: output.agentReportedOutcome,
+      summary: output.summary,
+      submissionId: reported?.submissionId
     });
-    if (result.processStatus !== "completed") throw new Error(result.errorText || `Agent exited with ${result.processStatus}`);
+    return { status: "succeeded", output };
+  }
 
-    return {
-      status: "completed" as const,
-      output: { ...result, agentReportedOutcome: done?.outcome ?? "unknown" }
-    };
+  cancelExecution(executionId: string, reason?: string) {
+    return this.agents.stopExecution(executionId, reason);
   }
 
   cancelRun(runId: string, reason?: string) {
@@ -93,12 +98,28 @@ export class AgentNodeExecutor implements NodeExecutor {
   }
 }
 
-function buildPrompt(config: AgentPromptConfig, snapshot: NodeExecutionContext["snapshot"], harnessInstructions?: string) {
-  const sections: string[] = [];
-  if (config.system?.trim()) sections.push(config.system.trim());
-  sections.push(renderNodeTemplate(config.template ?? "", snapshot).trim());
-  if (config.appendHarnessInstructions !== false && harnessInstructions) sections.push(harnessInstructions.trim());
-  return sections.filter(Boolean).join("\n\n");
+function failed(code: string, message: string): NodeExecutionOutcome {
+  return { status: "failed", error: { code, message }, retryable: false };
+}
+
+function buildPrompt(config: AgentPromptConfig, snapshot: NodeExecutionContext["snapshot"]) {
+  return [config.system?.trim(), renderNodeTemplate(config.template ?? "", snapshot).trim()].filter(Boolean).join("\n\n");
+}
+
+function readResultContract(value: unknown): AgentResultContract {
+  const input = value && typeof value === "object" ? value as Partial<AgentResultContract> : {};
+  const evidence: Partial<AgentResultContract["evidence"]> = input.evidence && typeof input.evidence === "object" ? input.evidence : {};
+  return {
+    submission: input.submission ?? defaultResultContract.submission,
+    outputSchema: input.outputSchema,
+    maxBytes: Number(input.maxBytes ?? defaultResultContract.maxBytes),
+    allowRevisions: input.allowRevisions ?? defaultResultContract.allowRevisions,
+    evidence: {
+      artifacts: evidence.artifacts ?? defaultResultContract.evidence.artifacts,
+      metrics: evidence.metrics ?? defaultResultContract.evidence.metrics,
+      issues: evidence.issues ?? defaultResultContract.evidence.issues
+    }
+  };
 }
 
 function readTimeoutSec(node: NodeExecutionContext["node"], defaultTimeoutSec: number) {
@@ -119,12 +140,9 @@ function readEnv(value: unknown) {
 
 function agentRuntimeEventName(event: AgentRuntimeEvent) {
   if (event.type === "protocol") return `agent.protocol.${event.method.replaceAll("/", ".")}`;
+  if (event.type === "result_metric") return "agent.metric.created";
+  if (event.type === "result_issue") return "agent.issue.created";
+  if (event.type === "result_artifact") return "artifact.created";
+  if (event.type === "result_submission") return `agent.result.${event.status}`;
   return `agent.${event.type.replaceAll("_", ".")}`;
-}
-
-function harnessEventName(type: string) {
-  if (type === "metric") return "agent.metric.created";
-  if (type === "issue") return "agent.issue.created";
-  if (type === "artifact") return "artifact.created";
-  return "agent.report.created";
 }

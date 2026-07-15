@@ -2,7 +2,7 @@
 
 日期：2026-07-15
 
-状态：目标设计，尚未实现。本文替代旧 Agent Report CLI 方案；实现阶段不保留 CLI、report dir 或 NDJSON 兼容路径。
+状态：核心实现已完成。旧 Agent Report CLI、report dir 与 NDJSON 路径已删除，不提供兼容层。
 
 ## 1. 一句话定位
 
@@ -125,7 +125,7 @@ Agent 节点要求 structured result，而 connector 不支持 Runtime MCP bindi
 - `thread/start.developerInstructions` 可携带系统工具使用约定。
 - `turn/start.outputSchema` 可以约束最终 assistant message。
 
-Codex connector 的目标实现：
+Codex connector 的当前实现：
 
 1. 为本地 Agent session 创建 Runtime MCP binding 和 stdio server descriptor。
 2. 在 `thread/start.config` 的 `mcp_servers` 中注入 `any-harness-runtime` thread-scoped 配置。
@@ -311,7 +311,7 @@ Runtime Service 只有在收到 provider terminal event 后 resolve `runTurn()`�
 
 ### 8.2 Typed Node Execution Outcome
 
-目标契约替换当前 `completed | waiting + throw`：
+当前 executor 契约已经替换旧 `completed | waiting + throw`：
 
 ```ts
 type NodeExecutionOutcome<TOutput = unknown> =
@@ -519,31 +519,25 @@ Connector 测试：
 - 要求 Agent 调用 `any-harness-runtime.submit_result`。
 - 断言 App Server `turn/completed`、finalized result、typed outcome 和下游 token 的顺序。
 
-## 16. 代码组织目标
+## 16. 当前代码组织
 
 ```text
 src/main/agents/
   core/
     runtime-service.ts
-    runtime-result.ts
-    runtime-mcp-binding.ts
-    result-repository.ts
+    runtime-repository.ts
   runtime-mcp/
-    server.ts
+    runtime-mcp-service.ts
+    result-repository.ts
     schemas.ts
-    tool-registry.ts
-    tools/
-      submit-result.ts
-      register-artifact.ts
-      report-metric.ts
-      report-issue.ts
+    runtime-mcp-service.test.ts
   connectors/
     codex/
     fake/
 
 src/main/nodes/
   core/
-    node-execution-outcome.ts
+    node-executor.ts
   agent/
     agent-node-executor.ts
     agent-result-policy.ts
@@ -551,7 +545,7 @@ src/main/nodes/
 
 Runtime MCP 实现位于 `agents/runtime-mcp`，因为它绑定 Agent session 和 connector capability；状态迁移逻辑仍位于 orchestration 层。
 
-## 17. Breaking Migration
+## 17. Breaking Migration（已完成）
 
 本次迁移不做兼容：
 
@@ -566,4 +560,4 @@ Runtime MCP 实现位于 `agents/runtime-mcp`，因为它绑定 Agent session �
 9. Scheduler 原子应用 typed outcome 和 token propagation。
 10. 删除旧 CLI 文档、测试、package script 和打包入口。
 
-代码尚未完成上述迁移前，文档中的 Runtime MCP 内容均视为目标设计，不应声称 CLI 已从当前实现删除。
+SQLite runtime schema version `2` 会在首次启动时清理旧 workflow versions、runs、execution 与 agent runtime history；workflow draft 保留，但含旧字段的 draft 会被 DSL `0.2` validator 明确拒绝，必须人工更新后重新发布。

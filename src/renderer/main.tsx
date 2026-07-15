@@ -62,13 +62,13 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     name: "Agent node",
     description: "Define role, model, instructions",
     config: {
-      agentProfileId: "fake-default",
+      agentProfileId: "",
       executionMode: "oneshot",
-      prompt: { template: "Handle {{ inputs.task }}", system: "Prefer small, verified changes.", appendHarnessInstructions: true, renderMode: "markdown" },
+      prompt: { template: "Handle {{ inputs.task }}", system: "Prefer small, verified changes.", renderMode: "markdown" },
       context: { includeRepoSummary: true, includeGitDiff: true, includeChangedFiles: true, includePreviousNodeOutputs: [], includeArtifacts: [], maxContextBytes: 64000 },
       mcp: { enabled: false, servers: [], toolPolicy: { default: "deny", requireApprovalFor: ["write_file", "run_command"], deny: [] } },
       skills: { enabled: false, injectionMode: "prompt", skills: [] },
-      harness: { enabled: true, requireReport: true, doneCommandRequired: true, collectMetrics: true, collectArtifacts: true },
+      result: { submission: "optional", maxBytes: 256000, allowRevisions: true, evidence: { artifacts: true, metrics: true, issues: true } },
       permissions: { readFiles: true, writeFiles: true, runShell: true, network: false, mcpTools: false, destructiveCommands: "ask" },
       budget: { timeoutSec: 1800, maxTurns: 12, maxToolCalls: 40, maxOutputBytes: 256000 },
       output: { captureStdout: true, captureStderr: true, stripAnsi: true, parseJson: false, expectedArtifacts: [] },
@@ -91,8 +91,8 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
       artifacts: []
     }
   },
-  { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { maxConcurrency: 2, failPolicy: "waitAll" } },
-  { type: "join", name: "Join node", description: "Wait for branches", config: { waitFor: "all" } },
+  { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { maxConcurrency: 2, failPolicy: "waitAll", joinId: "" } },
+  { type: "join", name: "Join node", description: "Wait for branches", config: { mode: "parallel", waitFor: "all", gatewayId: "" } },
   { type: "if", name: "If node", description: "Route by condition", config: { expression: "nodes.verify.verificationStatus == 'passed'" } },
   { type: "loop", name: "Loop node", description: "Retry until condition", config: { condition: "nodes.verify.verificationStatus == 'failed'", maxIterations: 3 } },
   { type: "approval", name: "Approval node", description: "Pause for decision", config: { message: "Approve this step?", options: ["approved", "rejected"] } },
@@ -125,7 +125,7 @@ function App() {
   const [selectedRunId, setSelectedRunId] = useState("");
   const [runGraph, setRunGraph] = useState<RunGraphSnapshot | null>(null);
   const [agents, setAgents] = useState<AgentDetection[]>([]);
-  const [task, setTask] = useState("Add a retry guard and summarize the changed files");
+  const [task, setTask] = useState("");
   const [repoPath, setRepoPath] = useState("");
   const [exportText, setExportText] = useState("");
   const [dslText, setDslText] = useState("");
@@ -436,7 +436,7 @@ function App() {
         <aside className="inspectorPanel" aria-label="Node inspector">
           <div className="sectionHead">
             <h2>{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</h2>
-            <span className={`status ${validation?.ok === false ? "stop" : "pass"}`}>{validation?.ok === false ? "needs review" : "Low risk"}</span>
+            <span className={`status ${validation ? (validation.ok ? "pass" : "stop") : "ready"}`}>{validation ? (validation.ok ? "valid" : "needs review") : "not validated"}</span>
           </div>
 
           {selectedNode ? (
@@ -533,7 +533,7 @@ function RunTracePanel({
           <h2>{title}</h2>
           {isAgent && <Tag size="small" color="indigo" type="light">Agent</Tag>}
           {isShell && <Tag size="small" color="teal" type="light">{selectedNode?.type === "verify" ? "Verify" : "Shell"}</Tag>}
-          <span className="chip mono">{selectedRunId || "run_8c21_preview"}</span>
+          {selectedRunId ? <span className="chip mono">{selectedRunId}</span> : <span className="chip">No run selected</span>}
           {runNode && <span className={`status ${statusClass(runNode.status)}`}>{runNode.status}</span>}
         </div>
         <div className="toolbarGroup">
@@ -617,6 +617,12 @@ function RunTraceTable({
   traceRows: RunEvent[];
   runNodes: RunGraphSnapshot["nodes"];
 }) {
+  if (!runGraph) {
+    return <div className="traceEmpty"><span>Select a run to view its trace.</span></div>;
+  }
+  if (traceRows.length === 0) {
+    return <div className="traceEmpty"><span>No trace events for this run yet.</span></div>;
+  }
   return (
     <div className="traceTable">
       <table>
@@ -630,19 +636,7 @@ function RunTraceTable({
           </tr>
         </thead>
         <tbody>
-          {runGraph ? (
-            traceRows.map((event) => <TraceRow key={event.id} event={event} runNodes={runNodes} />)
-          ) : (
-            previewTraceRows.map((row) => (
-              <tr key={row.time}>
-                <td className="mono">{row.time}</td>
-                <td><strong>{row.block}</strong></td>
-                <td><span className={`status ${row.statusClass}`}>{row.status}</span></td>
-                <td>{row.observation}</td>
-                <td className="mono">{row.tokens}</td>
-              </tr>
-            ))
-          )}
+          {traceRows.map((event) => <TraceRow key={event.id} event={event} runNodes={runNodes} />)}
         </tbody>
       </table>
     </div>
@@ -980,7 +974,8 @@ function NodeInspector({
   const context = asRecord(config.context);
   const mcp = asRecord(config.mcp);
   const skills = asRecord(config.skills);
-  const harness = asRecord(config.harness);
+  const result = asRecord(config.result);
+  const resultEvidence = asRecord(result.evidence);
   const permissions = asRecord(config.permissions);
   const budget = asRecord(config.budget);
   const output = asRecord(config.output);
@@ -1064,17 +1059,14 @@ function NodeInspector({
               System instructions
               <textarea value={String(prompt.system ?? "")} onChange={(event) => onConfigPatch({ prompt: { ...prompt, system: event.target.value } })} />
             </label>
-            <div className="inlineFields">
-              <label>
-                Render mode
-                <select value={String(prompt.renderMode ?? "markdown")} onChange={(event) => onConfigPatch({ prompt: { ...prompt, renderMode: event.target.value } })}>
-                  <option value="plain">plain</option>
-                  <option value="markdown">markdown</option>
-                  <option value="xml">xml</option>
-                </select>
-              </label>
-              <ToggleField label="Append Harness" value={Boolean(prompt.appendHarnessInstructions ?? true)} onChange={(value) => onConfigPatch({ prompt: { ...prompt, appendHarnessInstructions: value } })} />
-            </div>
+            <label>
+              Render mode
+              <select value={String(prompt.renderMode ?? "markdown")} onChange={(event) => onConfigPatch({ prompt: { ...prompt, renderMode: event.target.value } })}>
+                <option value="plain">plain</option>
+                <option value="markdown">markdown</option>
+                <option value="xml">xml</option>
+              </select>
+            </label>
             <JsonField label="Attachments JSON" value={prompt.attachments ?? []} onChange={(value) => onConfigPatch({ prompt: { ...prompt, attachments: value } })} />
           </div>
 
@@ -1128,23 +1120,25 @@ function NodeInspector({
 
           <div className="panel">
             <div className="panelTitle">
-              <strong>Harness</strong>
-              <span className={`status ${harness.enabled ?? true ? "pass" : "ready"}`}>{harness.enabled ?? true ? "enabled" : "off"}</span>
-            </div>
-            <div className="checkGrid">
-              <ToggleField label="Enabled" value={Boolean(harness.enabled ?? true)} onChange={(value) => onConfigPatch({ harness: { ...harness, enabled: value } })} />
-              <ToggleField label="Done required" value={Boolean(harness.doneCommandRequired ?? true)} onChange={(value) => onConfigPatch({ harness: { ...harness, doneCommandRequired: value } })} />
-              <ToggleField label="Metrics" value={Boolean(harness.collectMetrics ?? true)} onChange={(value) => onConfigPatch({ harness: { ...harness, collectMetrics: value } })} />
-              <ToggleField label="Artifacts" value={Boolean(harness.collectArtifacts ?? true)} onChange={(value) => onConfigPatch({ harness: { ...harness, collectArtifacts: value } })} />
+              <strong>Structured result</strong>
+              <span className={`status ${result.submission === "required" ? "pass" : "ready"}`}>{String(result.submission ?? "optional")}</span>
             </div>
             <label>
-              Require report
-              <select value={String(harness.requireReport ?? true)} onChange={(event) => onConfigPatch({ harness: { ...harness, requireReport: event.target.value === "strict" ? "strict" : event.target.value === "true" } })}>
-                <option value="false">false</option>
-                <option value="true">true</option>
-                <option value="strict">strict</option>
+              Submission
+              <select value={String(result.submission ?? "optional")} onChange={(event) => onConfigPatch({ result: { ...result, submission: event.target.value } })}>
+                <option value="disabled">disabled</option>
+                <option value="optional">optional</option>
+                <option value="required">required</option>
               </select>
             </label>
+            <NumberField label="Max bytes" value={result.maxBytes ?? 256000} onChange={(value) => onConfigPatch({ result: { ...result, maxBytes: value ?? 256000 } })} />
+            <div className="checkGrid">
+              <ToggleField label="Revisions" value={Boolean(result.allowRevisions ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, allowRevisions: value } })} />
+              <ToggleField label="Artifacts" value={Boolean(resultEvidence.artifacts ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, evidence: { ...resultEvidence, artifacts: value } } })} />
+              <ToggleField label="Metrics" value={Boolean(resultEvidence.metrics ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, evidence: { ...resultEvidence, metrics: value } } })} />
+              <ToggleField label="Issues" value={Boolean(resultEvidence.issues ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, evidence: { ...resultEvidence, issues: value } } })} />
+            </div>
+            <JsonField label="Output JSON Schema" value={result.outputSchema ?? { type: "object" }} onChange={(value) => onConfigPatch({ result: { ...result, outputSchema: value } })} />
           </div>
 
           <div className="panel">
@@ -1335,12 +1329,26 @@ function NodeInspector({
             Max iterations
             <input value={String(node.config.maxIterations ?? 3)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) || 1 })} />
           </label>
+          <label>
+            On limit
+            <select value={String(node.config.onLimit ?? "fail")} onChange={(event) => onConfigPatch({ onLimit: event.target.value })}>
+              <option value="fail">fail</option>
+              <option value="done">done</option>
+            </select>
+          </label>
         </div>
       )}
 
       {node.type === "parallel" && (
         <div className="panel">
           <NumberField label="Max concurrency" value={config.maxConcurrency ?? 2} onChange={(value) => onConfigPatch({ maxConcurrency: value || 1 })} />
+          <label>
+            Join node
+            <select value={String(config.joinId ?? "")} onChange={(event) => onConfigPatch({ joinId: event.target.value })}>
+              <option value="">Select join</option>
+              {(graph?.nodes ?? []).filter((candidate) => candidate.type === "join").map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+            </select>
+          </label>
           <label>
             Fail policy
             <select value={String(config.failPolicy ?? "waitAll")} onChange={(event) => onConfigPatch({ failPolicy: event.target.value })}>
@@ -1359,10 +1367,24 @@ function NodeInspector({
             <span className="chip">{String(config.waitFor ?? "all")}</span>
           </div>
           <label>
+            Mode
+            <select value={String(config.mode ?? "parallel")} onChange={(event) => onConfigPatch({ mode: event.target.value })}>
+              <option value="parallel">parallel</option>
+              <option value="exclusive">exclusive</option>
+            </select>
+          </label>
+          <label>
             Wait for
             <select value={String(config.waitFor ?? "all")} onChange={(event) => onConfigPatch({ waitFor: event.target.value })}>
               <option value="all">all</option>
               <option value="any">any</option>
+            </select>
+          </label>
+          <label>
+            Parallel gateway
+            <select value={String(config.gatewayId ?? "")} onChange={(event) => onConfigPatch({ gatewayId: event.target.value })}>
+              <option value="">Select parallel</option>
+              {(graph?.nodes ?? []).filter((candidate) => candidate.type === "parallel" || candidate.type === "if").map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
             </select>
           </label>
         </div>
@@ -1396,19 +1418,6 @@ function NodeInspector({
             </select>
           </label>
         </div>
-      )}
-
-      {node.type === "loop" && (
-        <label className="panel">
-          Loop target
-          <select value={String(node.config.loopTarget ?? "")} onChange={(event) => onConfigPatch({ loopTarget: event.target.value })}>
-            {(graph?.nodes ?? []).map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.name}
-              </option>
-            ))}
-          </select>
-        </label>
       )}
 
     </>
@@ -1631,7 +1640,7 @@ function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnap
 
 function buildDraftDsl(graph: UiWorkflowGraph) {
   return {
-    schemaVersion: "0.1",
+    schemaVersion: "0.2",
     id: graph.id,
     name: graph.name,
     inputs: graph.inputs,
@@ -1759,11 +1768,5 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
   if (node.type === "report") return [String(config.format ?? "markdown"), "artifact"];
   return [];
 }
-
-const previewTraceRows = [
-  { time: "00:00.080", block: "Intake trigger", status: "pass", statusClass: "pass", observation: "Signed payload accepted and tenant scope resolved.", tokens: "0" },
-  { time: "00:00.490", block: "Context pack", status: "pass", statusClass: "pass", observation: "Fetched source chunks, prior escalations, and active SLA.", tokens: "1,842" },
-  { time: "00:02.130", block: "Planner agent", status: "running", statusClass: "running", observation: "Generating task graph with billing and entitlement checks.", tokens: "3,904" }
-];
 
 createRoot(document.getElementById("root")!).render(<App />);

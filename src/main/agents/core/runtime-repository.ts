@@ -14,6 +14,7 @@ import type { AgentRuntimeEvent, AgentRuntimeResult } from "./events";
 export interface RuntimePersistenceContext {
   runId: string;
   nodeId: string;
+  executionId: string;
   profile: AgentProfile;
   prompt: string;
   cwd: string;
@@ -28,6 +29,7 @@ export class AgentRuntimeRepository {
         id: sessionId,
         runId: context.runId,
         nodeId: context.nodeId,
+        executionId: context.executionId,
         profileId: context.profile.id,
         runtimeKind: context.profile.runtimeKind,
         status: "created",
@@ -40,6 +42,7 @@ export class AgentRuntimeRepository {
         sessionId,
         runId: context.runId,
         nodeId: context.nodeId,
+        executionId: context.executionId,
         role: "user",
         content: context.prompt,
         sequence: nextSequence(data.agentMessages, sessionId),
@@ -74,7 +77,7 @@ export class AgentRuntimeRepository {
     return this.store.mutate((data) => {
       if (event.type === "protocol") {
         const record: AgentProtocolEventRecord = {
-          id: createId("ape"), sessionId, runId: context.runId, nodeId: context.nodeId,
+          id: createId("ape"), sessionId, runId: context.runId, nodeId: context.nodeId, executionId: context.executionId,
           threadId: event.threadId, turnId: event.turnId, direction: event.direction, kind: event.kind,
           method: event.method, paramsJson: event.payload,
           sequence: nextSequence(data.agentProtocolEvents, sessionId), createdAt: event.ts
@@ -89,7 +92,7 @@ export class AgentRuntimeRepository {
           return undefined;
         }
         const record: AgentMessageRecord = {
-          id: createId("amsg"), sessionId, runId: context.runId, nodeId: context.nodeId,
+          id: createId("amsg"), sessionId, runId: context.runId, nodeId: context.nodeId, executionId: context.executionId,
           threadId: event.threadId, turnId: event.turnId, itemId: event.itemId,
           role: event.role, content: event.content, phase: event.phase,
           sequence: nextSequence(data.agentMessages, sessionId), metadataJson: event.metadata, createdAt: event.ts
@@ -104,7 +107,7 @@ export class AgentRuntimeRepository {
           return undefined;
         }
         const record: AgentToolCallRecord = {
-          id: createId("atool"), sessionId, runId: context.runId, nodeId: context.nodeId,
+          id: createId("atool"), sessionId, runId: context.runId, nodeId: context.nodeId, executionId: context.executionId,
           threadId: event.threadId, turnId: event.turnId, itemId: event.itemId, itemType: event.itemType,
           name: event.name, status: event.status, inputJson: event.input, outputJson: event.output, errorJson: event.error,
           sequence: nextSequence(data.agentToolCalls, sessionId), createdAt: event.ts, endedAt: isTerminal(event.status) ? event.ts : undefined
@@ -119,7 +122,7 @@ export class AgentRuntimeRepository {
           return undefined;
         }
         const record: AgentMcpCallRecord = {
-          id: createId("amcp"), sessionId, runId: context.runId, nodeId: context.nodeId,
+          id: createId("amcp"), sessionId, runId: context.runId, nodeId: context.nodeId, executionId: context.executionId,
           threadId: event.threadId, turnId: event.turnId, itemId: event.itemId,
           serverName: event.serverName, toolName: event.toolName, status: event.status,
           inputJson: event.input, outputJson: event.output, errorJson: event.error,
@@ -130,7 +133,7 @@ export class AgentRuntimeRepository {
       }
       if (event.type === "server_request") {
         const record: AgentServerRequestRecord = {
-          id: event.requestId, sessionId, runId: context.runId, nodeId: context.nodeId,
+          id: event.requestId, sessionId, runId: context.runId, nodeId: context.nodeId, executionId: context.executionId,
           threadId: event.threadId, turnId: event.turnId, rpcRequestId: event.rpcRequestId,
           method: event.method, paramsJson: event.params, status: "pending",
           sequence: nextSequence(data.agentServerRequests, sessionId), createdAt: event.ts

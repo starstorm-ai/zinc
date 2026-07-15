@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ShellRunnerPort } from "../../ports";
 import type { ShellRunEvent } from "../../shell/core/types";
-import type { NodeExecutionContext, NodeExecutor } from "../core/node-executor";
+import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
 import { renderNodeTemplate } from "../core/template-renderer";
 
 interface ShellCommandConfig {
@@ -23,7 +23,7 @@ export class ShellNodeExecutor implements NodeExecutor {
 
   constructor(private readonly shell: ShellRunnerPort) {}
 
-  async execute(context: NodeExecutionContext) {
+  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome> {
     const commandConfig = (context.node.config.command as ShellCommandConfig | undefined) ?? {};
     const commandLine = prepareCommand(commandConfig, context);
     const permission = evaluatePermission(context, commandConfig, commandLine.display);
@@ -37,7 +37,9 @@ export class ShellNodeExecutor implements NodeExecutor {
       policy: permission.policy
     });
 
-    if (permission.decision === "deny") throw new Error(`Command blocked by destructive command policy: ${commandLine.display}`);
+    if (permission.decision === "deny") {
+      return { status: "failed", error: { code: "COMMAND_DENIED", message: `Command blocked by destructive command policy: ${commandLine.display}` }, retryable: false };
+    }
     if (permission.decision === "ask") {
       const details = {
         kind: "command",
@@ -55,6 +57,7 @@ export class ShellNodeExecutor implements NodeExecutor {
     const result = await this.shell.run({
       runId: context.runId,
       nodeId: context.node.id,
+      executionId: context.executionId,
       command: commandLine.command,
       args: commandLine.args,
       cwd: resolveCwd(context),
@@ -73,12 +76,24 @@ export class ShellNodeExecutor implements NodeExecutor {
     if (context.node.type === "verify") {
       await context.emit("verification.completed", { verificationStatus, exitCode: result.exitCode });
     }
-    if (result.processStatus !== "completed") throw new Error(result.stderr || `Command exited with ${result.processStatus} (${result.exitCode ?? "no exit code"})`);
-
     const stdout = outputConfig.stripAnsi === false ? result.stdout : stripAnsi(result.stdout);
     const stderr = outputConfig.stripAnsi === false ? result.stderr : stripAnsi(result.stderr);
+    const partialOutput = { ...result, stdout, stderr };
+    if (result.processStatus === "canceled") return { status: "canceled", reason: stderr || "Command canceled", partialOutput };
+    if (result.processStatus !== "completed") {
+      return {
+        status: "failed",
+        error: {
+          code: result.processStatus === "timed_out" ? "COMMAND_TIMEOUT" : "COMMAND_EXIT_NON_ZERO",
+          message: stderr || `Command exited with ${result.processStatus} (${result.exitCode ?? "no exit code"})`,
+          details: { exitCode: result.exitCode }
+        },
+        retryable: true,
+        partialOutput
+      };
+    }
     return {
-      status: "completed" as const,
+      status: "succeeded" as const,
       output: {
         ...result,
         stdout,
@@ -87,6 +102,10 @@ export class ShellNodeExecutor implements NodeExecutor {
         verificationStatus: context.node.type === "verify" ? verificationStatus : undefined
       }
     };
+  }
+
+  cancelExecution(executionId: string, reason?: string) {
+    return this.shell.stopExecution(executionId, reason);
   }
 
   cancelRun(runId: string, reason?: string) {

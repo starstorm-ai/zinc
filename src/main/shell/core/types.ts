@@ -1,6 +1,7 @@
 export interface ShellRunInput {
   runId: string;
   nodeId: string;
+  executionId: string;
   command: string;
   args: string[];
   cwd: string;

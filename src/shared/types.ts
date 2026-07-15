@@ -54,7 +54,7 @@ export interface WorkflowEdge {
 }
 
 export interface WorkflowDsl {
-  schemaVersion: "0.1";
+  schemaVersion: "0.2";
   id: string;
   name: string;
   inputs: Record<string, { type: string; required?: boolean; default?: unknown }>;
@@ -114,6 +114,9 @@ export interface RunRecord {
   createdAt: string;
   startedAt?: string;
   endedAt?: string;
+  resultJson?: unknown;
+  errorJson?: unknown;
+  terminalExecutionIds?: string[];
 }
 
 export interface RunNodeRecord {
@@ -124,6 +127,7 @@ export interface RunNodeRecord {
   type: WorkflowNodeType;
   status: NodeStatus;
   attempt: number;
+  latestExecutionId?: string;
   processStatus?: "completed" | "failed" | "canceled" | "timed_out";
   agentReportedOutcome?: "success" | "partial" | "blocked" | "failed" | "unknown";
   verificationStatus?: "passed" | "failed" | "skipped" | "unknown";
@@ -149,6 +153,91 @@ export interface RunGraphSnapshot {
   nodes: RunNodeRecord[];
   events: RunEvent[];
   workflow: WorkflowDsl;
+  executions: NodeExecutionRecord[];
+  tokens: FlowTokenRecord[];
+  scopes: ControlScopeRecord[];
+  joinArrivals: JoinArrivalRecord[];
+}
+
+export type NodeExecutionStatus =
+  | "pending"
+  | "ready"
+  | "running"
+  | "waiting"
+  | "retrying"
+  | "succeeded"
+  | "failed"
+  | "skipped"
+  | "canceling"
+  | "canceled";
+
+export interface NodeExecutionRecord {
+  id: string;
+  runId: string;
+  workflowNodeId: string;
+  inputTokenId: string;
+  activationKey: string;
+  scopeId: string;
+  branchId?: string;
+  iteration?: number;
+  attempt: number;
+  status: NodeExecutionStatus;
+  outputJson?: unknown;
+  errorJson?: unknown;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
+}
+
+export type FlowTokenStatus = "available" | "claimed" | "consumed" | "canceled";
+
+export interface FlowTokenRecord {
+  id: string;
+  runId: string;
+  nodeId: string;
+  scopeId: string;
+  branchId?: string;
+  iteration?: number;
+  sourceExecutionId?: string;
+  edgeId?: string;
+  status: FlowTokenStatus;
+  attempt: number;
+  claimedByExecutionId?: string;
+  createdAt: string;
+  claimedAt?: string;
+  consumedAt?: string;
+}
+
+export type ControlScopeKind = "root" | "parallel" | "loop";
+export type ControlScopeStatus = "open" | "closing" | "completed" | "failed" | "canceled";
+
+export interface ControlScopeRecord {
+  id: string;
+  runId: string;
+  parentScopeId?: string;
+  kind: ControlScopeKind;
+  gatewayNodeId?: string;
+  joinNodeId?: string;
+  status: ControlScopeStatus;
+  branchIds?: string[];
+  iteration?: number;
+  maxIterations?: number;
+  metadataJson?: Record<string, unknown>;
+  createdAt: string;
+  endedAt?: string;
+}
+
+export interface JoinArrivalRecord {
+  id: string;
+  runId: string;
+  scopeId: string;
+  joinNodeId: string;
+  branchId: string;
+  tokenId: string;
+  sourceExecutionId?: string;
+  status: "succeeded" | "failed" | "canceled";
+  outputJson?: unknown;
+  arrivedAt: string;
 }
 
 export interface AgentProfile {
@@ -183,6 +272,7 @@ export interface AgentSessionRecord {
   id: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   profileId: string;
   runtimeKind: string;
   protocolSessionId?: string;
@@ -204,6 +294,7 @@ export interface AgentMessageRecord {
   sessionId: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   threadId?: string;
   turnId?: string;
   itemId?: string;
@@ -222,6 +313,7 @@ export interface AgentToolCallRecord {
   sessionId: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   threadId: string;
   turnId: string;
   itemId: string;
@@ -241,6 +333,7 @@ export interface AgentMcpCallRecord {
   sessionId: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   threadId: string;
   turnId: string;
   itemId: string;
@@ -260,6 +353,7 @@ export interface AgentProtocolEventRecord {
   sessionId: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   threadId?: string;
   turnId?: string;
   direction: "client" | "server";
@@ -277,6 +371,7 @@ export interface AgentServerRequestRecord {
   sessionId: string;
   runId: string;
   nodeId: string;
+  executionId: string;
   threadId?: string;
   turnId?: string;
   rpcRequestId: string | number;
@@ -288,4 +383,114 @@ export interface AgentServerRequestRecord {
   sequence: number;
   createdAt: string;
   resolvedAt?: string;
+}
+
+export type AgentReportedOutcome = "success" | "partial" | "blocked" | "failed" | "unknown";
+
+export interface AgentResultContract {
+  submission: "disabled" | "optional" | "required";
+  outputSchema?: Record<string, unknown>;
+  maxBytes: number;
+  allowRevisions: boolean;
+  evidence: {
+    artifacts: boolean;
+    metrics: boolean;
+    issues: boolean;
+  };
+}
+
+export interface AgentStructuredResult {
+  submissionId: string;
+  revision: number;
+  outcome: Exclude<AgentReportedOutcome, "unknown">;
+  summary: string;
+  output?: unknown;
+  submittedAt: string;
+}
+
+export interface AgentResultDiagnostics {
+  acceptedCount: number;
+  rejectedCount: number;
+  lastRejection?: { code: string; message: string; details?: unknown };
+}
+
+export type AgentRuntimeBindingStatus = "created" | "active" | "finalized" | "closed" | "expired";
+
+export interface AgentRuntimeBindingRecord {
+  id: string;
+  sessionId: string;
+  runId: string;
+  nodeId: string;
+  executionId: string;
+  attempt: number;
+  status: AgentRuntimeBindingStatus;
+  expiresAt: string;
+  capabilitiesJson: Record<string, boolean>;
+  createdAt: string;
+  closedAt?: string;
+}
+
+export type AgentResultSubmissionStatus = "accepted" | "rejected" | "superseded" | "finalized" | "orphaned";
+
+export interface AgentResultSubmissionRecord {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  runId: string;
+  nodeId: string;
+  executionId: string;
+  idempotencyKey: string;
+  revision: number;
+  status: AgentResultSubmissionStatus;
+  outcome?: Exclude<AgentReportedOutcome, "unknown">;
+  summary?: string;
+  outputJson?: unknown;
+  payloadHash: string;
+  errorJson?: unknown;
+  createdAt: string;
+  finalizedAt?: string;
+}
+
+export interface AgentResultMetricRecord {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  runId: string;
+  nodeId: string;
+  executionId: string;
+  idempotencyKey: string;
+  name: string;
+  value: string | number | boolean;
+  unit?: string;
+  createdAt: string;
+}
+
+export interface AgentResultIssueRecord {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  runId: string;
+  nodeId: string;
+  executionId: string;
+  idempotencyKey: string;
+  severity: "info" | "warning" | "error";
+  code?: string;
+  message: string;
+  detailsJson?: unknown;
+  createdAt: string;
+}
+
+export interface AgentResultArtifactRecord {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  runId: string;
+  nodeId: string;
+  executionId: string;
+  idempotencyKey: string;
+  kind: "patch" | "markdown" | "json" | "text" | "binary" | "other";
+  path: string;
+  label?: string;
+  mediaType?: string;
+  createdAt: string;
 }

@@ -307,7 +307,7 @@ export class WorkflowService {
 export function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
   const normalized = normalizeUiGraph(graph);
   return {
-    schemaVersion: "0.1",
+    schemaVersion: "0.2",
     id: normalized.id,
     name: normalized.name,
     inputs: normalized.inputs,
@@ -365,10 +365,19 @@ function normalizeUiNode(node: WorkflowNodeDraft): UiWorkflowGraph["nodes"][numb
 function normalizeNodeConfig(type: WorkflowNode["type"], config: Record<string, unknown>) {
   if (type === "agent") {
     const prompt = typeof config.prompt === "string" ? { template: config.prompt } : ((config.prompt as Record<string, unknown> | undefined) ?? {});
+    const result = (config.result as Record<string, unknown> | undefined) ?? {};
+    const evidence = (result.evidence as Record<string, unknown> | undefined) ?? {};
     return {
       executionMode: config.executionMode ?? "oneshot",
       ...config,
-      prompt: { appendHarnessInstructions: true, ...prompt }
+      prompt,
+      result: {
+        submission: "optional",
+        maxBytes: 256000,
+        allowRevisions: true,
+        ...result,
+        evidence: { artifacts: true, metrics: true, issues: true, ...evidence }
+      }
     };
   }
   if (type === "shell" || type === "verify") {
@@ -379,7 +388,7 @@ function normalizeNodeConfig(type: WorkflowNode["type"], config: Record<string, 
     };
   }
   if (type === "if") return { expression: "true", ...config };
-  if (type === "loop") return { condition: "false", maxIterations: 1, ...config };
+  if (type === "loop") return { condition: "false", maxIterations: 1, onLimit: "fail", ...config };
   if (type === "parallel") return { maxConcurrency: 2, failPolicy: "waitAll", ...config };
   if (type === "join") return { waitFor: "all", ...config };
   if (type === "approval") return { options: ["approved", "rejected"], ...config };
