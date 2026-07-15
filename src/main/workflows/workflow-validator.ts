@@ -107,12 +107,15 @@ function validateNodeConfig(node: WorkflowDsl["nodes"][number], errors: string[]
     validateTemplateReferences(node, prompt?.template, errors);
   }
   if (node.type === "shell" || node.type === "verify") {
-    const command = node.config.command as { command?: string; args?: string[] } | undefined;
-    if (!command?.command) errors.push(`${node.id}: shell command is required`);
+    const command = node.config.command as { mode?: "argv" | "script"; command?: string; args?: string[]; script?: string } | undefined;
+    const mode = command?.mode ?? "argv";
+    if (mode === "argv" && !command?.command) errors.push(`${node.id}: shell command.command is required in argv mode`);
+    if (mode === "script" && !command?.script) errors.push(`${node.id}: shell command.script is required in script mode`);
     if (!node.config.cwdStrategy) errors.push(`${node.id}: cwdStrategy is required`);
-    if (command?.command && isDestructiveCommand([command.command, ...(command.args ?? [])].join(" "))) {
+    const commandLine = mode === "script" ? command?.script ?? "" : [command?.command, ...(command?.args ?? [])].filter(Boolean).join(" ");
+    if (mode === "script" || isDestructiveCommand(commandLine)) {
       const permissions = node.config.permissions as { requiresApproval?: boolean; destructiveCommands?: string } | undefined;
-      if (!permissions?.requiresApproval && permissions?.destructiveCommands !== "allow") warnings.push(`${node.id}: destructive command should require approval`);
+      if (!permissions?.requiresApproval && permissions?.destructiveCommands !== "allow") warnings.push(`${node.id}: script or destructive command should require approval`);
     }
   }
   if (node.type === "loop") {

@@ -6,6 +6,8 @@
 
 Node Schemas 是 Workflow DSL 的节点配置契约。它们只描述“节点可以配置什么、配置是否合法、执行服务应该如何理解这些字段”，不负责执行节点。
 
+运行时实现由 `NodeExecutorRegistry` 分发到 `AgentNodeExecutor` 或 `ShellNodeExecutor`，详见 `node-execution.md`。Workflow Service 只负责规范化、静态校验和发布 immutable DSL。
+
 本文重点展开两个核心 schema：
 
 - `agent-node.schema.ts`

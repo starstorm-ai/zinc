@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AIChatDialogue, Tag } from "@douyinfe/semi-ui";
+import { IconCode, IconServer, IconTerminal, IconWrench } from "@douyinfe/semi-icons";
 import {
   Background,
   Controls,
@@ -29,6 +31,7 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
+import { buildAgentDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
 import "./styles.css";
 
 type AgentDetection = { profile: AgentProfile; installed: boolean; modes: string[] };
@@ -38,18 +41,20 @@ type WorkflowFlowNodeData = {
   description: string;
   nodeType: WorkflowNodeType;
   status?: string;
-  logs: NodeLogSummary;
-  logsExpanded: boolean;
   badges: string[];
   pendingSource?: { nodeId: string; handleId: string };
   deletable: boolean;
   onDelete: (nodeId: string) => void;
-  onToggleLogs: (nodeId: string) => void;
   onHandleClick: (input: { nodeId: string; handleId: string; handleType: "source" | "target" }) => void;
 };
 type WorkflowFlowNode = Node<WorkflowFlowNodeData>;
 type WorkflowFlowEdge = Edge;
-type NodeLogSummary = { stdout: string[]; stderr: string[] };
+
+const traceHeightStorageKey = "any-harness.trace-height";
+const defaultTraceHeight = 184;
+const minTraceHeight = 144;
+const minCanvasHeight = 260;
+const appHeaderHeight = 48;
 
 const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: string; config: Record<string, unknown> }> = [
   {
@@ -124,7 +129,7 @@ function App() {
   const [repoPath, setRepoPath] = useState("");
   const [exportText, setExportText] = useState("");
   const [dslText, setDslText] = useState("");
-  const [expandedLogNodeIds, setExpandedLogNodeIds] = useState<string[]>([]);
+  const [traceHeight, setTraceHeight] = useState(readStoredTraceHeight);
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
@@ -135,6 +140,16 @@ function App() {
 
   useEffect(() => {
     void bootstrap();
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(traceHeightStorageKey, String(traceHeight));
+  }, [traceHeight]);
+
+  useEffect(() => {
+    const constrainTraceHeight = () => setTraceHeight((height) => clampTraceHeight(height));
+    window.addEventListener("resize", constrainTraceHeight);
+    return () => window.removeEventListener("resize", constrainTraceHeight);
   }, []);
 
   useEffect(() => {
@@ -165,7 +180,7 @@ function App() {
     const [workflowRows, runRows, agentRows] = await Promise.all([
       window.anyHarness.listWorkflows() as Promise<WorkflowRecord[]>,
       window.anyHarness.listRuns() as Promise<RunRecord[]>,
-      window.anyHarness.detectAgents() as Promise<AgentDetection[]>
+      (window.anyHarness.detectAgents() as Promise<AgentDetection[]>).catch(() => [])
     ]);
     setWorkflows(workflowRows);
     setRuns(runRows);
@@ -340,10 +355,6 @@ function App() {
     updateSelectedNode({ config: { ...selectedNode.config, ...patch } });
   }
 
-  function toggleNodeLogs(nodeId: string) {
-    setExpandedLogNodeIds((current) => (current.includes(nodeId) ? current.filter((id) => id !== nodeId) : [...current, nodeId]));
-  }
-
   function updateSelectedEdgeOutlet(outlet: string) {
     if (!graph || !selectedEdge) return;
     setGraph({ ...graph, edges: graph.edges.map((edge) => (edge.id === selectedEdge.id ? { ...edge, outlet: outlet || undefined } : edge)) });
@@ -358,7 +369,7 @@ function App() {
         </div>
       </header>
 
-      <section className="layout">
+      <section className="layout" style={{ "--trace-height": `${traceHeight}px` } as React.CSSProperties}>
         <section className="canvas" aria-label="Flow canvas">
           <WorkflowCanvas
             graph={graph}
@@ -366,7 +377,6 @@ function App() {
             selectedNodeIds={selectedNodeIds}
             runGraph={runGraph}
             agents={agents}
-            expandedLogNodeIds={expandedLogNodeIds}
             onSelectNode={(id, ids = [id].filter(Boolean)) => {
               setSelectedNodeId(id);
               setSelectedNodeIds(ids);
@@ -379,7 +389,6 @@ function App() {
             }}
             onGraphChange={setGraph}
             onDeleteNode={deleteNodeById}
-            onToggleNodeLogs={toggleNodeLogs}
           />
 
           <RunControlToast
@@ -476,51 +485,257 @@ function App() {
           )}
         </aside>
 
-        <section className="trace" aria-label="Run trace">
-          <div className="traceHead">
-            <div className="sectionHead compact">
-              <h2>Run trace</h2>
-              <span className="chip mono">{selectedRunId || "run_8c21_preview"}</span>
-            </div>
-            <div className="toolbarGroup">
-              <button onClick={() => setExportText(JSON.stringify(runGraph ?? {}, null, 2))}>Export JSON</button>
-            </div>
-          </div>
-          <div className="traceTable">
-            <table>
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Block</th>
-                  <th>Status</th>
-                  <th>Observation</th>
-                  <th>Tokens</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runGraph ? (
-                  traceRows.map((event) => <TraceRow key={event.id} event={event} runNodes={runNodes} />)
-                ) : (
-                  previewTraceRows.map((row) => (
-                    <tr key={row.time}>
-                      <td className="mono">{row.time}</td>
-                      <td>
-                        <strong>{row.block}</strong>
-                      </td>
-                      <td>
-                        <span className={`status ${row.statusClass}`}>{row.status}</span>
-                      </td>
-                      <td>{row.observation}</td>
-                      <td className="mono">{row.tokens}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <RunTracePanel
+          selectedNode={selectedNode}
+          runGraph={runGraph}
+          selectedRunId={selectedRunId}
+          traceRows={traceRows}
+          runNodes={runNodes}
+          height={traceHeight}
+          onHeightChange={setTraceHeight}
+          onExport={() => setExportText(JSON.stringify(runGraph ?? {}, null, 2))}
+        />
       </section>
     </main>
+  );
+}
+
+function RunTracePanel({
+  selectedNode,
+  runGraph,
+  selectedRunId,
+  traceRows,
+  runNodes,
+  height,
+  onHeightChange,
+  onExport
+}: {
+  selectedNode?: UiWorkflowGraph["nodes"][number];
+  runGraph: RunGraphSnapshot | null;
+  selectedRunId: string;
+  traceRows: RunEvent[];
+  runNodes: RunGraphSnapshot["nodes"];
+  height: number;
+  onHeightChange: (height: number) => void;
+  onExport: () => void;
+}) {
+  const isAgent = selectedNode?.type === "agent";
+  const isShell = selectedNode?.type === "shell" || selectedNode?.type === "verify";
+  const runNode = selectedNode ? runNodes.find((node) => node.workflowNodeId === selectedNode.id) : undefined;
+  const title = isAgent ? selectedNode?.name ?? "Agent messages" : isShell ? selectedNode?.name ?? "Shell output" : "Run trace";
+
+  return (
+    <section className="trace" aria-label={isAgent ? "Agent messages" : isShell ? "Shell output" : "Run trace"}>
+      <TraceResizeHandle height={height} onHeightChange={onHeightChange} />
+      <div className="traceHead">
+        <div className="sectionHead compact traceTitle">
+          {isAgent ? <IconCode /> : isShell ? <IconTerminal /> : null}
+          <h2>{title}</h2>
+          {isAgent && <Tag size="small" color="indigo" type="light">Agent</Tag>}
+          {isShell && <Tag size="small" color="teal" type="light">{selectedNode?.type === "verify" ? "Verify" : "Shell"}</Tag>}
+          <span className="chip mono">{selectedRunId || "run_8c21_preview"}</span>
+          {runNode && <span className={`status ${statusClass(runNode.status)}`}>{runNode.status}</span>}
+        </div>
+        <div className="toolbarGroup">
+          <button onClick={onExport}>Export JSON</button>
+        </div>
+      </div>
+
+      {isAgent && selectedNode ? (
+        <AgentNodeRunDetail node={selectedNode} events={runGraph?.events ?? []} />
+      ) : isShell && selectedNode ? (
+        <ShellNodeRunDetail nodeId={selectedNode.id} events={runGraph?.events ?? []} runNode={runNode} />
+      ) : (
+        <RunTraceTable runGraph={runGraph} traceRows={traceRows} runNodes={runNodes} />
+      )}
+    </section>
+  );
+}
+
+function TraceResizeHandle({ height, onHeightChange }: { height: number; onHeightChange: (height: number) => void }) {
+  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const pointerId = event.pointerId;
+    const startY = event.clientY;
+    const startHeight = height;
+
+    const resize = (pointerEvent: PointerEvent) => {
+      if (pointerEvent.pointerId !== pointerId) return;
+      onHeightChange(clampTraceHeight(startHeight + startY - pointerEvent.clientY));
+    };
+    const stopResize = (pointerEvent: PointerEvent) => {
+      if (pointerEvent.pointerId !== pointerId) return;
+      document.body.classList.remove("resizingTrace");
+      window.removeEventListener("pointermove", resize);
+      window.removeEventListener("pointerup", stopResize);
+      window.removeEventListener("pointercancel", stopResize);
+    };
+
+    document.body.classList.add("resizingTrace");
+    window.addEventListener("pointermove", resize);
+    window.addEventListener("pointerup", stopResize);
+    window.addEventListener("pointercancel", stopResize);
+  };
+
+  const resizeWithKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 64 : 24;
+    let nextHeight: number | undefined;
+    if (event.key === "ArrowUp") nextHeight = height + step;
+    if (event.key === "ArrowDown") nextHeight = height - step;
+    if (event.key === "Home") nextHeight = minTraceHeight;
+    if (event.key === "End") nextHeight = traceHeightBounds().max;
+    if (nextHeight === undefined) return;
+    event.preventDefault();
+    onHeightChange(clampTraceHeight(nextHeight));
+  };
+
+  return (
+    <div
+      className="traceResizeHandle"
+      role="separator"
+      aria-label="Resize run trace"
+      aria-orientation="horizontal"
+      aria-valuemin={minTraceHeight}
+      aria-valuemax={traceHeightBounds().max}
+      aria-valuenow={height}
+      tabIndex={0}
+      onPointerDown={startResize}
+      onKeyDown={resizeWithKeyboard}
+    >
+      <span aria-hidden="true" />
+    </div>
+  );
+}
+
+function RunTraceTable({
+  runGraph,
+  traceRows,
+  runNodes
+}: {
+  runGraph: RunGraphSnapshot | null;
+  traceRows: RunEvent[];
+  runNodes: RunGraphSnapshot["nodes"];
+}) {
+  return (
+    <div className="traceTable">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Block</th>
+            <th>Status</th>
+            <th>Observation</th>
+            <th>Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runGraph ? (
+            traceRows.map((event) => <TraceRow key={event.id} event={event} runNodes={runNodes} />)
+          ) : (
+            previewTraceRows.map((row) => (
+              <tr key={row.time}>
+                <td className="mono">{row.time}</td>
+                <td><strong>{row.block}</strong></td>
+                <td><span className={`status ${row.statusClass}`}>{row.status}</span></td>
+                <td>{row.observation}</td>
+                <td className="mono">{row.tokens}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AgentNodeRunDetail({ node, events }: { node: UiWorkflowGraph["nodes"][number]; events: RunEvent[] }) {
+  const chats = useMemo(() => buildAgentDialogue(events, node.id), [events, node.id]);
+  if (chats.length === 0) {
+    return <div className="traceEmpty"><IconCode size="extra-large" /><span>No agent messages for this run yet.</span></div>;
+  }
+  return (
+    <div className="agentRunDetail">
+      <AIChatDialogue
+        chats={chats}
+        align="leftAlign"
+        mode="noBubble"
+        roleConfig={{
+          assistant: { name: node.name, color: "indigo" },
+          user: { name: "User", color: "blue" },
+          system: { name: "Runtime", color: "grey" }
+        }}
+        dialogueRenderConfig={{
+          renderDialogueAction: () => null,
+          renderDialogueAvatar: ({ message }) => (
+            <span className={`aiRuntimeAvatar ${message?.role ?? "assistant"}`}>
+              {message?.role === "system" ? <IconServer /> : <IconCode />}
+            </span>
+          )
+        }}
+        renderDialogueContentItem={{
+          function_call: (item) => <RuntimeCallBlock kind="tool" item={asRecord(item)} />,
+          mcp_call: (item) => <RuntimeCallBlock kind="mcp" item={asRecord(item)} />
+        }}
+      />
+    </div>
+  );
+}
+
+function RuntimeCallBlock({ kind, item }: { kind: "tool" | "mcp"; item: Record<string, unknown> }) {
+  const failed = item.status === "failed" || item.status === "declined" || item.status === "canceled";
+  const input = item.runtimeInput ?? item.arguments;
+  const output = item.runtimeOutput;
+  const error = item.runtimeError;
+  return (
+    <div className={`runtimeCallBlock ${kind}`}>
+      <div className="runtimeCallHead">
+        <span className="runtimeCallKind">
+          {kind === "mcp" ? <IconServer /> : <IconWrench />}
+          <strong>{kind === "mcp" ? "MCP call" : "Tool call"}</strong>
+        </span>
+        <Tag size="small" color={failed ? "red" : item.status === "inProgress" ? "blue" : "green"} type="light">
+          {String(item.status ?? "completed")}
+        </Tag>
+      </div>
+      <div className="runtimeCallName mono">{String(item.name ?? "unknown")}</div>
+      {input !== undefined && <RuntimeValue label="Input" value={input} />}
+      {output !== undefined && <RuntimeValue label="Output" value={output} />}
+      {error !== undefined && <RuntimeValue label="Error" value={error} tone="error" />}
+    </div>
+  );
+}
+
+function RuntimeValue({ label, value, tone }: { label: string; value: unknown; tone?: "error" }) {
+  return (
+    <details className={`runtimeValue ${tone ?? ""}`}>
+      <summary>{label}</summary>
+      <pre>{formatRuntimeValue(value)}</pre>
+    </details>
+  );
+}
+
+function ShellNodeRunDetail({
+  nodeId,
+  events,
+  runNode
+}: {
+  nodeId: string;
+  events: RunEvent[];
+  runNode?: RunGraphSnapshot["nodes"][number];
+}) {
+  const output = useMemo(() => collectShellOutput(events, nodeId), [events, nodeId]);
+  return (
+    <div className="shellRunDetail">
+      <section className="terminalStream stdoutStream">
+        <header><span><IconTerminal /> stdout</span><span className="mono">{output.stdout.length} chars</span></header>
+        <pre>{output.stdout || "No stdout captured."}</pre>
+      </section>
+      <section className="terminalStream stderrStream">
+        <header><span><IconTerminal /> stderr</span><span className="mono">{output.stderr.length} chars</span></header>
+        <pre>{output.stderr || (runNode?.status === "running" ? "Waiting for stderr..." : "No stderr captured.")}</pre>
+      </section>
+    </div>
   );
 }
 
@@ -530,29 +745,23 @@ function WorkflowCanvas({
   selectedNodeIds,
   runGraph,
   agents,
-  expandedLogNodeIds,
   onSelectNode,
   onSelectEdge,
   onGraphChange,
-  onDeleteNode,
-  onToggleNodeLogs
+  onDeleteNode
 }: {
   graph: UiWorkflowGraph | null;
   selectedNodeId: string;
   selectedNodeIds: string[];
   runGraph: RunGraphSnapshot | null;
   agents: AgentDetection[];
-  expandedLogNodeIds: string[];
   onSelectNode: (id: string, ids?: string[]) => void;
   onSelectEdge: (id: string) => void;
   onGraphChange: (graph: UiWorkflowGraph) => void;
   onDeleteNode: (nodeId: string) => void;
-  onToggleNodeLogs: (nodeId: string) => void;
 }) {
   const runNodes = useMemo(() => new Map(runGraph?.nodes.map((node) => [node.workflowNodeId, node]) ?? []), [runGraph]);
-  const nodeLogs = useMemo(() => collectNodeLogs(runGraph?.events ?? []), [runGraph]);
   const selectedNodeIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
-  const expandedLogNodeIdSet = useMemo(() => new Set(expandedLogNodeIds), [expandedLogNodeIds]);
   const [pendingSource, setPendingSource] = useState<{ nodeId: string; handleId: string } | undefined>();
   const createGraphEdge = useCallback(
     (source: string, target: string, sourceHandle = "default") => {
@@ -589,17 +798,14 @@ function WorkflowCanvas({
           description: descriptionForNode(node),
           nodeType: node.type,
           status: statusForNode(node.type, runNodes.get(node.id)?.status),
-          logs: nodeLogs.get(node.id) ?? { stdout: [], stderr: [] },
-          logsExpanded: expandedLogNodeIdSet.has(node.id),
           badges: badgesForNode(node, agents),
           pendingSource,
           deletable: node.type !== "start",
           onDelete: onDeleteNode,
-          onToggleLogs: onToggleNodeLogs,
           onHandleClick
         }
       })) ?? [],
-    [agents, expandedLogNodeIdSet, graph, nodeLogs, onDeleteNode, onHandleClick, onToggleNodeLogs, pendingSource, runNodes, selectedNodeId, selectedNodeIdSet]
+    [agents, graph, onDeleteNode, onHandleClick, pendingSource, runNodes, selectedNodeId, selectedNodeIdSet]
   );
   const edges = useMemo(
     () =>
@@ -699,9 +905,8 @@ const nodeTypes = { workflow: WorkflowNodeView };
 
 function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
   const outlets = data.nodeType === "if" ? ["true", "false"] : data.nodeType === "loop" ? ["loop", "done"] : ["default"];
-  const hasLogs = data.logs.stdout.length > 0 || data.logs.stderr.length > 0;
   return (
-    <div className={`flowNode ${selected ? "selected" : ""} ${data.logsExpanded ? "logsOpen" : ""}`}>
+    <div className={`flowNode ${selected ? "selected" : ""}`}>
       {data.deletable && (
         <button
           className="nodeDeleteBubble"
@@ -737,30 +942,7 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
             {badge}
           </span>
         ))}
-        <button
-          className={`nodeLogToggle ${data.logsExpanded ? "active" : ""}`}
-          title="Toggle stdout and stderr"
-          onClick={(event) => {
-            event.stopPropagation();
-            data.onToggleLogs(data.nodeId);
-          }}
-        >
-          io
-        </button>
       </div>
-      {data.logsExpanded && (
-        <div className="nodeLogPanel">
-          <div>
-            <strong>stdout</strong>
-            <pre>{data.logs.stdout.slice(-3).join("") || "No stdout yet."}</pre>
-          </div>
-          <div>
-            <strong>stderr</strong>
-            <pre>{data.logs.stderr.slice(-3).join("") || "No stderr yet."}</pre>
-          </div>
-        </div>
-      )}
-      {!data.logsExpanded && hasLogs && <div className="nodeLogHint">stdout/stderr available</div>}
       {outlets.map((outlet, index) => (
         <Handle
           key={outlet}
@@ -1061,14 +1243,23 @@ function NodeInspector({
                 </select>
               </label>
             </div>
-            <label>
-              Command
-              <input value={String(command.command ?? "")} onChange={(event) => onConfigPatch({ command: { ...command, command: event.target.value } })} />
-            </label>
-            <label>
-              Args
-              <input value={toCsv(command.args)} onChange={(event) => onConfigPatch({ command: { ...command, args: fromCsv(event.target.value) } })} />
-            </label>
+            {String(command.mode ?? "argv") === "script" ? (
+              <label>
+                Script
+                <textarea value={String(command.script ?? "")} onChange={(event) => onConfigPatch({ command: { ...command, script: event.target.value } })} />
+              </label>
+            ) : (
+              <>
+                <label>
+                  Command
+                  <input value={String(command.command ?? "")} onChange={(event) => onConfigPatch({ command: { ...command, command: event.target.value } })} />
+                </label>
+                <label>
+                  Args
+                  <input value={toCsv(command.args)} onChange={(event) => onConfigPatch({ command: { ...command, args: fromCsv(event.target.value) } })} />
+                </label>
+              </>
+            )}
             <label>
               CWD strategy
               <select value={String(config.cwdStrategy ?? "workspaceRoot")} onChange={(event) => onConfigPatch({ cwdStrategy: event.target.value })}>
@@ -1078,6 +1269,12 @@ function NodeInspector({
                 <option value="custom">custom</option>
               </select>
             </label>
+            {String(config.cwdStrategy ?? "workspaceRoot") === "custom" && (
+              <label>
+                Custom CWD
+                <input value={String(asRecord(config.cwd).path ?? "")} onChange={(event) => onConfigPatch({ cwd: { ...asRecord(config.cwd), strategy: "custom", path: event.target.value } })} />
+              </label>
+            )}
           </div>
 
           <div className="panel">
@@ -1432,19 +1629,6 @@ function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnap
   );
 }
 
-function collectNodeLogs(events: RunEvent[]) {
-  const result = new Map<string, NodeLogSummary>();
-  for (const event of events) {
-    if (!event.nodeId || (event.type !== "node.stdout" && event.type !== "node.stderr")) continue;
-    const logs = result.get(event.nodeId) ?? { stdout: [], stderr: [] };
-    const payload = event.payload as { chunk?: string } | undefined;
-    if (event.type === "node.stdout") logs.stdout.push(payload?.chunk ?? "");
-    if (event.type === "node.stderr") logs.stderr.push(payload?.chunk ?? "");
-    result.set(event.nodeId, logs);
-  }
-  return result;
-}
-
 function buildDraftDsl(graph: UiWorkflowGraph) {
   return {
     schemaVersion: "0.1",
@@ -1459,6 +1643,23 @@ function buildDraftDsl(graph: UiWorkflowGraph) {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function readStoredTraceHeight() {
+  const stored = Number(window.localStorage.getItem(traceHeightStorageKey));
+  return clampTraceHeight(Number.isFinite(stored) && stored > 0 ? stored : defaultTraceHeight);
+}
+
+function traceHeightBounds() {
+  return {
+    min: minTraceHeight,
+    max: Math.max(minTraceHeight, window.innerHeight - appHeaderHeight - minCanvasHeight)
+  };
+}
+
+function clampTraceHeight(height: number) {
+  const bounds = traceHeightBounds();
+  return Math.min(bounds.max, Math.max(bounds.min, Math.round(height)));
 }
 
 function toCsv(value: unknown) {

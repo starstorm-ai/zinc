@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import type { RunEvent } from "../shared/types";
+import { buildAgentDialogue, collectShellOutput } from "./run-trace-model";
+
+describe("run trace model", () => {
+  it("maps agent messages, tool calls, and MCP calls into Semi dialogue content", () => {
+    const chats = buildAgentDialogue([
+      event(1, "agent.message", { turnId: "turn-1", itemId: "message-1", role: "agent", content: "Working on it." }),
+      event(2, "agent.tool.call", { turnId: "turn-1", itemId: "tool-1", name: "read_file", status: "inProgress", input: { path: "README.md" } }),
+      event(3, "agent.tool.call", { turnId: "turn-1", itemId: "tool-1", name: "read_file", status: "completed", input: { path: "README.md" }, output: "contents" }),
+      event(4, "agent.mcp.call", { turnId: "turn-1", itemId: "mcp-1", serverName: "docs", toolName: "search", status: "completed", input: { query: "runtime" } })
+    ], "agent-1");
+
+    expect(chats).toHaveLength(1);
+    expect(chats[0]).toMatchObject({ role: "assistant", status: "completed" });
+    expect(chats[0].content).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "message" }),
+      expect.objectContaining({ type: "function_call", name: "read_file", status: "completed", runtimeOutput: "contents" }),
+      expect.objectContaining({ type: "mcp_call", name: "docs / search" })
+    ]));
+    expect((chats[0].content as unknown[]).filter((item) => (item as { type?: string }).type === "function_call")).toHaveLength(1);
+  });
+
+  it("keeps stdout and stderr separate and ordered", () => {
+    const output = collectShellOutput([
+      event(1, "node.stdout", { chunk: "hello" }, "shell-1"),
+      event(2, "node.stderr", { chunk: "warn\n" }, "shell-1"),
+      event(3, "node.stdout", { chunk: " world\n" }, "shell-1"),
+      event(4, "node.stdout", { chunk: "ignored" }, "shell-2")
+    ], "shell-1");
+
+    expect(output).toEqual({ stdout: "hello world\n", stderr: "warn\n" });
+  });
+});
+
+function event(sequence: number, type: string, payload: unknown, nodeId = "agent-1"): RunEvent {
+  return {
+    id: `event-${sequence}`,
+    runId: "run-1",
+    nodeId,
+    type,
+    payload,
+    sequence,
+    createdAt: new Date(sequence * 1000).toISOString()
+  };
+}

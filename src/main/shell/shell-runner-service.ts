@@ -1,32 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { ShellRunInput, ShellRunResult } from "./core/types";
 
-export interface ShellRunInput {
-  runId: string;
-  nodeId: string;
-  command: string;
-  args: string[];
-  cwd: string;
-  env?: Record<string, string>;
-  timeoutSec: number;
-  maxOutputBytes?: number;
-  onEvent: (event: { type: "stdout" | "stderr" | "message"; chunk: string }) => void;
-}
-
-export interface ShellRunResult {
-  exitCode: number | null;
-  processStatus: "completed" | "failed" | "canceled" | "timed_out";
-  stdout: string;
-  stderr: string;
-}
+export type { ShellRunEvent, ShellRunInput, ShellRunResult } from "./core/types";
 
 export class ShellRunnerService {
   private readonly sessions = new Map<string, { runId: string; nodeId: string; child?: ChildProcess; canceled: boolean }>();
 
   async run(input: ShellRunInput): Promise<ShellRunResult> {
-    const sessionId = `${input.runId}:${input.nodeId}:${Date.now()}`;
+    const sessionId = `shell-${randomUUID()}`;
     this.sessions.set(sessionId, { runId: input.runId, nodeId: input.nodeId, canceled: false });
     try {
-      return await runProcess(input, (child) => {
+      return await runProcess(sessionId, input, (child) => {
         const session = this.sessions.get(sessionId);
         if (session) session.child = child;
       }, () => Boolean(this.sessions.get(sessionId)?.canceled));
@@ -47,15 +32,22 @@ export class ShellRunnerService {
   }
 }
 
-function runProcess(input: ShellRunInput, onChild: (child: ChildProcess) => void, isCanceled: () => boolean): Promise<ShellRunResult> {
+function runProcess(sessionId: string, input: ShellRunInput, onChild: (child: ChildProcess) => void, isCanceled: () => boolean): Promise<ShellRunResult> {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let settled = false;
     const maxOutputBytes = input.maxOutputBytes ?? 256_000;
-    input.onEvent({ type: "message", chunk: `Starting shell command: ${input.command} ${input.args.map(redactValue).join(" ")}\n` });
+    const successExitCodes = input.successExitCodes?.length ? input.successExitCodes : [0];
     const child = spawn(input.command, input.args, { cwd: input.cwd, shell: false, env: buildEnv(input.env), detached: process.platform !== "win32" });
     onChild(child);
+    input.onEvent({ type: "started", sessionId, pid: child.pid, command: input.command, args: input.args.map(redactValue), cwd: input.cwd });
+    if (input.stdin !== undefined) {
+      child.stdin.on("error", () => undefined);
+      child.stdin.write(input.stdin);
+      child.stdin.end();
+    }
     const timeout = setTimeout(() => {
       timedOut = true;
       if (child.pid) void killProcessTree(child.pid, "timeout");
@@ -63,20 +55,28 @@ function runProcess(input: ShellRunInput, onChild: (child: ChildProcess) => void
     child.stdout.on("data", (buffer: Buffer) => {
       const chunk = buffer.toString();
       stdout = truncate(stdout + chunk, maxOutputBytes);
-      input.onEvent({ type: "stdout", chunk });
+      input.onEvent({ type: "stdout", sessionId, chunk });
     });
     child.stderr.on("data", (buffer: Buffer) => {
       const chunk = buffer.toString();
       stderr = truncate(stderr + chunk, maxOutputBytes);
-      input.onEvent({ type: "stderr", chunk });
+      input.onEvent({ type: "stderr", sessionId, chunk });
     });
     child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
-      resolve({ exitCode: null, processStatus: "failed", stdout, stderr: error.message });
+      const result = { sessionId, exitCode: null, processStatus: "failed" as const, stdout, stderr: error.message };
+      input.onEvent({ type: "exited", sessionId, exitCode: null, processStatus: result.processStatus });
+      resolve(result);
     });
     child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
-      resolve({ exitCode: code, processStatus: isCanceled() ? "canceled" : timedOut ? "timed_out" : code === 0 ? "completed" : "failed", stdout, stderr });
+      const processStatus = isCanceled() ? "canceled" : timedOut ? "timed_out" : code !== null && successExitCodes.includes(code) ? "completed" : "failed";
+      input.onEvent({ type: "exited", sessionId, exitCode: code, processStatus });
+      resolve({ sessionId, exitCode: code, processStatus, stdout, stderr });
     });
   });
 }
@@ -91,7 +91,12 @@ function buildEnv(extraEnv: Record<string, string> | undefined) {
 }
 
 function truncate(value: string, maxBytes: number) {
-  return Buffer.byteLength(value, "utf8") > maxBytes ? `${value.slice(-maxBytes)}\n[output truncated]\n` : value;
+  const buffer = Buffer.from(value, "utf8");
+  if (buffer.length <= maxBytes) return value;
+  const marker = Buffer.from("\n[output truncated]\n", "utf8");
+  const available = Math.max(0, maxBytes - marker.length);
+  const tail = buffer.subarray(buffer.length - available).toString("utf8").replace(/^\uFFFD+/, "");
+  return `${tail}${marker.toString("utf8")}`;
 }
 
 function redactValue(value: string) {

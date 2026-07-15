@@ -21,6 +21,10 @@ codex app-server generate-json-schema --out /tmp/any-harness-codex-json-schema
 ```text
 Run Service
     |
+    | NodeExecutorPort
+    v
+AgentNodeExecutor
+    |
     | runTurn(AgentTurnInput)
     v
 Agent Runtime Service
@@ -35,7 +39,8 @@ Agent Runtime Service
 
 职责划分：
 
-- Run Service 负责 workflow/node 生命周期，不理解 Codex thread、turn 或 JSON-RPC。
+- Run Service 负责 workflow/node 生命周期，只依赖 NodeExecutorPort，不理解 agent profile、Codex thread、turn 或 JSON-RPC。
+- AgentNodeExecutor 负责节点配置、prompt/Harness 上下文和 runtime event 到 RunEvent 的映射。
 - Agent Runtime Service 负责 connector 选择、超时、取消、活动 session、结构化事件持久化和服务端请求路由。
 - Connector 负责 provider 协议、会话生命周期和 provider 事件到 canonical runtime event 的映射。
 - Transport 只负责进程、JSONL framing、stdin/stdout/stderr 和退出处理。

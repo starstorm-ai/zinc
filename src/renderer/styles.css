@@ -127,7 +127,7 @@ button.primary:hover {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(460px, 1fr);
-  grid-template-rows: 1fr 184px;
+  grid-template-rows: minmax(260px, 1fr) var(--trace-height, 184px);
   grid-template-areas:
     "canvas"
     "trace";
@@ -245,10 +245,6 @@ button.primary:hover {
     transform 120ms ease;
 }
 
-.flowNode.logsOpen {
-  width: 318px;
-}
-
 .flowNode:hover {
   border-color: var(--focused);
   box-shadow: 0 0 0 2px #cfe1fd, var(--shadow-overlay);
@@ -319,61 +315,6 @@ button.primary:hover {
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-}
-
-.nodeLogToggle {
-  width: 28px;
-  height: 22px;
-  min-height: 22px;
-  padding: 0;
-  border-radius: 999px;
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  color: var(--text-subtle);
-  background: var(--bg-neutral);
-}
-
-.nodeLogToggle.active {
-  color: var(--brand);
-  border-color: var(--brand-subtler);
-  background: var(--brand-subtle);
-}
-
-.nodeLogHint {
-  color: var(--text-subtlest);
-  font-size: 11px;
-  line-height: 14px;
-}
-
-.nodeLogPanel {
-  display: grid;
-  gap: 8px;
-  border-top: 1px solid var(--border);
-  padding-top: 9px;
-}
-
-.nodeLogPanel strong {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-subtle);
-  font-size: 11px;
-  line-height: 14px;
-  text-transform: uppercase;
-}
-
-.nodeLogPanel pre {
-  margin: 0;
-  max-height: 92px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #17202a;
-  color: #edf2f7;
-  padding: 8px;
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  line-height: 15px;
-  white-space: pre-wrap;
 }
 
 .glyph {
@@ -898,11 +839,49 @@ textarea {
 
 .trace {
   grid-area: trace;
+  position: relative;
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-rows: 44px 1fr;
   min-height: 0;
   background: var(--bg);
+}
+
+.traceResizeHandle {
+  position: absolute;
+  z-index: 30;
+  top: -7px;
+  left: 0;
+  width: 100%;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.traceResizeHandle span {
+  width: 44px;
+  height: 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: #a5a8ae;
+  box-shadow: 0 1px 2px #1e1f2133;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.traceResizeHandle:hover span,
+.traceResizeHandle:focus-visible span {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+body.resizingTrace,
+body.resizingTrace * {
+  cursor: ns-resize !important;
+  user-select: none !important;
 }
 
 .traceHead {
@@ -914,8 +893,215 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
+.traceTitle {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.traceTitle > .semi-icon {
+  flex: 0 0 auto;
+  color: var(--brand);
+}
+
+.traceTitle h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .traceTable {
   overflow: auto;
+}
+
+.traceEmpty {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-subtlest);
+}
+
+.agentRunDetail {
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.agentRunDetail .semi-ai-chat-dialogue {
+  height: 100%;
+}
+
+.agentRunDetail .semi-ai-chat-dialogue-list {
+  padding: 6px 0 12px;
+  scrollbar-width: thin;
+}
+
+.agentRunDetail .semi-ai-chat-dialogue-wrapper {
+  align-items: flex-start;
+  padding: 6px 16px;
+  column-gap: 10px;
+}
+
+.agentRunDetail .semi-ai-chat-dialogue-title {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+}
+
+.agentRunDetail .semi-ai-chat-dialogue-content {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.agentRunDetail .semi-markdownRender {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.aiRuntimeAvatar {
+  width: 26px;
+  height: 26px;
+  border: 1px solid #c5b7dc;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #604786;
+  background: #f4effb;
+}
+
+.aiRuntimeAvatar.system {
+  border-color: var(--border);
+  color: var(--text-subtle);
+  background: var(--bg-sunken);
+}
+
+.runtimeCallBlock {
+  width: min(760px, 100%);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--teal);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  padding: 9px 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.runtimeCallBlock.mcp {
+  border-left-color: var(--purple);
+}
+
+.runtimeCallHead,
+.runtimeCallKind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.runtimeCallHead {
+  justify-content: space-between;
+}
+
+.runtimeCallKind {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+
+.runtimeCallName {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.runtimeValue {
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+
+.runtimeValue summary {
+  color: var(--text-subtlest);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.runtimeValue pre {
+  max-height: 120px;
+  overflow: auto;
+  margin: 6px 0 0;
+  color: var(--text-subtle);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.runtimeValue.error pre {
+  color: var(--red);
+}
+
+.shellRunDetail {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.terminalStream {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 34px 1fr;
+  overflow: hidden;
+  background: #171b21;
+  color: #e8edf3;
+}
+
+.terminalStream header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  border-bottom: 1px solid #ffffff1f;
+  color: #aeb8c5;
+  font-size: 12px;
+}
+
+.terminalStream header span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #dce4ed;
+  font-weight: 700;
+}
+
+.terminalStream pre {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stderrStream {
+  background: #21191c;
+}
+
+.stderrStream pre {
+  color: #ffd7d2;
 }
 
 table {
@@ -988,7 +1174,7 @@ td strong {
   }
 
   .layout {
-    grid-template-rows: 720px 240px;
+    grid-template-rows: 720px var(--trace-height, 240px);
     overflow: visible;
   }
 

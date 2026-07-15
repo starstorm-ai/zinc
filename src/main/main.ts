@@ -7,6 +7,9 @@ import { GitService } from "./git/git-service";
 import { RunService } from "./runs/run-service";
 import { ShellRunnerService } from "./shell/shell-runner-service";
 import { HarnessRuntimeService } from "./harness/harness-runtime-service";
+import { NodeExecutorRegistry } from "./nodes/core/node-executor-registry";
+import { AgentNodeExecutor } from "./nodes/agent/agent-node-executor";
+import { ShellNodeExecutor } from "./nodes/shell/shell-node-executor";
 import { z } from "zod";
 import type { UiWorkflowGraph } from "../shared/types";
 
@@ -18,7 +21,11 @@ const agentService = new AgentRuntimeService(store);
 const gitService = new GitService();
 const shellService = new ShellRunnerService();
 const harnessRuntime = new HarnessRuntimeService();
-const runService = new RunService(store, workflowService, agentService, gitService, shellService, harnessRuntime);
+const nodeExecutors = new NodeExecutorRegistry([
+  new AgentNodeExecutor(agentService, harnessRuntime),
+  new ShellNodeExecutor(shellService)
+]);
+const runService = new RunService(store, workflowService, gitService, nodeExecutors);
 
 const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]);
 const workflowNodeDraftSchema = z.object({

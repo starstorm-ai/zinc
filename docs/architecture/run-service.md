@@ -11,17 +11,15 @@ Run Service 负责某次 workflow 执行的生命周期。它是执行编排的�
 新设计把 agent 相关能力拆成三块：
 
 - Setup Service：安装、探测、启动本地 agent CLI/server，维护 agent profile。
-- Agent Runtime Service：通过 Codex App Server、OpenCode server 或 fake server 执行 agent session。
+- Agent Runtime Service：通过 Codex App Server 或 fake server 执行 agent session，并保留 connector 扩展点。
 - Agent Report CLI：独立 CLI，供 agent 在任务中或结束前上报 outcome、summary、artifact、metric、issue。
 
-Run Service 只编排它们：
+Run Service 通过 Node Executor 抽象编排它们：
 
 - 从 Workflow Service 读取 published version。
-- 从 store/profile 中找到 agent profile。
-- 调用 Harness Runtime 准备 report dir、token、env 和 instructions。
-- 调用 Agent Runtime Service 启动 agent session。
-- 消费 agent runtime events。
-- 消费 Agent Report CLI events。
+- 根据节点类型调用 `NodeExecutorRegistry`。
+- 接收 executor 的 `completed | waiting` 标准结果。
+- 持久化 executor 发出的结构化 run events。
 - 根据状态机更新 run/node。
 
 ## 3. 职责边界
@@ -36,8 +34,7 @@ Run Service 负责：
 - 控制并发。
 - 调用 node executor。
 - 写入 run/node/event/artifact 记录。
-- 消费 agent session 事件。
-- 消费 agent report events。
+- 消费 node executor 事件和结果。
 - 暂停、继续、取消、重跑节点、从指定节点恢复。
 - 向 UI 推送实时状态和事件。
 
@@ -57,9 +54,7 @@ Run Service 可以依赖：
 
 - Workflow Service：读取 published workflow version。
 - State Machine：判断 run/node 状态迁移是否合法。
-- Agent Runtime Service：执行 agent node session。
-- Harness Runtime：创建 Agent Report CLI 上下文，读取 report events。
-- Shell Runner：执行 shell/verify 节点。
+- Node Executor Registry：按 node type 查找、执行和取消 executor。
 - Git Service：workspace、diff、checkpoint。
 - StorePort：持久化 run/node/event。
 - EventEmitter/IPC/WebSocket：推送事件给 UI。
@@ -67,6 +62,7 @@ Run Service 可以依赖：
 Run Service 不依赖：
 
 - Setup Service 的安装动作。
+- Agent Runtime Service、Harness Runtime、Shell Runner 的具体实现。
 - Codex/OpenCode connector 具体实现。
 - Agent Report CLI 内部代码。
 - Workflow draft graph。
@@ -178,18 +174,27 @@ Scheduler 不直接调用 agent server。它只调用对应 executor。
 
 ## 9. Node Executors
 
-建议 executor：
+当前实现采用依赖倒置：
 
-- `StartNodeExecutor`：标记开始节点完成。
-- `AgentNodeExecutor`：调用 Agent Runtime Service。
-- `ShellNodeExecutor`：调用 Shell Runner。
-- `VerifyNodeExecutor`：当前可复用 Shell Runner，未来扩展 reviewer/schema/diff rule。
-- `IfNodeExecutor`：运行受限表达式。
-- `ParallelNodeExecutor`：打开分支。
-- `JoinNodeExecutor`：检查等待策略。
-- `LoopNodeExecutor`：检查 condition/maxIterations。
-- `ApprovalNodeExecutor`：写 approval request，并把节点置为 waiting。
-- `ReportNodeExecutor`：聚合上游结果生成 markdown artifact。
+```txt
+RunService -> NodeExecutorPort <- NodeExecutorRegistry -> NodeExecutor
+                                      |- AgentNodeExecutor -> AgentServicePort + HarnessRuntimePort
+                                      `- ShellNodeExecutor -> ShellRunnerPort
+```
+
+核心契约位于 `src/main/nodes/core`：
+
+- `NodeExecutor`：声明支持的 `nodeTypes`、`execute()` 和可选 `cancelRun()`。
+- `NodeExecutionContext`：包含 immutable run snapshot、workflow node 和结构化 `emit()`。
+- `NodeExecutionOutcome`：只允许 `completed` 或 `waiting`。
+- `NodeExecutorRegistry`：注册、重复类型校验、执行分发和 run 级取消。
+
+当前具体实现：
+
+- `AgentNodeExecutor`：调用 Agent Runtime Service，并处理 Harness Report。
+- `ShellNodeExecutor`：执行 shell/verify 独立进程，转发实时终端事件。
+
+Start/If/Parallel/Join/Loop/Approval/Report 暂时保留在 Run Service 内部，后续迁移时只需新增 executor 并在 composition root 注册。
 
 ## 10. Agent Node Refine
 
@@ -202,7 +207,7 @@ Agent Node 执行拆成四个阶段：
 
 ### 10.1 准备上下文
 
-Run Service/Harness Runtime 创建：
+AgentNodeExecutor 通过 Harness Runtime 创建：
 
 - session token。
 - report dir。
@@ -211,11 +216,11 @@ Run Service/Harness Runtime 创建：
 - report instructions。
 - env。
 
-Run Service 渲染 prompt，并把 report instructions 附加给 agent。
+AgentNodeExecutor 渲染 prompt，并按节点配置附加 report instructions。
 
 ### 10.2 启动 agent session
 
-Run Service 调用：
+AgentNodeExecutor 调用：
 
 ```ts
 const session = await agentRuntime.startSession({
@@ -231,7 +236,7 @@ const session = await agentRuntime.startSession({
 });
 ```
 
-当前代码中，Run Service 调用结构化 runtime API：
+当前代码中，AgentNodeExecutor 调用结构化 runtime API：
 
 ```ts
 await agents.runTurn({
@@ -246,9 +251,9 @@ await agents.runTurn({
 });
 ```
 
-`AgentRuntimeService` 创建标准 agent session、按 `runtimeKind` 选择 Codex App Server 或 fake connector、消费结构化 runtime events，并写入 session、message、tool call、MCP call、protocol event 和 server request 表。Run Service 不再消费 stdout 文本桥接；它将事件写为 `agent.*` 或 `agent.protocol.*` RunEvent。
+`AgentRuntimeService` 创建标准 agent session、按 `runtimeKind` 选择 Codex App Server 或 fake connector、消费结构化 runtime events，并写入 session、message、tool call、MCP call、protocol event 和 server request 表。AgentNodeExecutor 将事件映射为 `agent.*` 或 `agent.protocol.*`，Run Service 只负责持久化 RunEvent。
 
-Run Service 监听 `session.events`，写入标准 run events：
+AgentNodeExecutor 监听 runtime events，并通过 execution context 写入标准 run events：
 
 - `agent.message`
 - `agent.tool.call`
@@ -264,7 +269,7 @@ Agent Report CLI events 可以通过两条路径进入 Run Service：
 - 实时 event sink。
 - 节点结束后读取 report dir。
 
-Run Service 统一转成：
+AgentNodeExecutor 统一转成：
 
 - `agent.reported`
 - `agent.metric.created`
@@ -392,49 +397,45 @@ Scope 示例：
 - `agent-profile:{profileId}`
 - `agent-runtime:{runtimeKind}`
 
-## 15. 目录结构建议
+## 15. 当前目录结构
 
 ```txt
 src/main/runs/
   run-service.ts
-  run-repository.ts
-  run-event-store.ts
-  graph-scheduler.ts
-  run-broadcaster.ts
-  quality/
-    combine-quality-status.ts
-  executors/
-    start-node-executor.ts
+  run-service.integration.test.ts
+src/main/nodes/
+  core/
+    node-executor.ts
+    node-executor-registry.ts
+    template-renderer.ts
+  agent/
     agent-node-executor.ts
+  shell/
     shell-node-executor.ts
-    verify-node-executor.ts
-    if-node-executor.ts
-    parallel-node-executor.ts
-    join-node-executor.ts
-    loop-node-executor.ts
-    approval-node-executor.ts
-    report-node-executor.ts
+src/main/shell/
+  core/types.ts
+  shell-runner-service.ts
 ```
 
 ## 16. 与其他模块的契约
 
 Workflow Service：
 
-- 只读取 published version。
-- 不读取 draft graph 执行。
+- `createAndStart()` 先调用 Workflow Service 发布当前 draft。
+- 发布后只执行返回的 immutable workflow version，不直接执行 draft graph。
 
 Agent Runtime Service：
 
-- Run Service 传入 profile、prompt、workspace、env、permissions、timeout。
+- AgentNodeExecutor 传入 profile、prompt、workspace、env 和 timeout。
 - Agent Runtime Service 返回 session events 和 result。
-- Run Service 不依赖具体 agent 类型。
+- Run Service 不依赖 Agent Runtime Service 或具体 agent 类型。
 - Agent Runtime Service 不判断任务质量。
 
 Harness Runtime / Agent Report CLI：
 
 - Harness Runtime 创建 token/report dir/instructions。
 - Agent Report CLI 写 report events。
-- Run Service 消费 report events 并更新 `agentReportedOutcome`、artifact、metric、issue。
+- AgentNodeExecutor 消费 report events，Run Service 持久化标准事件并更新节点结果。
 - Agent Report CLI 不推进状态机。
 
 Setup Service：
@@ -452,8 +453,9 @@ Git Service：
 
 Shell Runner：
 
-- 执行 shell/verify 命令。
-- 返回 processStatus、stdout、stderr、exitCode。
+- 由 ShellNodeExecutor 调用，不被 Run Service 直接依赖。
+- 每次节点执行分配稳定 sessionId，并发出 started/stdout/stderr/exited 事件。
+- 返回 processStatus、stdout、stderr、exitCode 和 sessionId。
 
 State Machine：
 
@@ -473,8 +475,8 @@ State Machine：
 
 集成测试：
 
-- fake Workflow Service + fake Agent Runtime + fake Harness Runtime。
-- create -> start -> agent completed -> report done -> node completed。
+- 真实 Workflow Service + Run Service + Registry + ShellNodeExecutor + fake Agent Runtime。
+- publish -> start -> shell stdout -> Agent prompt -> agent completed -> run completed。
 - agent completed 但没有 report -> `agentReportedOutcome = unknown`。
 - agent failed -> retry -> success。
 - agent permission request -> approval -> continue。

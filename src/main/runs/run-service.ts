@@ -9,10 +9,10 @@ import type {
   WorkflowDsl,
   WorkflowNode
 } from "../../shared/types";
-import type { AgentServicePort, GitServicePort, HarnessRuntimePort, ShellRunnerPort, StorePort, WorkflowServicePort } from "../ports";
+import type { GitServicePort, StorePort, WorkflowServicePort } from "../ports";
 import { createId, nowIso } from "../util/id";
 import { transitionNode, transitionRun } from "../state-machines/transition";
-import type { AgentRuntimeEvent } from "../agents/schemas";
+import type { NodeExecutorPort } from "../nodes/core/node-executor";
 
 export class RunService {
   readonly events = new EventEmitter();
@@ -20,10 +20,8 @@ export class RunService {
   constructor(
     private readonly store: StorePort,
     private readonly workflows: WorkflowServicePort,
-    private readonly agents: AgentServicePort,
     private readonly git: GitServicePort,
-    private readonly shell: ShellRunnerPort,
-    private readonly harness: HarnessRuntimePort
+    private readonly nodeExecutors: NodeExecutorPort
   ) {}
 
   async createAndStart(input: { workflowId: string; inputJson: Record<string, unknown> }) {
@@ -107,12 +105,13 @@ export class RunService {
     }
     const graph = await this.getRunGraph(runId);
     const workflowNode = graph.workflow.nodes.find((node) => node.id === nodeId);
-    await this.updateNode(runId, nodeId, "RESOLVE_WAIT");
     if (workflowNode && workflowNode.type !== "approval") {
+      await this.resetNodes(runId, [nodeId]);
       await this.ensureRunCanContinue(runId);
-      void this.executeNode(runId, workflowNode).then(() => this.continueRun(runId));
+      void this.continueRun(runId);
       return;
     }
+    await this.updateNode(runId, nodeId, "RESOLVE_WAIT");
     await this.updateNode(runId, nodeId, "SUCCEED", { decision });
     await this.updateRun(runId, "UNWAIT");
     void this.continueRun(runId);
@@ -135,8 +134,7 @@ export class RunService {
   async cancelRun(runId: string, reason = "User requested cancel") {
     await this.addEvent(runId, undefined, "run.cancel.requested", { reason });
     await this.updateRun(runId, "CANCEL");
-    await this.agents.stopRun(runId, reason);
-    await this.shell.stopRun(runId, reason);
+    await this.nodeExecutors.cancelRun(runId, reason);
     await this.store.mutate((data) => {
       for (const node of data.runNodes.filter((item) => item.runId === runId && (item.status === "running" || item.status === "waiting"))) {
         node.status = "canceled";
@@ -193,12 +191,24 @@ export class RunService {
     await this.updateNode(runId, node.id, "START");
     await this.addEvent(runId, node.id, "node.started", { name: node.name, type: node.type });
     try {
-      if (node.type === "start") {
+      if (this.nodeExecutors.has(node.type)) {
+        const snapshot = await this.getRunGraph(runId);
+        const outcome = await this.nodeExecutors.execute({
+          runId,
+          node,
+          snapshot,
+          emit: async (type, payload) => {
+            await this.addEvent(runId, node.id, type, payload);
+          }
+        });
+        if (outcome.status === "waiting") {
+          await this.updateNode(runId, node.id, "WAIT");
+          await this.updateRun(runId, "WAIT");
+        } else {
+          await this.completeNode(runId, node.id, outcome.output);
+        }
+      } else if (node.type === "start") {
         await this.completeNode(runId, node.id, { started: true });
-      } else if (node.type === "agent") {
-        await this.executeAgentNode(runId, node);
-      } else if (node.type === "shell" || node.type === "verify") {
-        await this.executeShellNode(runId, node);
       } else if (node.type === "if") {
         const graph = await this.getRunGraph(runId);
         const result = evaluateCondition(String(node.config.expression ?? node.config.value ?? "true"), graph);
@@ -227,6 +237,9 @@ export class RunService {
         await this.completeNode(runId, node.id, { skippedPrototypeExecutor: node.type });
       }
     } catch (error) {
+      const latest = await this.getRunGraph(runId);
+      const latestNode = latest.nodes.find((item) => item.workflowNodeId === node.id);
+      if (latest.run.status === "canceling" || latest.run.status === "canceled" || latestNode?.status === "canceled" || latestNode?.status === "canceling") return;
       const message = error instanceof Error ? error.message : String(error);
       const willRetry = await this.tryRetryNode(runId, node, message);
       if (!willRetry) {
@@ -234,85 +247,6 @@ export class RunService {
         await this.addEvent(runId, node.id, "node.failed", { error: message });
       }
     }
-  }
-
-  private async executeAgentNode(runId: string, node: WorkflowNode) {
-    const data = await this.store.load();
-    const profile = data.agentProfiles.find((item) => item.id === node.config.agentProfileId);
-    if (!profile) throw new Error(`Agent profile not found: ${String(node.config.agentProfileId)}`);
-    const graph = await this.getRunGraph(runId);
-    const promptConfig = node.config.prompt as { template?: string } | undefined;
-    const harnessSession = await this.harness.prepareNodeSession({ runId, nodeId: node.id, workspaceRoot: graph.run.workspaceRoot });
-    const prompt = `${renderTemplate(promptConfig?.template ?? "", graph.run.inputJson)}\n\n${harnessSession.instructions}`;
-    const result = await this.agents.runTurn({
-      runId,
-      nodeId: node.id,
-      profile,
-      prompt,
-      cwd: graph.run.workspaceRoot,
-      timeoutSec: node.timeoutSec ?? graph.workflow.settings.defaultTimeoutSec,
-      env: harnessSession.env,
-      onEvent: (event) => {
-        void this.addEvent(runId, node.id, agentRuntimeEventName(event), event);
-      }
-    });
-    const harnessEvents = await this.harness.readNodeEvents({ runId, nodeId: node.id, reportDir: harnessSession.reportDir, token: harnessSession.token });
-    for (const event of harnessEvents) {
-      await this.addEvent(runId, node.id, harnessEventToRunEventType(event.type), event);
-    }
-    const done = [...harnessEvents].reverse().find((event) => event.type === "done") as { outcome?: "success" | "partial" | "blocked" | "failed"; summary?: string } | undefined;
-    await this.addEvent(runId, node.id, "agent.reported", {
-      processStatus: result.processStatus,
-      agentReportedOutcome: done?.outcome ?? "unknown",
-      summary: done?.summary
-    });
-    if (result.processStatus !== "completed") throw new Error(result.errorText || `Agent exited with ${result.processStatus}`);
-    await this.completeNode(runId, node.id, { ...result, agentReportedOutcome: done?.outcome ?? "unknown" });
-  }
-
-  private async executeShellNode(runId: string, node: WorkflowNode) {
-    const graph = await this.getRunGraph(runId);
-    const commandConfig = node.config.command as { command?: string; args?: string[] } | undefined;
-    if (!commandConfig?.command) throw new Error("Missing shell command");
-    const permission = evaluateCommandPermission(node, commandConfig, graph.events);
-    await this.addEvent(runId, node.id, "command.prepared", {
-      command: commandConfig.command,
-      args: (commandConfig.args ?? []).map(redactValue),
-      envKeys: readEnvConfig(node).map((item) => item.name),
-      destructive: permission.destructive,
-      policy: permission.policy
-    });
-    if (permission.decision === "deny") {
-      throw new Error(`Command blocked by destructive command policy: ${commandConfig.command}`);
-    }
-    if (permission.decision === "ask") {
-      await this.addEvent(runId, node.id, "approval.requested", {
-        kind: "command",
-        message: `Approve command: ${commandConfig.command} ${(commandConfig.args ?? []).join(" ")}`,
-        options: ["approved", "rejected"],
-        destructive: permission.destructive
-      });
-      await this.updateNode(runId, node.id, "WAIT");
-      await this.updateRun(runId, "WAIT");
-      return;
-    }
-    const result = await this.shell.run({
-      runId,
-      nodeId: node.id,
-      command: commandConfig.command,
-      args: commandConfig.args ?? [],
-      cwd: graph.run.workspaceRoot,
-      timeoutSec: node.timeoutSec ?? graph.workflow.settings.defaultTimeoutSec,
-      env: envConfigToRecord(readEnvConfig(node)),
-      maxOutputBytes: Number(((node.config.output as { maxOutputBytes?: number } | undefined)?.maxOutputBytes) ?? 256000),
-      onEvent: (event) => {
-        void this.addEvent(runId, node.id, `node.${event.type}`, { chunk: event.chunk });
-      }
-    });
-    const verificationStatus = result.processStatus === "completed" ? "passed" : "failed";
-    await this.addEvent(runId, node.id, "verification.completed", { verificationStatus, exitCode: result.exitCode });
-    if (result.processStatus !== "completed") throw new Error(result.stderr || `Command failed with ${result.exitCode}`);
-    await this.completeNode(runId, node.id, { ...result, verificationStatus });
   }
 
   private async completeNode(runId: string, nodeId: string, outputJson: unknown) {
@@ -554,10 +488,6 @@ function edgeAllowsExecution(
   return source.status === "succeeded";
 }
 
-function renderTemplate(template: string, inputs: Record<string, unknown>) {
-  return template.replace(/\{\{\s*inputs\.([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key) => String(inputs[key] ?? ""));
-}
-
 function evaluateCondition(expression: string, graph: RunGraphSnapshot): boolean {
   const trimmed = expression.trim();
   if (trimmed === "true") return true;
@@ -649,67 +579,6 @@ function isTerminal(status: NodeStatus) {
 
 function countEvents(events: RunEvent[], nodeId: string, type: string) {
   return events.filter((event) => event.nodeId === nodeId && event.type === type).length;
-}
-
-function harnessEventToRunEventType(type: string) {
-  if (type === "done") return "agent.reported";
-  if (type === "metric") return "agent.metric.created";
-  if (type === "issue") return "agent.issue.created";
-  if (type === "artifact") return "artifact.created";
-  return "agent.report.created";
-}
-
-function evaluateCommandPermission(
-  node: WorkflowNode,
-  commandConfig: { command?: string; args?: string[] },
-  events: RunEvent[]
-): { destructive: boolean; policy: "deny" | "ask" | "allow"; decision: "deny" | "ask" | "allow" } {
-  const permissions = (node.config.permissions as { destructiveCommands?: "deny" | "ask" | "allow"; requiresApproval?: boolean } | undefined) ?? {};
-  const policy = permissions.destructiveCommands ?? "ask";
-  const commandLine = [commandConfig.command, ...(commandConfig.args ?? [])].filter(Boolean).join(" ");
-  const destructive = isDestructiveCommand(commandLine);
-  const approved = events.some((event) => event.nodeId === node.id && event.type === "approval.resolved" && (event.payload as { decision?: string }).decision === "approved");
-  if (approved) return { destructive, policy, decision: "allow" };
-  if (permissions.requiresApproval || destructive) {
-    if (policy === "allow" && !permissions.requiresApproval) return { destructive, policy, decision: "allow" };
-    return { destructive, policy, decision: policy === "deny" ? "deny" : "ask" };
-  }
-  return { destructive, policy, decision: "allow" };
-}
-
-function isDestructiveCommand(commandLine: string) {
-  return [
-    /\brm\s+(-[a-zA-Z]*r|-[a-zA-Z]*f|-[a-zA-Z]*rf|-[a-zA-Z]*fr)/i,
-    /\bRemove-Item\b.*\b-Recurse\b/i,
-    /\bdel\b.*\/s/i,
-    /\bgit\s+reset\s+--hard\b/i,
-    /\bgit\s+clean\b.*-[a-zA-Z]*f/i,
-    /\bgit\s+push\b/i,
-    /\bnpm\s+publish\b/i
-  ].some((pattern) => pattern.test(commandLine));
-}
-
-function readEnvConfig(node: WorkflowNode) {
-  return ((node.config.env as Array<{ name: string; value?: string; secretRef?: string; inherit?: boolean }> | undefined) ?? []).filter((item) => item.name);
-}
-
-function envConfigToRecord(env: Array<{ name: string; value?: string; secretRef?: string; inherit?: boolean }>) {
-  const result: Record<string, string> = {};
-  for (const item of env) {
-    if (item.secretRef) continue;
-    if (item.inherit && process.env[item.name]) result[item.name] = String(process.env[item.name]);
-    else if (item.value !== undefined) result[item.name] = item.value;
-  }
-  return result;
-}
-
-function redactValue(value: string) {
-  return /token|secret|password|key/i.test(value) ? "[REDACTED]" : value;
-}
-
-function agentRuntimeEventName(event: AgentRuntimeEvent) {
-  if (event.type === "protocol") return `agent.protocol.${event.method.replaceAll("/", ".")}`;
-  return `agent.${event.type.replaceAll("_", ".")}`;
 }
 
 function decideQualityStatus(node: RunNodeRecord): RunNodeRecord["qualityStatus"] {

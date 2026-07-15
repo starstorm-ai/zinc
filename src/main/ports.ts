@@ -11,7 +11,7 @@ import type {
 } from "../shared/types";
 import type { HarnessStoreShape } from "./store/json-store";
 import type { AgentTurnInput, AgentTurnResult } from "./agents/agent-runtime-service";
-import type { ShellRunInput, ShellRunResult } from "./shell/shell-runner-service";
+import type { ShellRunInput, ShellRunResult } from "./shell/core/types";
 
 export interface StorePort {
   load(): Promise<HarnessStoreShape>;
