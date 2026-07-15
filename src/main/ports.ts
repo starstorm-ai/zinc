@@ -10,7 +10,7 @@ import type {
   WorkflowVersionRecord
 } from "../shared/types";
 import type { HarnessStoreShape } from "./store/json-store";
-import type { AgentRunInput, AgentRunResult } from "./agents/agent-adapter-service";
+import type { AgentTurnInput, AgentTurnResult } from "./agents/agent-runtime-service";
 import type { ShellRunInput, ShellRunResult } from "./shell/shell-runner-service";
 
 export interface StorePort {
@@ -43,14 +43,12 @@ export interface WorkflowServicePort {
   importWorkflow(file: unknown): Promise<WorkflowRecord>;
 }
 
-export interface AgentRuntimePort {
-  run(input: AgentRunInput, signal: AbortSignal): Promise<AgentRunResult>;
-}
-
 export interface AgentServicePort {
   listProfiles(): Promise<AgentProfile[]>;
   detectAgents(): Promise<Array<{ profile: AgentProfile; installed: boolean; modes: string[] }>>;
-  runAgent(input: AgentRunInput): Promise<AgentRunResult>;
+  runTurn(input: AgentTurnInput): Promise<AgentTurnResult>;
+  sendInput(sessionId: string, content: string): Promise<void>;
+  resolveRequest(requestId: string, response: unknown): Promise<void>;
   stopRun(runId: string, reason?: string): Promise<void>;
 }
 

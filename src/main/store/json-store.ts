@@ -5,7 +5,20 @@ import path from "node:path";
 import initSqlJs, { type Database, type SqlJsStatic, type SqlValue } from "sql.js";
 import { drizzle } from "drizzle-orm/sql-js";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AgentProfile, RunEvent, RunNodeRecord, RunRecord, WorkflowRecord, WorkflowVersionRecord } from "../../shared/types";
+import type {
+  AgentMessageRecord,
+  AgentMcpCallRecord,
+  AgentProfile,
+  AgentProtocolEventRecord,
+  AgentServerRequestRecord,
+  AgentSessionRecord,
+  AgentToolCallRecord,
+  RunEvent,
+  RunNodeRecord,
+  RunRecord,
+  WorkflowRecord,
+  WorkflowVersionRecord
+} from "../../shared/types";
 
 export interface HarnessStoreShape {
   workflows: WorkflowRecord[];
@@ -14,6 +27,12 @@ export interface HarnessStoreShape {
   runNodes: RunNodeRecord[];
   events: RunEvent[];
   agentProfiles: AgentProfile[];
+  agentSessions: AgentSessionRecord[];
+  agentMessages: AgentMessageRecord[];
+  agentToolCalls: AgentToolCallRecord[];
+  agentMcpCalls: AgentMcpCallRecord[];
+  agentProtocolEvents: AgentProtocolEventRecord[];
+  agentServerRequests: AgentServerRequestRecord[];
 }
 
 export const workflowsTable = sqliteTable("workflows", {
@@ -58,42 +77,92 @@ export const agentProfilesTable = sqliteTable("agent_profiles", {
   json: text("json").notNull()
 });
 
+export const agentSessionsTable = sqliteTable("agent_sessions", {
+  id: text("id").primaryKey(),
+  runId: text("run_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  profileId: text("profile_id").notNull(),
+  runtimeKind: text("runtime_kind").notNull(),
+  status: text("status").notNull(),
+  json: text("json").notNull()
+});
+
+export const agentMessagesTable = sqliteTable("agent_messages", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  runId: text("run_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  role: text("role").notNull(),
+  json: text("json").notNull()
+});
+
+export const agentToolCallsTable = sqliteTable("agent_tool_calls", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  runId: text("run_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  name: text("name").notNull(),
+  status: text("status").notNull(),
+  json: text("json").notNull()
+});
+
+export const agentMcpCallsTable = sqliteTable("agent_mcp_calls", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  runId: text("run_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  toolName: text("tool_name").notNull(),
+  status: text("status").notNull(),
+  json: text("json").notNull()
+});
+
+export const agentProtocolEventsTable = sqliteTable("agent_protocol_events", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  runId: text("run_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  method: text("method").notNull(),
+  json: text("json").notNull()
+});
+
+export const agentServerRequestsTable = sqliteTable("agent_server_requests", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  runId: text("run_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  method: text("method").notNull(),
+  status: text("status").notNull(),
+  json: text("json").notNull()
+});
+
 const initialAgentProfiles: AgentProfile[] = [
   {
     id: "fake-default",
     type: "fake",
+    runtimeKind: "fake",
     name: "Fake Local Agent",
     commandPath: "fake-agent",
-    defaultArgs: [],
+    appServerArgs: [],
     defaultEnv: {},
     supportedModes: ["oneshot"]
   },
   {
     id: "codex-default",
     type: "codex",
+    runtimeKind: "codex-app-server",
     name: "OpenAI Codex",
     commandPath: "codex",
-    defaultArgs: [],
+    appServerArgs: [],
     defaultEnv: {},
-    supportedModes: ["oneshot", "interactive"]
-  },
-  {
-    id: "claude-default",
-    type: "claude",
-    name: "Claude Code",
-    commandPath: "claude",
-    defaultArgs: ["-p"],
-    defaultEnv: {},
-    supportedModes: ["oneshot", "interactive"]
-  },
-  {
-    id: "opencode-default",
-    type: "opencode",
-    name: "OpenCode",
-    commandPath: "opencode",
-    defaultArgs: [],
-    defaultEnv: {},
-    supportedModes: ["oneshot", "interactive"]
+    supportedModes: ["oneshot", "interactive"],
+    approvalPolicy: "never",
+    sandboxMode: "workspace-write",
+    networkAccess: false
   }
 ];
 
@@ -103,7 +172,13 @@ const emptyStore = (): HarnessStoreShape => ({
   runs: [],
   runNodes: [],
   events: [],
-  agentProfiles: structuredClone(initialAgentProfiles)
+  agentProfiles: structuredClone(initialAgentProfiles),
+  agentSessions: [],
+  agentMessages: [],
+  agentToolCalls: [],
+  agentMcpCalls: [],
+  agentProtocolEvents: [],
+  agentServerRequests: []
 });
 
 // Kept as JsonStore to avoid touching every service constructor; it is SQLite-backed.
@@ -153,7 +228,13 @@ export class JsonStore {
         runsTable,
         runNodesTable,
         runEventsTable,
-        agentProfilesTable
+        agentProfilesTable,
+        agentSessionsTable,
+        agentMessagesTable,
+        agentToolCallsTable,
+        agentMcpCallsTable,
+        agentProtocolEventsTable,
+        agentServerRequestsTable
       }
     });
     this.migrate();
@@ -170,10 +251,22 @@ export class JsonStore {
       CREATE TABLE IF NOT EXISTS run_nodes (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, workflow_node_id TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS run_events (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT, type TEXT NOT NULL, sequence INTEGER NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS agent_profiles (id TEXT PRIMARY KEY, type TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, profile_id TEXT NOT NULL, runtime_kind TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS agent_messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL, role TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS agent_tool_calls (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS agent_mcp_calls (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL, tool_name TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS agent_protocol_events (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL, method TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS agent_server_requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS idx_versions_workflow ON workflow_versions(workflow_id);
       CREATE INDEX IF NOT EXISTS idx_runs_workflow ON runs(workflow_id);
       CREATE INDEX IF NOT EXISTS idx_run_nodes_run ON run_nodes(run_id);
       CREATE INDEX IF NOT EXISTS idx_run_events_run_sequence ON run_events(run_id, sequence);
+      CREATE INDEX IF NOT EXISTS idx_agent_sessions_run_node ON agent_sessions(run_id, node_id);
+      CREATE INDEX IF NOT EXISTS idx_agent_messages_session_sequence ON agent_messages(session_id, sequence);
+      CREATE INDEX IF NOT EXISTS idx_agent_tool_calls_session_sequence ON agent_tool_calls(session_id, sequence);
+      CREATE INDEX IF NOT EXISTS idx_agent_mcp_calls_session_sequence ON agent_mcp_calls(session_id, sequence);
+      CREATE INDEX IF NOT EXISTS idx_agent_protocol_events_session_sequence ON agent_protocol_events(session_id, sequence);
+      CREATE INDEX IF NOT EXISTS idx_agent_server_requests_session_sequence ON agent_server_requests(session_id, sequence);
     `);
   }
 
@@ -185,6 +278,12 @@ export class JsonStore {
     data.runNodes = this.readJsonRows<RunNodeRecord>("SELECT json FROM run_nodes");
     data.events = this.readJsonRows<RunEvent>("SELECT json FROM run_events ORDER BY run_id, sequence");
     data.agentProfiles = this.readJsonRows<AgentProfile>("SELECT json FROM agent_profiles ORDER BY id");
+    data.agentSessions = this.readJsonRows<AgentSessionRecord>("SELECT json FROM agent_sessions ORDER BY json_extract(json, '$.createdAt') DESC");
+    data.agentMessages = this.readJsonRows<AgentMessageRecord>("SELECT json FROM agent_messages ORDER BY session_id, sequence");
+    data.agentToolCalls = this.readJsonRows<AgentToolCallRecord>("SELECT json FROM agent_tool_calls ORDER BY session_id, sequence");
+    data.agentMcpCalls = this.readJsonRows<AgentMcpCallRecord>("SELECT json FROM agent_mcp_calls ORDER BY session_id, sequence");
+    data.agentProtocolEvents = this.readJsonRows<AgentProtocolEventRecord>("SELECT json FROM agent_protocol_events ORDER BY session_id, sequence");
+    data.agentServerRequests = this.readJsonRows<AgentServerRequestRecord>("SELECT json FROM agent_server_requests ORDER BY session_id, sequence");
     return data;
   }
 
@@ -198,6 +297,12 @@ export class JsonStore {
       db.run("DELETE FROM run_nodes");
       db.run("DELETE FROM run_events");
       db.run("DELETE FROM agent_profiles");
+      db.run("DELETE FROM agent_sessions");
+      db.run("DELETE FROM agent_messages");
+      db.run("DELETE FROM agent_tool_calls");
+      db.run("DELETE FROM agent_mcp_calls");
+      db.run("DELETE FROM agent_protocol_events");
+      db.run("DELETE FROM agent_server_requests");
       for (const workflow of data.workflows) this.upsert("workflows", ["id", "json"], [workflow.id, JSON.stringify(workflow)]);
       for (const version of data.versions) {
         this.upsert("workflow_versions", ["id", "workflow_id", "version", "json"], [version.id, version.workflowId, version.version, JSON.stringify(version)]);
@@ -223,6 +328,62 @@ export class JsonStore {
         ]);
       }
       for (const profile of data.agentProfiles) this.upsert("agent_profiles", ["id", "type", "json"], [profile.id, profile.type, JSON.stringify(profile)]);
+      for (const session of data.agentSessions) {
+        this.upsert("agent_sessions", ["id", "run_id", "node_id", "profile_id", "runtime_kind", "status", "json"], [
+          session.id,
+          session.runId,
+          session.nodeId,
+          session.profileId,
+          session.runtimeKind,
+          session.status,
+          JSON.stringify(session)
+        ]);
+      }
+      for (const message of data.agentMessages) {
+        this.upsert("agent_messages", ["id", "session_id", "run_id", "node_id", "sequence", "role", "json"], [
+          message.id,
+          message.sessionId,
+          message.runId,
+          message.nodeId,
+          message.sequence,
+          message.role,
+          JSON.stringify(message)
+        ]);
+      }
+      for (const toolCall of data.agentToolCalls) {
+        this.upsert("agent_tool_calls", ["id", "session_id", "run_id", "node_id", "sequence", "name", "status", "json"], [
+          toolCall.id,
+          toolCall.sessionId,
+          toolCall.runId,
+          toolCall.nodeId,
+          toolCall.sequence,
+          toolCall.name,
+          toolCall.status,
+          JSON.stringify(toolCall)
+        ]);
+      }
+      for (const mcpCall of data.agentMcpCalls) {
+        this.upsert("agent_mcp_calls", ["id", "session_id", "run_id", "node_id", "sequence", "tool_name", "status", "json"], [
+          mcpCall.id,
+          mcpCall.sessionId,
+          mcpCall.runId,
+          mcpCall.nodeId,
+          mcpCall.sequence,
+          mcpCall.toolName,
+          mcpCall.status,
+          JSON.stringify(mcpCall)
+        ]);
+      }
+      for (const event of data.agentProtocolEvents) {
+        this.upsert("agent_protocol_events", ["id", "session_id", "run_id", "node_id", "sequence", "method", "json"], [
+          event.id, event.sessionId, event.runId, event.nodeId, event.sequence, event.method, JSON.stringify(event)
+        ]);
+      }
+      for (const request of data.agentServerRequests) {
+        this.upsert("agent_server_requests", ["id", "session_id", "run_id", "node_id", "sequence", "method", "status", "json"], [
+          request.id, request.sessionId, request.runId, request.nodeId, request.sequence, request.method, request.status, JSON.stringify(request)
+        ]);
+      }
       db.run("COMMIT");
     } catch (error) {
       db.run("ROLLBACK");

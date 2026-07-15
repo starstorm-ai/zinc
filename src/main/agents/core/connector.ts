@@ -1,0 +1,48 @@
+import type { AgentProfile } from "../../../shared/types";
+import type { AgentRuntimeEvent, AgentRuntimeResult } from "./events";
+
+export interface AgentSessionInput {
+  localSessionId: string;
+  runId: string;
+  nodeId: string;
+  profile: AgentProfile;
+  prompt: string;
+  workspaceRoot: string;
+  env: Record<string, string>;
+}
+
+export interface AgentServerHealth {
+  ok: boolean;
+  version?: string;
+  detail?: string;
+}
+
+export interface AgentRuntimeCapabilities {
+  modes: Array<"oneshot" | "interactive">;
+  supportsCancel: boolean;
+  supportsMcp: boolean;
+  supportsServerRequests: boolean;
+  protocol: string;
+}
+
+export interface AgentServerSession {
+  sessionId: string;
+  events: AsyncIterable<AgentRuntimeEvent>;
+  result: Promise<AgentRuntimeResult>;
+  sendInput(content: string): Promise<void>;
+  cancel(reason?: string): Promise<void>;
+  resolveRequest(requestId: string, response: unknown): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface AgentServerConnector {
+  readonly kind: string;
+  readonly label: string;
+  healthCheck(profile: AgentProfile): Promise<AgentServerHealth>;
+  capabilities(profile: AgentProfile): Promise<AgentRuntimeCapabilities>;
+  startSession(input: AgentSessionInput, signal: AbortSignal): Promise<AgentServerSession>;
+}
+
+export function nowIso() {
+  return new Date().toISOString();
+}

@@ -231,13 +231,31 @@ const session = await agentRuntime.startSession({
 });
 ```
 
+当前代码中，Run Service 调用结构化 runtime API：
+
+```ts
+await agents.runTurn({
+  runId,
+  nodeId,
+  profile,
+  prompt,
+  cwd: graph.run.workspaceRoot,
+  timeoutSec,
+  env,
+  onEvent
+});
+```
+
+`AgentRuntimeService` 创建标准 agent session、按 `runtimeKind` 选择 Codex App Server 或 fake connector、消费结构化 runtime events，并写入 session、message、tool call、MCP call、protocol event 和 server request 表。Run Service 不再消费 stdout 文本桥接；它将事件写为 `agent.*` 或 `agent.protocol.*` RunEvent。
+
 Run Service 监听 `session.events`，写入标准 run events：
 
-- `node.output`
 - `agent.message`
-- `agent.tool_call`
-- `agent.permission_request`
+- `agent.tool.call`
+- `agent.mcp.call`
+- `agent.server.request`
 - `agent.error`
+- `agent.protocol.<method>`
 
 ### 10.3 消费 Agent Report CLI
 

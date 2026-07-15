@@ -12,6 +12,7 @@ import type {
 import type { AgentServicePort, GitServicePort, HarnessRuntimePort, ShellRunnerPort, StorePort, WorkflowServicePort } from "../ports";
 import { createId, nowIso } from "../util/id";
 import { transitionNode, transitionRun } from "../state-machines/transition";
+import type { AgentRuntimeEvent } from "../agents/schemas";
 
 export class RunService {
   readonly events = new EventEmitter();
@@ -243,7 +244,7 @@ export class RunService {
     const promptConfig = node.config.prompt as { template?: string } | undefined;
     const harnessSession = await this.harness.prepareNodeSession({ runId, nodeId: node.id, workspaceRoot: graph.run.workspaceRoot });
     const prompt = `${renderTemplate(promptConfig?.template ?? "", graph.run.inputJson)}\n\n${harnessSession.instructions}`;
-    const result = await this.agents.runAgent({
+    const result = await this.agents.runTurn({
       runId,
       nodeId: node.id,
       profile,
@@ -252,7 +253,7 @@ export class RunService {
       timeoutSec: node.timeoutSec ?? graph.workflow.settings.defaultTimeoutSec,
       env: harnessSession.env,
       onEvent: (event) => {
-        void this.addEvent(runId, node.id, `node.${event.type}`, { chunk: event.chunk });
+        void this.addEvent(runId, node.id, agentRuntimeEventName(event), event);
       }
     });
     const harnessEvents = await this.harness.readNodeEvents({ runId, nodeId: node.id, reportDir: harnessSession.reportDir, token: harnessSession.token });
@@ -262,12 +263,11 @@ export class RunService {
     const done = [...harnessEvents].reverse().find((event) => event.type === "done") as { outcome?: "success" | "partial" | "blocked" | "failed"; summary?: string } | undefined;
     await this.addEvent(runId, node.id, "agent.reported", {
       processStatus: result.processStatus,
-      agentReportedOutcome: done?.outcome ?? result.agentReportedOutcome,
-      summary: done?.summary ?? result.summary,
-      exitCode: result.exitCode
+      agentReportedOutcome: done?.outcome ?? "unknown",
+      summary: done?.summary
     });
     if (result.processStatus !== "completed") throw new Error(result.errorText || `Agent exited with ${result.processStatus}`);
-    await this.completeNode(runId, node.id, { ...result, agentReportedOutcome: done?.outcome ?? result.agentReportedOutcome });
+    await this.completeNode(runId, node.id, { ...result, agentReportedOutcome: done?.outcome ?? "unknown" });
   }
 
   private async executeShellNode(runId: string, node: WorkflowNode) {
@@ -705,6 +705,11 @@ function envConfigToRecord(env: Array<{ name: string; value?: string; secretRef?
 
 function redactValue(value: string) {
   return /token|secret|password|key/i.test(value) ? "[REDACTED]" : value;
+}
+
+function agentRuntimeEventName(event: AgentRuntimeEvent) {
+  if (event.type === "protocol") return `agent.protocol.${event.method.replaceAll("/", ".")}`;
+  return `agent.${event.type.replaceAll("_", ".")}`;
 }
 
 function decideQualityStatus(node: RunNodeRecord): RunNodeRecord["qualityStatus"] {

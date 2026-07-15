@@ -33,7 +33,7 @@ Setup Service 可以依赖：
 - 本地文件系统。
 - 包管理器或 installer。
 - agent CLI 的 version/login/status 命令。
-- localhost agent server health endpoint。
+- connector 的 `healthCheck(profile)`，例如 Codex 的 `codex --version` 探测。
 - StorePort 保存 profile 和 setup 状态。
 
 Setup Service 不被 Workflow Service 依赖。Run Service 不直接安装依赖，只读取已经配置好的 profile。
@@ -54,12 +54,12 @@ interface SetupService {
 
 ```ts
 interface AgentSetupStatus {
-  kind: "codex-app-server" | "opencode-server";
+  kind: string;
   installed: boolean;
   version?: string;
   commandPath?: string;
-  serverUrl?: string;
-  serverHealthy: boolean;
+  transport: "stdio" | "websocket" | "custom";
+  connectorHealthy: boolean;
   authStatus: "unknown" | "authenticated" | "required" | "failed";
   capabilities: string[];
   issues: SetupIssue[];
@@ -70,9 +70,9 @@ interface AgentSetupStatus {
 
 Codex：
 
-- 优先检测 Codex App Server 是否可用。
+- 检测 Codex CLI，并由 runtime 在执行时启动 `codex app-server --listen stdio://`。
 - 如果需要 CLI 或 desktop app support，由 Setup Service 负责提示安装或执行安装步骤。
-- 记录 server URL、版本、登录状态。
+- 记录 command path、版本、登录状态和 App Server 参数。
 
 OpenCode：
 
@@ -88,13 +88,14 @@ Setup Service 成功检测或安装后，可以生成默认 profile：
 
 ```ts
 interface AgentProfileDraft {
-  type: "codex" | "opencode";
-  runtimeKind: "codex-app-server" | "opencode-server";
+  type: "codex" | "fake" | "custom";
+  runtimeKind: string;
   name: string;
-  serverUrl?: string;
-  commandPath?: string;
+  commandPath: string;
+  appServerArgs?: string[];
   defaultModel?: string;
   defaultEnv?: Record<string, string>;
+  connectorConfig?: Record<string, unknown>;
 }
 ```
 
@@ -142,7 +143,7 @@ Run 创建页只展示可用 profile；不可用 profile 提示去 Setup 页面�
 对 Agent Runtime Service：
 
 - 提供可连接的 profile。
-- 提供 `serverUrl`、`runtimeKind`、capabilities。
+- 提供 `runtimeKind`、command/transport 配置和 capabilities。
 - 不参与 session 执行。
 
 对 Run Service：

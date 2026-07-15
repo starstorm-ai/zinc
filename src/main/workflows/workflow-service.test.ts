@@ -56,7 +56,13 @@ function createMemoryStore() {
     runs: [],
     runNodes: [],
     events: [],
-    agentProfiles: []
+    agentProfiles: [],
+    agentSessions: [],
+    agentMessages: [],
+    agentToolCalls: [],
+    agentMcpCalls: [],
+    agentProtocolEvents: [],
+    agentServerRequests: []
   };
   return {
     async load() {

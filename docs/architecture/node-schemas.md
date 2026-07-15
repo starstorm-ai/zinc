@@ -85,7 +85,7 @@ agentProfileId: string;
 语义：
 
 - 引用 Setup Service 中配置好的 agent profile。
-- profile 决定 agent 类型、runtimeKind、serverUrl、默认 env、支持模式和权限预设。
+- profile 决定 agent 类型、runtimeKind、connector 启动配置、默认 env、支持模式和权限策略。
 
 校验：
 

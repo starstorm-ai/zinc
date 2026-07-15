@@ -2,8 +2,7 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import path from "node:path";
 import { JsonStore } from "./store/json-store";
 import { WorkflowService } from "./workflows/workflow-service";
-import { AgentAdapterService } from "./agents/agent-adapter-service";
-import { MockAgentRuntime } from "./agents/mock-agent-runtime";
+import { AgentRuntimeService } from "./agents/agent-runtime-service";
 import { GitService } from "./git/git-service";
 import { RunService } from "./runs/run-service";
 import { ShellRunnerService } from "./shell/shell-runner-service";
@@ -15,7 +14,7 @@ let mainWindow: BrowserWindow | undefined;
 
 const store = new JsonStore();
 const workflowService = new WorkflowService(store);
-const agentService = new AgentAdapterService(store, new MockAgentRuntime());
+const agentService = new AgentRuntimeService(store);
 const gitService = new GitService();
 const shellService = new ShellRunnerService();
 const harnessRuntime = new HarnessRuntimeService();
@@ -137,6 +136,10 @@ ipcMain.handle(
   )
 );
 ipcMain.handle("agents:detect", () => agentService.detectAgents());
+ipcMain.handle(
+  "agents:resolveRequest",
+  safeHandle(z.tuple([z.object({ requestId: z.string(), response: z.unknown() })]), ([input]) => agentService.resolveRequest(input.requestId, input.response))
+);
 ipcMain.handle("git:inspect", (_event, repoPath: string) => gitService.inspectRepository(repoPath));
 ipcMain.handle("git:exportPatch", (_event, input: { repoPath: string; outputPath: string }) => gitService.exportPatch(input));
 ipcMain.handle("git:applyPatch", (_event, input: { repoPath: string; patchPath: string; check?: boolean }) => gitService.applyPatch(input));
