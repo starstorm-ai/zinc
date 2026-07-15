@@ -56,6 +56,23 @@ describe("Workflow -> Run -> node executors -> Agent Runtime integration", () =>
       "node.completed",
       "run.completed"
     ]));
+    expect(graph.events
+      .filter((event) => event.type === "node.started" || event.type === "node.completed")
+      .map((event) => `${event.nodeId}:${event.type}`))
+      .toEqual([
+        "start:node.started",
+        "start:node.completed",
+        "shell_1:node.started",
+        "shell_1:node.completed",
+        "agent_1:node.started",
+        "agent_1:node.completed"
+      ]);
+    expect(graph.events.find((event) => event.nodeId === "shell_1" && event.type === "node.completed")?.payload).toMatchObject({
+      outputJson: { processStatus: "completed", stdout: "shell-ready" }
+    });
+    expect(graph.events.find((event) => event.nodeId === "agent_1" && event.type === "node.completed")?.payload).toMatchObject({
+      outputJson: { processStatus: "completed", agentReportedOutcome: "unknown" }
+    });
   });
 
   it("resumes a waiting shell node after command approval", async () => {

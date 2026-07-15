@@ -9,10 +9,10 @@
 - Workflow draft 保存、校验、发布 immutable version。
 - Run Service 基于发布版本创建 run，写入 run/node/event 记录。
 - Graph Scheduler 执行 Start、Agent、Verify/Shell、Approval、Report 节点。
-- Fake Agent 无需 Codex/Claude/OpenCode 也能演示 Harness 自报、stdout 流和验证节点。
+- Fake Agent 无需 Codex/OpenCode 也能演示 Agent message/tool/MCP、stdout 流和验证节点。
 - Agent Profile 检测 Codex、Claude Code、OpenCode、Fake Agent。
 - Git Service 检测 repo、dirty 状态，并在节点后生成 diff event。
-- Agent Report CLI，也就是当前 `harness` 命令，支持 `context`、`done`、`report`、`metric`、`issue`、`artifact`，写入 `events.ndjson`。
+- 当前代码仍包含旧 `harness` report file 路径；目标设计已改为 execution-scoped Runtime MCP structured result，实施时将直接删除旧 CLI，不做兼容。见 `architecture/runtime-mcp-result.md`。
 - UI 包含工作流画布、节点配置、运行中心、终端输出、事件 Inspector 和人工审批。
 
 ## 本地启动

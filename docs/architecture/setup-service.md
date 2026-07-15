@@ -22,7 +22,7 @@ Setup Service 负责：
 - 不执行 workflow。
 - 不启动具体 agent node session。
 - 不读取或写入 run/node 状态。
-- 不消费 Agent Report CLI 上报。
+- 不消费 Runtime MCP structured result。
 - 不决定权限审批。
 - 不解析 agent 任务输出。
 

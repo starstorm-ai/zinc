@@ -2,6 +2,10 @@
 
 日期：2026-07-15
 
+控制流说明：本文第 8 节描述当前 Run Service 的职责边界。`if / parallel / join / loop` 的下一阶段完整语义、运行时数据模型和实施计划以 `control-flow-orchestration.md` 为准；其中标记为目标设计的内容尚未实现。
+
+Agent 结果说明：目标架构删除 Agent Report CLI，使用 `turn/completed + typed executor outcome + Runtime MCP structured result`。完整契约见 `runtime-mcp-result.md`；当前代码仍存在 `HarnessRuntimePort` 和 report file 读取，属于下一步 breaking migration。
+
 ## 1. 一句话定位
 
 Run Service 负责某次 workflow 执行的生命周期。它是执行编排的门面服务，负责状态推进、调度、事件持久化和结果组合，但不直接实现 agent server、安装流程、Git 底层命令或 workflow 编辑。
@@ -11,14 +15,14 @@ Run Service 负责某次 workflow 执行的生命周期。它是执行编排的�
 新设计把 agent 相关能力拆成三块：
 
 - Setup Service：安装、探测、启动本地 agent CLI/server，维护 agent profile。
-- Agent Runtime Service：通过 Codex App Server 或 fake server 执行 agent session，并保留 connector 扩展点。
-- Agent Report CLI：独立 CLI，供 agent 在任务中或结束前上报 outcome、summary、artifact、metric、issue。
+- Agent Runtime Service：通过 Codex App Server 或 fake server 执行 agent session，管理 Runtime MCP binding，并保留 connector 扩展点。
+- Node Executor：把 runtime terminal result 和 structured result 组合为 typed execution outcome。
 
 Run Service 通过 Node Executor 抽象编排它们：
 
 - 从 Workflow Service 读取 published version。
 - 根据节点类型调用 `NodeExecutorRegistry`。
-- 接收 executor 的 `completed | waiting` 标准结果。
+- 接收 executor 的 `succeeded | failed | canceled | waiting` typed outcome。
 - 持久化 executor 发出的结构化 run events。
 - 根据状态机更新 run/node。
 
@@ -62,9 +66,9 @@ Run Service 可以依赖：
 Run Service 不依赖：
 
 - Setup Service 的安装动作。
-- Agent Runtime Service、Harness Runtime、Shell Runner 的具体实现。
+- Agent Runtime Service、Runtime MCP、Shell Runner 的具体实现。
 - Codex/OpenCode connector 具体实现。
-- Agent Report CLI 内部代码。
+- Runtime MCP tool 实现和结果 repository。
 - Workflow draft graph。
 
 如果 run 开始时发现 profile 不可用，Run Service 应 fail fast，并返回 setup required 类型错误；不要在 run 内自动安装。
@@ -107,7 +111,7 @@ interface RunNodeRecord {
 
 - `status`：编排层状态，由状态机约束。
 - `processStatus`：agent server session 或 shell process 的事实。
-- `agentReportedOutcome`：Agent Report CLI 的最终自报。
+- `agentReportedOutcome`：Runtime MCP finalized structured result 中的 Agent 自报。
 - `verificationStatus`：测试、lint、reviewer、schema check 等验证结果。
 - `qualityStatus`：Run Service 根据多个信号组合得到的质量裁决。
 
@@ -172,13 +176,25 @@ Scheduler 职责：
 
 Scheduler 不直接调用 agent server。它只调用对应 executor。
 
+当前实现通过 `RunNodeRecord`、静态 edge 和递归 `continueRun()` 推进顺序节点，已跑通 Start -> Shell -> Agent 和 approval resume。该实现不能作为完整控制流的最终模型：Loop 会重复激活同一 workflow node，Parallel 需要区分 branch scope，Join 需要持久化 barrier arrival。
+
+目标设计采用：
+
+- `NodeExecutionRecord`：一次节点激活，Loop/Parallel 各实例独立。
+- `FlowTokenRecord`：控制权到达节点的持久化事实。
+- `ControlScopeRecord`：Parallel/Loop 的结构化作用域。
+- `JoinArrivalRecord`：Join barrier 的幂等到达记录。
+- 串行 run scheduler lease + 并发 external executor。
+
+详见 `control-flow-orchestration.md`。在目标设计落地后，Run Service 只保留 API facade 和 orchestration engine 调用，不再内置四类控制节点执行逻辑。
+
 ## 9. Node Executors
 
 当前实现采用依赖倒置：
 
 ```txt
 RunService -> NodeExecutorPort <- NodeExecutorRegistry -> NodeExecutor
-                                      |- AgentNodeExecutor -> AgentServicePort + HarnessRuntimePort
+                                      |- AgentNodeExecutor -> AgentServicePort
                                       `- ShellNodeExecutor -> ShellRunnerPort
 ```
 
@@ -186,12 +202,12 @@ RunService -> NodeExecutorPort <- NodeExecutorRegistry -> NodeExecutor
 
 - `NodeExecutor`：声明支持的 `nodeTypes`、`execute()` 和可选 `cancelRun()`。
 - `NodeExecutionContext`：包含 immutable run snapshot、workflow node 和结构化 `emit()`。
-- `NodeExecutionOutcome`：只允许 `completed` 或 `waiting`。
+- `NodeExecutionOutcome`：目标为 `succeeded | failed | canceled | waiting` typed union；当前代码的 `completed | waiting + throw` 待迁移。
 - `NodeExecutorRegistry`：注册、重复类型校验、执行分发和 run 级取消。
 
 当前具体实现：
 
-- `AgentNodeExecutor`：调用 Agent Runtime Service，并处理 Harness Report。
+- `AgentNodeExecutor`：调用 Agent Runtime Service，并把 terminal runtime result 和 finalized structured result 转成 typed outcome。
 - `ShellNodeExecutor`：执行 shell/verify 独立进程，转发实时终端事件。
 
 Start/If/Parallel/Join/Loop/Approval/Report 暂时保留在 Run Service 内部，后续迁移时只需新增 executor 并在 composition root 注册。
@@ -201,22 +217,13 @@ Start/If/Parallel/Join/Loop/Approval/Report 暂时保留在 Run Service 内部�
 Agent Node 执行拆成四个阶段：
 
 1. 准备上下文。
-2. 启动 agent session。
-3. 消费 runtime events 和 report events。
-4. 组合结果并推进状态。
+2. 创建 Runtime MCP binding 并启动 agent session。
+3. 消费 runtime/MCP events，等待 provider terminal event。
+4. 组合结果并返回 typed outcome；Scheduler 负责推进状态。
 
 ### 10.1 准备上下文
 
-AgentNodeExecutor 通过 Harness Runtime 创建：
-
-- session token。
-- report dir。
-- event sink。
-- Agent Report CLI 路径。
-- report instructions。
-- env。
-
-AgentNodeExecutor 渲染 prompt，并按节点配置附加 report instructions。
+AgentNodeExecutor 渲染 prompt，并把当前 `executionId`、result contract、workspace、权限和 timeout 传给 Agent Runtime Service。Agent Runtime Service 创建 session-scoped Runtime MCP binding；业务 prompt 不再追加 CLI 命令说明。
 
 ### 10.2 启动 agent session
 
@@ -232,7 +239,8 @@ const session = await agentRuntime.startSession({
   timeoutSec,
   env,
   permissions,
-  reportInstructions
+  executionId,
+  resultContract
 });
 ```
 
@@ -262,36 +270,41 @@ AgentNodeExecutor 监听 runtime events，并通过 execution context 写入标�
 - `agent.error`
 - `agent.protocol.<method>`
 
-### 10.3 消费 Agent Report CLI
+### 10.3 消费 Runtime MCP Structured Result
 
-Agent Report CLI events 可以通过两条路径进入 Run Service：
+Agent 可以调用系统 MCP server `any-harness-runtime`：
 
-- 实时 event sink。
-- 节点结束后读取 report dir。
+- `submit_result`
+- `register_artifact`
+- `report_metric`
+- `report_issue`
 
-AgentNodeExecutor 统一转成：
+Runtime MCP 对调用做 execution scope、schema、大小、路径和幂等校验，并持久化：
 
-- `agent.reported`
+- `agent.result.submitted`
+- `agent.result.finalized`
 - `agent.metric.created`
 - `agent.issue.created`
 - `artifact.created`
-- `agent.report.created`
 
-如果同一节点多次 `done`，最后一次为最终自报。
+`submit_result` 只创建 candidate revision，不完成节点。`turn/completed` 后 Agent Runtime 关闭 binding，选择最后一个 accepted revision 作为 `AgentRuntimeResult.structuredResult`。同一 workflow node 在 Loop/Parallel 中的提交必须以 `executionId` 隔离。
 
 ### 10.4 推进状态
 
-状态推进优先看 agent session result：
+状态推进只接收 AgentNodeExecutor 的 typed outcome：
 
 ```ts
-function mapAgentRuntimeResult(result: AgentRuntimeResult): NodeMachineEvent {
-  if (result.processStatus === "completed") return "SUCCEED";
-  if (result.processStatus === "canceled") return "CANCELED";
-  return "FAIL";
+function mapAgentResult(result: AgentRuntimeResult, policy: AgentResultConfig): NodeExecutionOutcome<AgentNodeOutput> {
+  if (result.processStatus === "canceled") return { status: "canceled" };
+  if (result.processStatus !== "completed") return runtimeFailure(result);
+  if (policy.submission === "required" && !result.structuredResult) return missingResultFailure();
+  return { status: "succeeded", output: buildAgentNodeOutput(result) };
 }
 ```
 
-`SUCCEED` 只表示 agent session 正常完成。质量裁决另算：
+Scheduler 再将 typed outcome 映射为 `SUCCEED/FAIL/CANCELED/WAIT`。`submit_result` 自身不是状态机事件。成功时必须在一个事务内保存 execution output、消费输入 token 并创建下游 token。
+
+`succeeded` 只表示 agent session 正常结束且 result contract 满足。质量裁决另算：
 
 ```txt
 qualityStatus = combine(processStatus, agentReportedOutcome, verificationStatus)
@@ -301,7 +314,7 @@ qualityStatus = combine(processStatus, agentReportedOutcome, verificationStatus)
 
 建议组合规则：
 
-| `processStatus` | `agentReportedOutcome` | `verificationStatus` | `qualityStatus` |
+| `processStatus` | Runtime MCP `agentReportedOutcome` | `verificationStatus` | `qualityStatus` |
 |---|---|---|---|
 | completed | success | passed | passed |
 | completed | success | failed | failed |
@@ -338,10 +351,11 @@ type RunEventType =
   | "agent.message"
   | "agent.tool_call"
   | "agent.permission_request"
-  | "agent.reported"
+  | "agent.result.submitted"
+  | "agent.result.finalized"
+  | "agent.result.rejected"
   | "agent.metric.created"
   | "agent.issue.created"
-  | "agent.report.created"
   | "artifact.created"
   | "workspace.inspected"
   | "workspace.diff.created"
@@ -368,7 +382,9 @@ Run 失败原则：
 - 非受控异常必须进入 `failed`。
 - 取消必须进入 `canceling -> canceled`，并等待 agent session、shell process 和 Git 操作收敛。
 - approval timeout 根据节点策略进入 rejected、failed 或 fallback。
-- agent session `completed` 但未调用 Agent Report CLI 不算失败，只记录 `agentReportedOutcome = unknown`。
+- agent session `completed` 且 result submission 为 optional 时，未提交 structured result 不算失败，只记录 `agentReportedOutcome = unknown`。
+- result submission 为 required 时，缺失或 schema invalid 必须返回 typed failed，不能创建 success edge token。
+- Agent 已提交 result 但 turn failed/canceled 时，该 submission 仅作为诊断证据，不作为下游 output。
 - agent 自报 `success` 但验证失败，不能当作任务成功；应由 verifier/if/approval 等节点决定后续分支。
 - profile 不可用时不要自动安装，返回 setup required。
 
@@ -426,17 +442,17 @@ Workflow Service：
 
 Agent Runtime Service：
 
-- AgentNodeExecutor 传入 profile、prompt、workspace、env 和 timeout。
-- Agent Runtime Service 返回 session events 和 result。
+- AgentNodeExecutor 传入 profile、prompt、workspace、executionId、result contract 和 timeout。
+- Agent Runtime Service 返回 session events、terminal result 和 finalized structured result。
 - Run Service 不依赖 Agent Runtime Service 或具体 agent 类型。
 - Agent Runtime Service 不判断任务质量。
 
-Harness Runtime / Agent Report CLI：
+Runtime MCP：
 
-- Harness Runtime 创建 token/report dir/instructions。
-- Agent Report CLI 写 report events。
-- AgentNodeExecutor 消费 report events，Run Service 持久化标准事件并更新节点结果。
-- Agent Report CLI 不推进状态机。
+- Agent Runtime Service 为每个 execution 创建 scoped binding。
+- Runtime MCP 写 candidate result/artifact/metric/issue records。
+- `turn/completed` 后 AgentNodeExecutor 将 finalized result 组合进 typed outcome。
+- Runtime MCP 不依赖状态机，不推进节点，不创建 token。
 
 Setup Service：
 
@@ -470,14 +486,17 @@ State Machine：
 - if/parallel/join/loop token 传播。
 - retry policy。
 - cancel 状态收敛。
-- `processStatus + agentReportedOutcome + verificationStatus` 质量裁决。
+- `processStatus + Runtime MCP agentReportedOutcome + verificationStatus` 质量裁决。
+- Runtime MCP submission 与 typed outcome mapping matrix。
 - profile unavailable -> setup required。
 
 集成测试：
 
 - 真实 Workflow Service + Run Service + Registry + ShellNodeExecutor + fake Agent Runtime。
 - publish -> start -> shell stdout -> Agent prompt -> agent completed -> run completed。
-- agent completed 但没有 report -> `agentReportedOutcome = unknown`。
+- optional result：agent completed 但没有 submission -> `agentReportedOutcome = unknown`。
+- required result：missing/invalid submission -> execution failed，无下游 success token。
+- submitted 后 turn failed -> submission orphaned，无下游 output。
 - agent failed -> retry -> success。
 - agent permission request -> approval -> continue。
 - parallel branches -> join。

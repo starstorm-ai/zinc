@@ -264,10 +264,10 @@ src/main/git/
 - 无直接依赖。
 - Git Service 不知道哪个 agent 会使用 worktree。
 
-对 Agent Report CLI：
+对 Runtime MCP：
 
 - 无直接依赖。
-- Agent Report CLI 可以把 artifact 文件路径上报给 Run Service，Run Service 再决定是否调用 Git Service 归档或比较。
+- Runtime MCP 可以把 execution workspace 内的 artifact 文件路径上报给 Agent Runtime/Run Service，Run Service 再决定是否调用 Git Service 归档或比较。
 
 对 Workflow Service：
 

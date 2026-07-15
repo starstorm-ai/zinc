@@ -2,6 +2,10 @@
 
 日期：2026-07-15
 
+版本边界：本文描述当前 `schemaVersion: "0.1"` 的实现。结构化 If/Parallel/Join/Loop 的目标 DSL 是 breaking `0.2` 设计，见 `control-flow-orchestration.md`；在 validator/compiler 实现前不得把该目标语义视为当前能力。
+
+Agent 结果边界：DSL `0.2` 同时删除旧 `harness` 字段，新增 `result` contract 和 Runtime MCP capability 校验，见 `runtime-mcp-result.md`。本节示例是目标 schema，当前 validator 尚未实现。
+
 本文档描述当前 `src/main/workflows/workflow-service.ts` 和 `src/main/workflows/workflow-validator.ts` 的实现。历史设计中尚未落地的 repository、template、独立 schema 文件等内容不再作为当前行为描述。
 
 ## 1. 职责边界
@@ -266,7 +270,7 @@ class WorkflowService {
 
 节点配置的默认值：
 
-- `agent`：`executionMode` 默认 `"oneshot"`；字符串 prompt 会转成 `{ template }`；`prompt.appendHarnessInstructions` 默认 `true`。
+- `agent`：`executionMode` 默认 `"oneshot"`；字符串 prompt 会转成 `{ template }`；`result.submission` 默认 `"optional"`。
 - `shell` / `verify`：`shell.kind` 默认 `"bash"`；`cwdStrategy` 默认 `"workspaceRoot"`。
 - `if`：`expression` 默认 `"true"`。
 - `loop`：`condition` 默认 `"false"`，`maxIterations` 默认 `1`。
@@ -390,13 +394,13 @@ interface WorkflowExportFile {
 - description 来自源 workflow；没有源 workflow 时为 `"Imported workflow"`。
 - 导入不会复制旧 versions。
 
-## 12. Agent Runtime、Agent Report CLI 与验证节点建模
+## 12. Agent Runtime、Runtime MCP 与验证节点建模
 
-当前实现的执行语义在 Run Service 中消费 DSL：
+目标执行语义由 Run Service/Orchestration Engine 消费 published DSL：
 
 - Agent Node：Workflow DSL 只保存 `agentProfileId`、prompt、上下文和权限等声明。执行时 Run Service 根据 profile 调用 Agent Runtime Service。
 - Agent Runtime Service：通过 Codex App Server、OpenCode server 或 fake server 执行 agent session。
-- Agent Report CLI：不是独立 workflow node，而是 agent 在任务中或结尾调用的独立工具，用来上报 outcome、summary、artifact、metric、issue。
+- Runtime MCP：不是独立 workflow node。Agent Runtime 按 execution 注入系统 MCP，接收 structured result、artifact、metric 和 issue；工具调用不直接推进状态机。
 - Verify Node：当前按 shell-like 节点执行，需要 `config.command.command` 和 `cwdStrategy`。
 - Report Node：Run Service 聚合 run graph 生成 markdown artifact。
 
@@ -414,6 +418,16 @@ interface WorkflowExportFile {
         "executionMode": "oneshot",
         "prompt": {
           "template": "Implement {{ inputs.task }}"
+        },
+        "result": {
+          "submission": "required",
+          "outputSchema": {
+            "type": "object",
+            "required": ["changedFiles"],
+            "properties": {
+              "changedFiles": { "type": "array", "items": { "type": "string" } }
+            }
+          }
         }
       }
     },
@@ -436,7 +450,7 @@ interface WorkflowExportFile {
 }
 ```
 
-`requireAgentReport` / `requireHarnessReport` 目前不是 Workflow Validator 强校验字段；如需支持，应在 node schema 和 Run Service 结果处理里补齐。Workflow Service 不校验本机 agent 是否已安装，这属于 Setup Service。
+Workflow Validator 必须校验 `result` 结构、JSON Schema 子集和大小上限。Connector capability 属于运行环境事实：publish 可以产生 warning，run preflight 必须确认 required Runtime MCP 可用。Workflow Service 不检查本机 agent 是否已安装，这属于 Setup Service。
 
 ## 13. 与其他模块的契约
 
@@ -484,4 +498,6 @@ interface WorkflowExportFile {
 - 结构化 `WorkflowServiceError` / `WorkflowErrorCode`。
 - 严格的上游节点输出变量解析。
 - `verify` 的 diff rule、schema rule、reviewer prompt 多形态校验。
-- `requireAgentReport` / `requireHarnessReport` 的 validator 强语义。
+- Agent Node `result` contract、JSON Schema 子集和 Runtime MCP capability preflight。
+- DSL `0.2` 的 gateway/join 配对、结构化 control region、普通节点多 incoming 禁止规则。
+- Parallel branch scope/workspace、Loop iteration 和 execution-aware output reference 校验。

@@ -2,6 +2,10 @@
 
 日期：2026-07-12
 
+控制节点说明：本文当前重点仍是 Agent/Shell schema。If/Parallel/Join/Loop 的完整 breaking DSL `0.2` schema、outlet 和结构化 region 约束见 `control-flow-orchestration.md`，尚未实现到 validator。
+
+Agent 结果说明：本文的 `result` 配置属于 breaking DSL `0.2` 目标设计，替代当前代码中的 `harness` 配置；Runtime MCP 落地前不得视为现有 validator 行为。完整运行时契约见 `runtime-mcp-result.md`。
+
 ## 1. 定位
 
 Node Schemas 是 Workflow DSL 的节点配置契约。它们只描述“节点可以配置什么、配置是否合法、执行服务应该如何理解这些字段”，不负责执行节点。
@@ -54,7 +58,7 @@ type NodeErrorPolicy =
 
 ## 3. Agent Node Schema
 
-Agent Node 用于声明一次 agent session。它不直接描述如何拼 CLI 命令，而是引用由 Setup Service 维护、由 Agent Runtime Service 消费的 agent profile。它关注 profile、prompt、上下文、MCP、skills、权限、Agent Report CLI 自报和结果提取。
+Agent Node 用于声明一次 agent session。它不直接描述如何拼 CLI 命令，而是引用由 Setup Service 维护、由 Agent Runtime Service 消费的 agent profile。它关注 profile、prompt、上下文、MCP、skills、权限、Runtime MCP structured result 和结果提取。
 
 ### 3.1 TypeScript 结构
 
@@ -67,7 +71,7 @@ interface AgentNodeConfig {
   context?: AgentContextConfig;
   mcp?: McpConfig;
   skills?: SkillConfig;
-  harness?: AgentHarnessConfig;
+  result?: AgentResultConfig;
   permissions?: AgentNodePermissions;
   budget?: AgentBudget;
   output?: AgentOutputConfig;
@@ -119,7 +123,6 @@ executionMode: "oneshot" | "interactive";
 interface PromptConfig {
   template: string;
   system?: string;
-  appendHarnessInstructions?: boolean;
   variables?: Record<string, string>;
   attachments?: PromptAttachment[];
   renderMode?: "plain" | "markdown" | "xml";
@@ -137,7 +140,6 @@ interface PromptAttachment {
 
 - `template`：主 prompt，支持变量引用，如 `{{ inputs.task }}`、`{{ nodes.plan.output.summary }}`。
 - `system`：可选系统/角色提示，不保证所有 CLI 都原生支持；不支持时合并进 prompt。
-- `appendHarnessInstructions`：是否自动追加 Agent Report CLI 使用说明，默认 true。命名可后续迁移为 `appendReportInstructions`。
 - `variables`：节点内局部变量映射。
 - `attachments`：把文件、diff、上游输出或 artifact 注入 prompt。
 - `renderMode`：控制 prompt 渲染格式，复杂上下文建议用 `xml` 或 `markdown`。
@@ -155,7 +157,6 @@ interface PromptAttachment {
 {
   "template": "Implement {{ inputs.task }}. Follow the plan below:\n{{ nodes.plan.outputText }}",
   "system": "You are a careful coding agent. Prefer small patches.",
-  "appendHarnessInstructions": true,
   "attachments": [
     { "type": "diff", "source": "git:working-tree", "label": "Current diff", "maxBytes": 60000 }
   ],
@@ -190,6 +191,8 @@ interface AgentContextConfig {
 ### 3.6 McpConfig
 
 MCP 是给 agent 暴露工具能力的重要入口。不同 agent runtime 对 MCP 的支持程度不同，所以 schema 只描述“希望启用的 MCP 能力”，具体注入方式由 Agent Runtime Service 的 connector 决定。
+
+`any-harness-runtime` 是系统 MCP，由 Agent Runtime 根据 `result` 配置自动注入，不出现在用户可编辑的 `mcp.servers` 中，也不能被 workflow/profile 的同名 server 覆盖。
 
 ```ts
 interface McpConfig {
@@ -265,15 +268,19 @@ interface SkillRef {
 - remote skill 默认不允许在执行时下载，除非用户提前安装。
 - skill 输入必须符合该 skill 的 schema。
 
-### 3.8 AgentHarnessConfig
+### 3.8 AgentResultConfig
 
 ```ts
-interface AgentHarnessConfig {
-  enabled: boolean;
-  requireReport: false | true | "strict";
-  doneCommandRequired?: boolean;
-  collectMetrics?: boolean;
-  collectArtifacts?: boolean;
+interface AgentResultConfig {
+  submission: "disabled" | "optional" | "required";
+  outputSchema?: JsonSchema;
+  maxBytes?: number;
+  allowRevisions?: boolean;
+  evidence?: {
+    artifacts?: boolean;
+    metrics?: boolean;
+    issues?: boolean;
+  };
 }
 ```
 
@@ -281,26 +288,36 @@ interface AgentHarnessConfig {
 
 ```json
 {
-  "enabled": true,
-  "requireReport": true,
-  "doneCommandRequired": true,
-  "collectMetrics": true,
-  "collectArtifacts": true
+  "submission": "optional",
+  "maxBytes": 65536,
+  "allowRevisions": true,
+  "evidence": {
+    "artifacts": true,
+    "metrics": true,
+    "issues": true
+  }
 }
 ```
 
 语义：
 
-- `enabled`：是否注入 Agent Report CLI 上下文。
-- `requireReport`：agent 未调用 Agent Report CLI 时如何处理。
-- `doneCommandRequired`：是否要求调用 `harness done`。
-- `collectMetrics`：是否接收 `harness metric`。
-- `collectArtifacts`：是否接收 `harness artifact`。
+- `submission = "disabled"`：不暴露 `submit_result`，只使用 Agent runtime output。
+- `submission = "optional"`：允许 structured result；缺失时 execution 可成功，`agentReportedOutcome = "unknown"`。
+- `submission = "required"`：必须提交合法 structured result，否则 executor typed outcome 为 failed。
+- `outputSchema`：校验 `submit_result.output` 的 JSON Schema；outcome/summary 使用系统固定 schema。
+- `maxBytes`：structured output canonical JSON 的 UTF-8 大小上限。
+- `allowRevisions`：是否允许同一 turn 提交多个 candidate revision。
+- `evidence`：是否暴露 Runtime MCP artifact/metric/issue tools；这些证据不直接驱动状态迁移。
 
 校验：
 
-- `requireReport = "strict"` 时必须 `enabled = true`。
-- `doneCommandRequired = true` 时必须 `enabled = true`。
+- `submission = "disabled"` 时不能配置 `outputSchema`。
+- `submission = "required"` 时 profile/connector 必须声明 `supportsRuntimeMcpBinding`；publish 可做 capability warning，run preflight 必须 fail fast。
+- `maxBytes` 必须在系统上限内。
+- `outputSchema` 必须是受支持的 JSON Schema 子集，禁止远程 `$ref`。
+- submission disabled 且 evidence 全关闭时不创建 Runtime MCP binding。
+
+Runtime MCP tool、binding、安全和 typed outcome 规则见 `runtime-mcp-result.md`。
 
 ### 3.9 AgentNodePermissions
 
@@ -395,7 +412,6 @@ interface AgentWorkspaceConfig {
     "prompt": {
       "template": "Implement {{ inputs.task }}. Use the plan:\n{{ nodes.plan.outputText }}",
       "system": "Prefer small, tested changes.",
-      "appendHarnessInstructions": true,
       "attachments": [
         { "type": "diff", "source": "git:working-tree", "maxBytes": 60000 }
       ]
@@ -417,12 +433,19 @@ interface AgentWorkspaceConfig {
         { "id": "code-review-guidelines", "source": "builtin", "required": true }
       ]
     },
-    "harness": {
-      "enabled": true,
-      "requireReport": true,
-      "doneCommandRequired": true,
-      "collectMetrics": true,
-      "collectArtifacts": true
+    "result": {
+      "submission": "required",
+      "maxBytes": 65536,
+      "allowRevisions": true,
+      "outputSchema": {
+        "type": "object",
+        "required": ["changedFiles", "testsPassed"],
+        "properties": {
+          "changedFiles": { "type": "array", "items": { "type": "string" } },
+          "testsPassed": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
     },
     "permissions": {
       "readFiles": true,
@@ -780,7 +803,7 @@ export const agentNodeConfigSchema = z.object({
   context: agentContextConfigSchema.optional(),
   mcp: mcpConfigSchema.optional(),
   skills: skillConfigSchema.optional(),
-  harness: agentHarnessConfigSchema.optional(),
+  result: agentResultConfigSchema.optional(),
   permissions: agentNodePermissionsSchema.optional(),
   budget: agentBudgetSchema.optional(),
   output: agentOutputConfigSchema.optional(),
@@ -810,7 +833,8 @@ Agent Node：
 - prompt 变量可解析。
 - MCP inline server 安全策略通过。
 - required skills 可解析。
-- `requireReport = "strict"` 时 Harness enabled。
+- Agent result schema 合法且不包含远程 `$ref`。
+- required Runtime MCP capability 在 run preflight 可用。
 - 并行写工作区时必须 isolated 或 warning。
 
 Shell Node：

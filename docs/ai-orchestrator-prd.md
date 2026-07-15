@@ -124,7 +124,7 @@ MVP 应优先做“真实可用的本地编排”，而不是一开始追求平�
 
 - 桌面 App：Windows 优先，后续 macOS/Linux。
 - Agent 管理：通过 Setup Service 配置和检查 Codex App Server、OpenCode server 等本地 agent runtime。
-- Agent Report CLI：命令名可继续为 `harness`，给 agent 提供统一上报协议，让 agent 用结构化方式汇报 outcome、summary、metrics、issues、artifacts。
+- Runtime MCP structured result：为每个 Agent execution 注入系统 MCP，让 agent 以 schema-validated 方式提交 outcome、summary、output、metrics、issues 和 artifacts。
 - 工作流画布：创建节点、连线、保存、运行、停止。
 - 节点类型：
   - Start
@@ -342,16 +342,16 @@ flowchart TD
   IPC --> SetupSvc[Setup Service]
   IPC --> AgentSvc[Agent Runtime Service]
   IPC --> GitSvc[Git Workspace Service]
-  IPC --> Harness[Agent Report CLI / Harness Runtime]
+  IPC --> RuntimeMCP[Runtime MCP Result Service]
   RunSvc --> Scheduler[Graph Scheduler]
   Scheduler --> StateMachine[XState Run/Node Machines]
   Scheduler --> AgentSvc
-  Scheduler --> Harness
+  AgentSvc --> RuntimeMCP
   SetupSvc --> AgentServers[Codex App Server / OpenCode Server]
   AgentSvc --> AgentServers
   Scheduler --> Shell[Shell Runner]
-  CLIs --> Harness
-  Harness --> EventStore
+  AgentServers --> RuntimeMCP
+  RuntimeMCP --> EventStore
   RunSvc --> EventStore[(SQLite Event Store)]
   WorkflowSvc --> DB[(SQLite)]
   GitSvc --> Repo[Local Git Worktrees]
@@ -460,17 +460,17 @@ flowchart TD
 
 - `agentProfileId`
 - `executionMode`: `interactive` / `oneshot`
-- `prompt`: template、system prompt、attachments、变量引用、Harness instructions
+- `prompt`: template、system prompt、attachments、变量引用
 - `context`: repo summary、git diff、上游节点输出、artifacts、上下文大小限制
 - `mcp`: MCP servers、allowedTools、deniedTools、approval policy
 - `skills`: builtin/workspace/user skills，支持 prompt/filesystem/agentNative 注入
-- `harness`: `requireReport`、`doneCommandRequired`、metrics/artifacts 收集
+- `result`: `submission`、JSON Schema、maxBytes、revision policy；由 Runtime MCP 收集 structured result/metrics/artifacts
 - `workspace`: shared / isolatedPerRun / isolatedPerBranch
 - `permissions`
 - `budget`: timeout、maxTurns、maxToolCalls、maxOutputBytes、best-effort cost
 - `output`: stdout/stderr、ANSI 清理、expected artifacts
 
-详细 schema 见 [Node Schemas](C:/Users/haoti/Documents/any-harness/docs/architecture/node-schemas.md)。
+详细 schema 见 [Node Schemas](architecture/node-schemas.md) 和 [Runtime MCP Structured Result](architecture/runtime-mcp-result.md)。
 
 #### Shell Node
 
