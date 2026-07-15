@@ -52,7 +52,7 @@ type NodeErrorPolicy =
 
 ## 3. Agent Node Schema
 
-Agent Node 用于运行 Codex、Claude Code、OpenCode 等 agent CLI。它关注 agent 配置、prompt、上下文、MCP、skills、权限、Harness CLI 自报和结果提取。
+Agent Node 用于声明一次 agent session。它不直接描述如何拼 CLI 命令，而是引用由 Setup Service 维护、由 Agent Runtime Service 消费的 agent profile。它关注 profile、prompt、上下文、MCP、skills、权限、Agent Report CLI 自报和结果提取。
 
 ### 3.1 TypeScript 结构
 
@@ -84,16 +84,16 @@ agentProfileId: string;
 
 语义：
 
-- 引用 Agent Adapter Service 中配置好的 agent profile。
-- profile 决定 CLI 类型、命令路径、默认参数、默认 env、支持模式。
+- 引用 Setup Service 中配置好的 agent profile。
+- profile 决定 agent 类型、runtimeKind、serverUrl、默认 env、支持模式和权限预设。
 
 校验：
 
 - 必填。
 - publish 时可以只做引用格式校验。
-- run 时由 Run Service/Agent Adapter Service 校验 profile 是否存在、CLI 是否可用。
+- run 时由 Run Service/Agent Runtime Service 校验 profile 是否存在、runtime/server 是否可用。
 
-Workflow Service 不直接调用 Agent Adapter Service，因此不在 publish 阶段做安装探测。
+Workflow Service 不直接调用 Agent Runtime Service 或 Setup Service，因此不在 publish 阶段做安装探测。
 
 ### 3.3 executionMode
 
@@ -104,7 +104,7 @@ executionMode: "oneshot" | "interactive";
 建议：
 
 - 默认 `oneshot`。
-- `interactive` 只在 CLI 没有稳定非交互模式，或用户明确需要持续会话时使用。
+- `interactive` 用于 agent server 支持持续会话、需要中途输入或权限交互的场景。
 
 校验：
 
@@ -135,7 +135,7 @@ interface PromptAttachment {
 
 - `template`：主 prompt，支持变量引用，如 `{{ inputs.task }}`、`{{ nodes.plan.output.summary }}`。
 - `system`：可选系统/角色提示，不保证所有 CLI 都原生支持；不支持时合并进 prompt。
-- `appendHarnessInstructions`：是否自动追加 Harness CLI 使用说明，默认 true。
+- `appendHarnessInstructions`：是否自动追加 Agent Report CLI 使用说明，默认 true。命名可后续迁移为 `appendReportInstructions`。
 - `variables`：节点内局部变量映射。
 - `attachments`：把文件、diff、上游输出或 artifact 注入 prompt。
 - `renderMode`：控制 prompt 渲染格式，复杂上下文建议用 `xml` 或 `markdown`。
@@ -187,7 +187,7 @@ interface AgentContextConfig {
 
 ### 3.6 McpConfig
 
-MCP 是给 agent 暴露工具能力的重要入口。不同 agent CLI 对 MCP 的支持程度不同，所以 schema 只描述“希望启用的 MCP 能力”，具体注入方式由 Agent Adapter Service 决定。
+MCP 是给 agent 暴露工具能力的重要入口。不同 agent runtime 对 MCP 的支持程度不同，所以 schema 只描述“希望启用的 MCP 能力”，具体注入方式由 Agent Runtime Service 的 connector 决定。
 
 ```ts
 interface McpConfig {
@@ -225,10 +225,10 @@ interface McpToolPolicy {
 - `allowedTools` 和 `deniedTools` 不能同时包含同一工具。
 - 高风险工具必须走 approval policy。
 
-Adapter 契约：
+Agent Runtime 契约：
 
-- 如果 agent CLI 原生支持 MCP，Adapter 负责生成它需要的 config/env/args。
-- 如果 agent CLI 不支持 MCP，Run Service 可以拒绝运行，或通过外部 bridge 暴露工具。
+- 如果 agent runtime 原生支持 MCP，Agent Runtime connector 负责生成它需要的 config/env/request payload。
+- 如果 agent runtime 不支持 MCP，Run Service 可以拒绝运行，或通过外部 bridge 暴露工具。
 - Workflow Service 只做 schema 和静态安全校验。
 
 ### 3.7 SkillConfig
@@ -289,8 +289,8 @@ interface AgentHarnessConfig {
 
 语义：
 
-- `enabled`：是否注入 Harness CLI。
-- `requireReport`：agent 未调用 Harness CLI 时如何处理。
+- `enabled`：是否注入 Agent Report CLI 上下文。
+- `requireReport`：agent 未调用 Agent Report CLI 时如何处理。
 - `doneCommandRequired`：是否要求调用 `harness done`。
 - `collectMetrics`：是否接收 `harness metric`。
 - `collectArtifacts`：是否接收 `harness artifact`。
@@ -335,7 +335,7 @@ interface AgentBudget {
 
 注意：
 
-- 不是每个 agent CLI 都能提供 token/cost。
+- 不是每个 agent runtime 都能提供 token/cost。
 - Run Service 至少能强制 timeout 和 output bytes。
 - cost/turn/tool call 如果 agent 不支持，只能作为 best effort。
 
@@ -820,4 +820,3 @@ Shell Node：
 - destructive commands 默认 ask/deny。
 - output size 有上限。
 - success/fail expression 使用受限表达式，不允许任意 JS。
-

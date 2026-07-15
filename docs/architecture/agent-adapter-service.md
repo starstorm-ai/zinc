@@ -1,412 +1,310 @@
-# Agent Adapter Service 技术实现与代码设计
+# Agent Runtime Service 技术设计
 
-日期：2026-07-12
+日期：2026-07-15
 
-## 1. 职责边界
+> 历史命名：`Agent Adapter Service`。新设计建议改名为 `Agent Runtime Service`，因为它不再主要负责“拼 CLI 命令并启动进程”，而是通过统一端口连接不同 agent server，管理 agent 会话、事件流、取消和结果归一化。
 
-Agent Adapter Service 负责把不同 agent CLI 统一封装成可执行能力。
+## 1. 一句话定位
 
-它的核心职责：
+Agent Runtime Service 是 Run Service 与具体 agent runtime 之间的依赖倒置层。
 
-- 发现 agent CLI 是否安装。
-- 管理 agent profile：命令路径、默认参数、环境变量、能力声明。
-- 根据 Run Service 输入构建可执行命令。
-- 启动、停止、超时终止 agent 进程。
-- 捕获 stdout/stderr/PTY 输出并转成标准事件。
-- 封装不同 agent 的差异，如 Codex、Claude Code、OpenCode。
-- 注入 Harness CLI 运行上下文，让 agent 可以用统一协议上报任务结果。
+Run Service 只依赖一个通用接口，不关心底层是 Codex App Server、OpenCode server、mock server，还是未来其他 agent server。
+
+## 2. 背景变化
+
+旧设计里，Agent Adapter Service 直接检测本地 agent CLI、构建命令、启动进程、读取 stdout/stderr 或 PTY。
+
+新设计改为：
+
+- Codex 通过 Codex App Server 交互。
+- OpenCode 通过 OpenCode-compatible agent server 交互。
+- 暂不支持其他 agent，未来通过 connector 扩展。
+- agent CLI 安装、探测、升级交给 Setup Service。
+- agent 完成任务后的结构化结果通过独立 Agent Report CLI 上报。
+- Agent Runtime Service 与 Agent Report CLI 互相独立，不直接 import 或调用对方。
+
+## 3. 职责边界
+
+Agent Runtime Service 负责：
+
+- 根据 `AgentProfile` 选择对应 `AgentServerConnector`。
+- 建立 agent session。
+- 发送 prompt、workspace、权限和上下文。
+- 订阅 agent server 事件流。
+- 将不同 server 的事件归一化为统一事件。
+- 取消、超时、中断 agent session。
+- 返回进程/会话级事实：completed、failed、canceled、timed_out。
+- 提供 fake/mock connector，方便 Run Service 测试。
 
 明确不做：
 
-- 不决定 workflow 调度。
-- 不写 run/node 状态。
-- 不保存 workflow。
-- 不做 Git worktree 创建或 merge。
-- 不判断节点是否应该 retry。
-- 不把 agent 自报结果直接当成最终节点状态。
+- 不安装 agent CLI 或 agent server。
+- 不发现系统缺失依赖；只消费 Setup Service 或 profile 提供的 runtime 信息。
+- 不推进 run/node 状态机。
+- 不判断 workflow 调度。
+- 不判断任务业务质量。
+- 不读取 Agent Report CLI 的 report 文件。
+- 不把 agent 自报结果直接写入 run/node。
+- 不操作 Git worktree。
 
-Run Service 是 Agent Adapter Service 的唯一编排调用方。
+Run Service 是 Agent Runtime Service 的编排调用方。Setup Service 是本地 agent 安装和探测的所有者。
 
-Agent Adapter Service 只判断进程级事实：进程是否正常退出、是否超时、是否被取消、exit code 是多少。任务是否真的完成，需要结合 Harness CLI 自报、Shell/Test/Reviewer 节点和人工审批，由 Run Service 综合判断。
+## 4. 依赖倒置
 
-## 2. 执行模式
+核心原则：
 
-支持两类执行：
-
-1. `oneshot`：非交互命令，输入 prompt，等待退出码和输出。
-2. `interactive`：通过 PTY 启动交互式 CLI，流式读取输出，可发送输入，可中断。
-
-优先使用 `oneshot`。只有 CLI 无稳定非交互能力时才使用 `interactive`。
-
-## 3. 核心接口
+- Run Service 依赖 `AgentRuntimePort`。
+- `AgentRuntimePort` 不暴露 Codex/OpenCode 特有概念。
+- Codex、OpenCode 的差异被封装在 connector 内。
+- 测试时可以用 `FakeAgentRuntime` 替代真实 server。
+- Agent Report CLI 是单独工具，只通过文件/event sink 与 Run Service/Harness Runtime 通信。
 
 ```ts
-interface AgentAdapterService {
-  listInstalledAgents(): Promise<AgentInstallStatus[]>;
-  getCapabilities(agentType: AgentType): Promise<AgentCapabilities>;
-  validateProfile(profile: AgentProfile): Promise<ProfileValidationResult>;
-
-  startAgentRun(input: AgentRunInput): Promise<AgentSession>;
-  sendInput(sessionId: string, input: string): Promise<void>;
-  stopAgentRun(sessionId: string, reason?: string): Promise<void>;
+interface AgentRuntimePort {
+  listProfiles(): Promise<AgentProfile[]>;
+  getCapabilities(profileId: string): Promise<AgentRuntimeCapabilities>;
+  startSession(input: AgentSessionInput): Promise<AgentSessionHandle>;
+  sendInput(sessionId: string, input: AgentUserInput): Promise<void>;
+  cancelSession(sessionId: string, reason?: string): Promise<void>;
 }
-
-type AgentType = "codex" | "claude" | "opencode" | "generic";
 ```
 
-## 4. Adapter 接口
+## 5. Agent Server Connector
+
+每一种 agent server 对应一个 connector：
 
 ```ts
-interface AgentAdapter {
-  type: AgentType;
+interface AgentServerConnector {
+  kind: AgentRuntimeKind;
   label: string;
 
-  detect(): Promise<AgentInstallStatus>;
-  capabilities(): Promise<AgentCapabilities>;
-  buildCommand(input: AgentRunInput): Promise<AgentCommand>;
-  parseOutput?(chunk: AgentOutputChunk): AgentAdapterEvent[];
-  normalizeExit(result: AgentProcessResult): AgentRunResult;
+  healthCheck(profile: AgentProfile): Promise<AgentServerHealth>;
+  capabilities(profile: AgentProfile): Promise<AgentRuntimeCapabilities>;
+  startSession(input: AgentSessionInput): Promise<AgentServerSession>;
+  sendInput(sessionId: string, input: AgentUserInput): Promise<void>;
+  cancelSession(sessionId: string, reason?: string): Promise<void>;
 }
 
-interface AgentCommand {
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  stdin?: string;
-  mode: "oneshot" | "interactive";
-}
+type AgentRuntimeKind = "codex-app-server" | "opencode-server" | "fake";
 ```
 
-## 5. 输入输出模型
+Connector 只适配 server API，不把 server 的私有协议泄露给 Run Service。
+
+## 6. 输入输出模型
 
 ```ts
-interface AgentRunInput {
+interface AgentSessionInput {
   runId: string;
   nodeId: string;
   profile: AgentProfile;
   prompt: string;
-  cwd: string;
-  env: Record<string, string>;
-  harnessContext: HarnessRuntimeContext;
+  workspaceRoot: string;
   timeoutSec: number;
-  permissions: AgentPermissionSet;
-  executionMode: "oneshot" | "interactive";
+  env: Record<string, string>;
+  permissions: AgentPermissionPolicy;
+  reportInstructions: string;
   metadata?: Record<string, unknown>;
 }
 
-interface AgentSession {
-  id: string;
+interface AgentSessionHandle {
+  sessionId: string;
   runId: string;
   nodeId: string;
-  pid?: number;
-  startedAt: string;
-  events: AsyncIterable<AgentSessionEvent>;
-  result: Promise<AgentRunResult>;
+  events: AsyncIterable<AgentRuntimeEvent>;
+  result: Promise<AgentRuntimeResult>;
 }
 
-type AgentSessionEvent =
+type AgentRuntimeEvent =
+  | { type: "message"; role: "agent" | "tool" | "system"; content: string; ts: string }
   | { type: "stdout"; chunk: string; ts: string }
   | { type: "stderr"; chunk: string; ts: string }
-  | { type: "message"; role: "agent" | "tool" | "system"; content: string; ts: string }
   | { type: "tool_call"; name: string; input?: unknown; ts: string }
-  | { type: "permission_request"; payload: unknown; ts: string }
+  | { type: "permission_request"; request: AgentPermissionRequest; ts: string }
+  | { type: "artifact_hint"; path?: string; label?: string; ts: string }
   | { type: "error"; error: string; ts: string };
 
-interface AgentRunResult {
-  exitCode: number | null;
-  signal?: string;
+interface AgentRuntimeResult {
   processStatus: "completed" | "failed" | "canceled" | "timed_out";
-  outputText: string;
+  exitCode?: number | null;
+  serverStatus?: string;
+  outputText?: string;
   errorText?: string;
   metadata?: Record<string, unknown>;
 }
-
-interface HarnessRuntimeContext {
-  runId: string;
-  nodeId: string;
-  sessionToken: string;
-  cliPath: string;
-  reportDir: string;
-  eventSinkUrl?: string;
-}
 ```
 
-`processStatus: "completed"` 只表示 agent CLI 进程以成功退出码结束，不表示任务质量已经通过验证。比如 agent 写完代码并 exit code 为 0，节点仍可以因为后续测试失败而被 Run Service 标记为 failed 或 needs_review。
+`processStatus: "completed"` 只表示 agent server session 正常完成，不表示任务质量已经通过验证。
 
-## 6. Agent Profile
+## 7. Agent Profile
+
+Profile 不再只描述 CLI 命令。它描述一个可连接的 agent runtime。
 
 ```ts
 interface AgentProfile {
   id: string;
-  type: AgentType;
+  type: "codex" | "opencode" | "fake";
+  runtimeKind: "codex-app-server" | "opencode-server" | "fake";
   name: string;
-  commandPath: string;
-  defaultArgs: string[];
-  defaultEnv: Record<string, string>;
+  serverUrl?: string;
+  commandPath?: string;
   defaultModel?: string;
-  maxConcurrentRuns: number;
+  defaultEnv: Record<string, string>;
   supportedModes: Array<"oneshot" | "interactive">;
-  permissionPreset: AgentPermissionSet;
-}
-
-interface AgentPermissionSet {
-  readFiles: boolean;
-  writeFiles: boolean;
-  runShell: boolean;
-  network: boolean;
-  destructiveCommands: "deny" | "ask" | "allow";
+  permissionPreset: AgentPermissionPolicy;
+  maxConcurrentSessions?: number;
 }
 ```
 
-## 7. Harness CLI 注入
+说明：
 
-Agent Adapter Service 启动 agent 前，需要把 Harness CLI 上下文注入到环境变量和 prompt 中。
+- `serverUrl` 指向本地 agent server。
+- `commandPath` 只作为 Setup Service 启动/探测 server 的配置，不由 Run Service 使用。
+- `type` 是产品层概念，`runtimeKind` 是连接方式。
+- Codex MVP 使用 `codex-app-server`。
+- OpenCode MVP 使用 `opencode-server`。
 
-环境变量：
+## 8. 当前支持范围
 
-```txt
-HARNESS_RUN_ID={runId}
-HARNESS_NODE_ID={nodeId}
-HARNESS_SESSION_TOKEN={ephemeralToken}
-HARNESS_CLI={absolutePathToHarnessCli}
-HARNESS_REPORT_DIR={workspaceReportDir}
+MVP 支持：
+
+- Codex：通过 Codex App Server。
+- OpenCode：通过类似 Codex App Server 的 server 能力接入。
+- Fake：用于单元测试和集成测试。
+
+暂不支持：
+
+- Claude Code。
+- Generic shell agent。
+- 直接 PTY/TUI 驱动。
+
+如果未来需要支持直接 CLI，可以新增 `cli-process-server` connector，而不是让 Run Service 回到拼命令模型。
+
+## 9. Agent Report CLI 的关系
+
+Agent Runtime Service 不依赖 Agent Report CLI。
+
+运行时由 Run Service/Harness Runtime 准备：
+
+- report dir。
+- session token。
+- event sink。
+- CLI 路径。
+- prompt instructions。
+- 环境变量。
+
+Agent Runtime Service 只把这些信息作为 `env` 和 `reportInstructions` 传给 agent server。agent 是否调用 CLI、调用结果是什么，由 Run Service/Harness Runtime 消费。
+
+这样做的好处：
+
+- agent server 可以独立 mock。
+- Agent Report CLI 可以独立测试。
+- Run Service 可以在 agent session 结束后统一读取 report events。
+- 不会让 agent 连接层变成结果裁决层。
+
+## 10. Codex Connector
+
+Codex Connector 负责和 Codex App Server 通信：
+
+```ts
+class CodexAppServerConnector implements AgentServerConnector {
+  kind = "codex-app-server" as const;
+
+  async healthCheck(profile: AgentProfile) {
+    // GET /health or equivalent
+  }
+
+  async startSession(input: AgentSessionInput) {
+    // create session, submit prompt, subscribe events
+  }
+}
 ```
 
-Prompt 注入：
+设计要求：
 
-```txt
-You are running inside Any Harness.
-When you finish, call:
-  harness done --outcome success|partial|blocked|failed --summary "..."
+- 使用 Codex App Server 的结构化 session/event API。
+- 不解析 TUI 文本作为主路径。
+- permission request 通过统一 `permission_request` event 返回给 Run Service。
+- Codex server 的私有 event payload 放入 `metadata`，不污染公共接口。
 
-You may also call:
-  harness report
-  harness metric
-  harness artifact
-  harness issue
-```
+## 11. OpenCode Connector
 
-注入原则：
+OpenCode Connector 目标是提供和 Codex Connector 类似的能力：
 
-- token 必须是短期、单节点、单 run 有效。
-- CLI 路径必须是绝对路径。
-- 不要求 agent 一定调用成功；未调用时 Run Service 记录 `agentReportedOutcome = unknown`。
-- agent 自报不覆盖进程事实，也不覆盖外部验证。
+- session create。
+- prompt submit。
+- event streaming。
+- cancellation。
+- health check。
+- capability discovery。
 
-## 8. 进程执行实现
+如果 OpenCode 当前缺少完全一致的 server 能力，MVP 可以做一个本地 thin server 包装 OpenCode CLI，但包装层仍然实现 `AgentServerConnector`，Run Service 不感知差异。
 
-### 8.1 Oneshot Runner
-
-使用 `execa`：
-
-- 明确传 `command` 和 `args`，避免字符串 shell 注入。
-- 设置 `cwd`。
-- 设置 `env`。
-- 设置 timeout。
-- 捕获 stdout/stderr。
-- 支持 AbortController cancel。
-
-### 8.2 Interactive Runner
-
-使用 `node-pty`：
-
-- 启动伪终端。
-- 捕获 data stream。
-- 支持发送输入。
-- 支持 resize。
-- stop 时先发送 Ctrl+C，再 kill process tree。
-
-Windows 下需要特别处理进程树终止，不能只 kill 父进程。
-
-## 9. 进程结果归一化
-
-不同 agent CLI 通常只提供 stdout、stderr、exit code 和 signal。Adapter 的 `normalizeExit` 只能归一化进程状态，不能判断业务任务是否真正成功。
+## 12. 错误与结果归一化
 
 归一化规则：
 
-| 原始进程信号 | `processStatus` |
+| 底层事实 | `processStatus` |
 |---|---|
 | Run Service 主动取消 | `canceled` |
-| 超过 timeout | `timed_out` |
-| exit code 为 0 | `completed` |
-| exit code 非 0 或异常 signal | `failed` |
+| session 超过 timeout | `timed_out` |
+| server/session 正常结束 | `completed` |
+| server error、agent error、非零进程退出 | `failed` |
 
-```ts
-function normalizeProcessResult(raw: RawProcessResult): AgentRunResult {
-  if (raw.canceledByUser) {
-    return { processStatus: "canceled", exitCode: raw.exitCode, outputText: raw.stdout };
-  }
+禁止行为：
 
-  if (raw.timedOut) {
-    return {
-      processStatus: "timed_out",
-      exitCode: raw.exitCode,
-      outputText: raw.stdout,
-      errorText: raw.stderr
-    };
-  }
+- 禁止根据 agent 输出中的“done”“success”文本把 failed 升级为 completed。
+- 禁止把 Agent Report CLI 的 `success` 自报直接当作节点成功。
+- 禁止 connector 自行 retry workflow node。
 
-  if (raw.exitCode === 0) {
-    return {
-      processStatus: "completed",
-      exitCode: 0,
-      outputText: raw.stdout,
-      errorText: raw.stderr
-    };
-  }
+## 13. 安全策略
 
-  return {
-    processStatus: "failed",
-    exitCode: raw.exitCode,
-    signal: raw.signal,
-    outputText: raw.stdout,
-    errorText: raw.stderr
-  };
-}
-```
+- server URL 默认只允许 localhost。
+- profile 中的 secret 不写入日志或 run events。
+- env 使用 allowlist 合并。
+- 权限审批由 Run Service/UI 决定，connector 只转发 permission request。
+- timeout 和 cancel 必须收敛到底层 server session。
+- event stream 需要 backpressure 或输出大小上限。
+- connector 不允许访问非当前 workspace 的文件，除非 server 协议明确允许且权限已批准。
 
-Adapter 可以做保守增强，例如识别认证失败、权限拒绝等明确错误文本，把 `completed` 降级为 `failed`。但禁止根据“看起来写好了”之类文本把失败进程升级为 completed。
-
-## 10. Adapter 示例
-
-### 10.1 Codex Adapter
-
-```ts
-class CodexAdapter implements AgentAdapter {
-  type = "codex" as const;
-  label = "OpenAI Codex";
-
-  async detect() {
-    return detectCommand(["codex", "--version"]);
-  }
-
-  async capabilities() {
-    return {
-      modes: ["oneshot", "interactive"],
-      supportsStructuredEvents: false,
-      supportsPermissionPrompts: true
-    };
-  }
-
-  async buildCommand(input: AgentRunInput): Promise<AgentCommand> {
-    if (input.executionMode === "oneshot") {
-      return {
-        command: input.profile.commandPath,
-        args: ["exec", withHarnessInstructions(input.prompt, input.harnessContext), ...input.profile.defaultArgs],
-        cwd: input.cwd,
-        env: withHarnessEnv(input.env, input.harnessContext),
-        mode: "oneshot"
-      };
-    }
-
-    return {
-      command: input.profile.commandPath,
-      args: input.profile.defaultArgs,
-      cwd: input.cwd,
-      env: withHarnessEnv(input.env, input.harnessContext),
-      stdin: withHarnessInstructions(input.prompt, input.harnessContext),
-      mode: "interactive"
-    };
-  }
-}
-```
-
-### 10.2 Claude Adapter
-
-设计重点：
-
-- 优先使用非交互 print 模式。
-- 如果进入交互模式，使用 PTY。
-- 输出解析先保留原始流，再逐步增强结构化 message parser。
-
-### 10.3 OpenCode Adapter
-
-设计重点：
-
-- 检测 CLI 支持的 headless/server/json 输出模式。
-- 如果只有 TUI，先以 PTY 方式接入。
-- 保留 adapter capability，避免 Run Service 写死 OpenCode 行为。
-
-## 11. 安全策略
-
-Agent Adapter Service 必须做：
-
-- 命令参数数组化，不拼接 shell 字符串。
-- 默认不继承完整系统 env，只传 allowlist env。
-- Secret 不写入日志。
-- commandPath 必须来自用户配置或自动探测结果。
-- destructive command 不能在 adapter 内自动批准。
-- timeout 到期必须终止进程树。
-- Harness CLI token 只授予当前 run/node 的上报权限，不能读写任意 run。
-
-权限审批由 Run Service/UI 决定，Adapter 只报告 permission request 或进程输出。
-
-## 12. 目录结构建议
+## 14. 目录结构建议
 
 ```txt
 src/main/agents/
-  agent-adapter-service.ts
+  agent-runtime-service.ts
   agent-profile-repository.ts
-  process/
-    oneshot-runner.ts
-    pty-runner.ts
-    process-tree.ts
-  harness/
-    harness-env.ts
-    harness-prompt.ts
-  adapters/
-    codex-adapter.ts
-    claude-adapter.ts
-    opencode-adapter.ts
-    generic-shell-agent-adapter.ts
-  parsers/
-    ansi-stripper.ts
-    codex-output-parser.ts
-    claude-output-parser.ts
-    opencode-output-parser.ts
+  connectors/
+    agent-server-connector.ts
+    codex-app-server-connector.ts
+    opencode-server-connector.ts
+    fake-agent-server-connector.ts
+  events/
+    normalize-agent-event.ts
+    redact-agent-event.ts
+  permissions/
+    agent-permission-policy.ts
 ```
 
-## 13. 与其他模块的契约
+旧文件迁移：
 
-对 Run Service：
+- `agent-adapter-service.ts` -> `agent-runtime-service.ts`
+- `mock-agent-runtime.ts` -> `connectors/fake-agent-server-connector.ts`
 
-- `startAgentRun` 返回 `AgentSession`。
-- 所有输出通过 session events 流式返回。
-- 最终进程结果通过 `result` promise 返回。
-- cancel 后必须尽力保证进程不再写文件。
-- 不返回最终任务质量结论；任务质量由 Run Service 结合 Harness CLI 自报和验证节点判断。
-
-对 Git Service：
-
-- 无直接依赖。
-- Run Service 负责把 Git Service 准备好的 cwd 传给 Agent Adapter Service。
-
-对 State Machine：
-
-- 无直接依赖。
-- Agent Adapter Service 不做状态迁移。
-
-对 Harness CLI：
-
-- 负责注入 CLI 路径、token 和上下文。
-- 不直接解析 Harness CLI report 文件；Run Service 或 Harness Runtime 负责消费上报事件。
-
-## 14. 测试策略
+## 15. 测试策略
 
 单元测试：
 
-- adapter command builder。
-- env allowlist。
-- output parser。
-- timeout result normalize。
-- harness env/prompt 注入。
+- connector event normalization。
+- permission request normalization。
+- timeout/cancel result mapping。
+- env redaction。
+- profile capability routing。
 
 集成测试：
 
-- fake CLI 输出 stdout/stderr。
-- fake CLI exit code。
-- fake CLI 长时间运行后 cancel。
-- PTY data stream。
-- Windows process tree kill。
-- agent 未调用 Harness CLI 时仍能返回 `processStatus`。
+- Fake connector：agent completed。
+- Fake connector：agent failed。
+- Fake connector：permission request -> approval -> continue。
+- Fake connector：cancel 收敛。
+- Run Service 使用 fake `AgentRuntimePort` 完成 agent node。
+
+不需要在 Run Service 测试里启动真实 Codex/OpenCode server。真实 server 只在 connector integration test 覆盖。

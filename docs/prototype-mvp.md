@@ -12,7 +12,7 @@
 - Fake Agent 无需 Codex/Claude/OpenCode 也能演示 Harness 自报、stdout 流和验证节点。
 - Agent Profile 检测 Codex、Claude Code、OpenCode、Fake Agent。
 - Git Service 检测 repo、dirty 状态，并在节点后生成 diff event。
-- Harness CLI 支持 `context`、`done`、`report`、`metric`、`issue`、`artifact`，写入 `events.ndjson`。
+- Agent Report CLI，也就是当前 `harness` 命令，支持 `context`、`done`、`report`、`metric`、`issue`、`artifact`，写入 `events.ndjson`。
 - UI 包含工作流画布、节点配置、运行中心、终端输出、事件 Inspector 和人工审批。
 
 ## 本地启动

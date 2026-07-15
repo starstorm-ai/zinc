@@ -123,8 +123,8 @@ MVP 应优先做“真实可用的本地编排”，而不是一开始追求平�
 必须有：
 
 - 桌面 App：Windows 优先，后续 macOS/Linux。
-- Agent 管理：配置 Codex、Claude Code、OpenCode 的可执行路径、默认参数、环境变量。
-- Harness CLI：给 agent 注入统一上报协议，让 agent 用结构化方式汇报 outcome、summary、metrics、issues、artifacts。
+- Agent 管理：通过 Setup Service 配置和检查 Codex App Server、OpenCode server 等本地 agent runtime。
+- Agent Report CLI：命令名可继续为 `harness`，给 agent 提供统一上报协议，让 agent 用结构化方式汇报 outcome、summary、metrics、issues、artifacts。
 - 工作流画布：创建节点、连线、保存、运行、停止。
 - 节点类型：
   - Start
@@ -339,15 +339,17 @@ flowchart TD
   UI[React Desktop UI] --> IPC[Electron IPC API]
   IPC --> WorkflowSvc[Workflow Service]
   IPC --> RunSvc[Run Service]
-  IPC --> AgentSvc[Agent Adapter Service]
+  IPC --> SetupSvc[Setup Service]
+  IPC --> AgentSvc[Agent Runtime Service]
   IPC --> GitSvc[Git Workspace Service]
-  IPC --> Harness[Harness CLI / Runtime]
+  IPC --> Harness[Agent Report CLI / Harness Runtime]
   RunSvc --> Scheduler[Graph Scheduler]
   Scheduler --> StateMachine[XState Run/Node Machines]
   Scheduler --> AgentSvc
   Scheduler --> Harness
-  AgentSvc --> PTY[node-pty / execa]
-  PTY --> CLIs[Codex / Claude Code / OpenCode / Shell]
+  SetupSvc --> AgentServers[Codex App Server / OpenCode Server]
+  AgentSvc --> AgentServers
+  Scheduler --> Shell[Shell Runner]
   CLIs --> Harness
   Harness --> EventStore
   RunSvc --> EventStore[(SQLite Event Store)]

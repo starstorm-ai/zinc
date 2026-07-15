@@ -19,7 +19,7 @@ Git Service 负责所有仓库、工作区、worktree、diff、checkpoint、patc
 明确不做：
 
 - 不执行 workflow 节点。
-- 不启动 agent CLI。
+- 不启动 agent runtime 或 agent server。
 - 不判断 workflow 分支。
 - 不保存 run 状态。
 - 不决定用户是否接受某个 diff。
@@ -259,15 +259,15 @@ src/main/git/
 - Run Service 负责把这些信息写入 run events。
 - Git Service 只提供 diff/patch/checkpoint 证据，不根据 agent 自报决定是否合并。
 
-对 Agent Adapter Service：
+对 Agent Runtime Service：
 
 - 无直接依赖。
 - Git Service 不知道哪个 agent 会使用 worktree。
 
-对 Harness CLI：
+对 Agent Report CLI：
 
 - 无直接依赖。
-- Harness CLI 可以把 artifact 文件路径上报给 Run Service，Run Service 再决定是否调用 Git Service 归档或比较。
+- Agent Report CLI 可以把 artifact 文件路径上报给 Run Service，Run Service 再决定是否调用 Git Service 归档或比较。
 
 对 Workflow Service：
 

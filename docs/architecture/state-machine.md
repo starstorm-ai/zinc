@@ -17,7 +17,7 @@ State Machine 模块只负责定义 run 和 node 的合法状态、事件、迁�
 
 它提供纯粹、可测试、可复用的状态约束。Run Service 是状态机的使用方和持久化方。
 
-状态机只描述编排生命周期，不描述任务质量。比如 Agent Node 的 `succeeded` 表示该节点执行器完成了它被要求做的动作，不保证 agent 修改的代码通过测试。任务质量由 Run Service 结合 `processStatus`、Harness CLI 自报和验证节点结果另行记录。
+状态机只描述编排生命周期，不描述任务质量。比如 Agent Node 的 `succeeded` 表示该节点执行器完成了它被要求做的动作，不保证 agent 修改的代码通过测试。任务质量由 Run Service 结合 `processStatus`、Agent Report CLI 自报和验证节点结果另行记录。
 
 ## 2. 推荐实现
 
@@ -117,8 +117,8 @@ type NodeState =
 NodeState 与结果维度的关系：
 
 - `NodeState`：调度状态，例如 pending、running、succeeded、failed。
-- `AgentProcessStatus`：agent CLI 进程事实，例如 completed、failed、timed_out。
-- `AgentReportedOutcome`：agent 通过 Harness CLI 自报，例如 success、partial、blocked。
+- `AgentProcessStatus`：agent runtime session 事实，例如 completed、failed、timed_out。
+- `AgentReportedOutcome`：agent 通过 Agent Report CLI 自报，例如 success、partial、blocked。
 - `VerificationStatus`：测试/审查/审批等外部证据，例如 passed、failed。
 
 State Machine 只处理第一类。
@@ -217,7 +217,7 @@ State Machine 不保存 approval decision，只规定状态迁移。
 - `CANCEL`：进入 `canceling`，表示正在终止外部资源。
 - `CANCELED`：外部资源确认释放后进入 `canceled`。
 
-这样可以避免 UI 误以为 run 已经结束，但底层 agent CLI 仍在写文件。
+这样可以避免 UI 误以为 run 已经结束，但底层 agent runtime session 仍在写文件。
 
 ## 9. XState 代码草案
 
