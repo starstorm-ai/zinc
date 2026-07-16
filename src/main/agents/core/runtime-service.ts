@@ -1,7 +1,7 @@
 import type { AgentProfile, AgentResultContract } from "../../../shared/types";
 import type { AgentServicePort, StorePort } from "../../ports";
 import { createId } from "../../util/id";
-import type { AgentServerConnector, AgentServerSession } from "./connector";
+import { nowIso, type AgentServerConnector, type AgentServerSession } from "./connector";
 import { agentRuntimeEventSchema, type AgentRuntimeEvent, type AgentRuntimeResult } from "./events";
 import { AgentRuntimeRepository } from "./runtime-repository";
 import { AgentResultRepository } from "../runtime-mcp/result-repository";
@@ -64,6 +64,13 @@ export class AgentRuntimeService implements AgentServicePort {
     }, input.timeoutSec * 1000);
 
     await this.repository.createSession(localSessionId, input);
+    input.onEvent({
+      type: "message",
+      itemId: `input-${localSessionId}`,
+      role: "user",
+      content: input.prompt,
+      ts: nowIso()
+    });
     try {
       const capabilities = await connector.capabilities(input.profile);
       const needsRequiredMcp = input.resultContract.submission === "required";

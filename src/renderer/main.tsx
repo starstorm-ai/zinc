@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AIChatDialogue, Tag } from "@douyinfe/semi-ui";
-import { IconCode, IconServer, IconTerminal, IconWrench } from "@douyinfe/semi-icons";
+import { IconCode, IconFolderOpen, IconServer, IconTerminal, IconUser, IconWrench } from "@douyinfe/semi-icons";
 import {
   Background,
   Controls,
@@ -158,7 +158,7 @@ function App() {
     });
     const offUpdated = window.anyHarness.onRunUpdated((runId) => {
       void loadRuns();
-      void refreshRunState(runId);
+      if (!selectedRunId || runId === selectedRunId) void refreshRunState(runId);
     });
     return () => {
       offEvent();
@@ -264,6 +264,11 @@ function App() {
     setSelectedRunId(run.id);
     await loadRuns();
     await refreshRunState(run.id);
+  }
+
+  async function selectRepoDirectory() {
+    const selected = await window.anyHarness.selectDirectory(repoPath);
+    if (selected) setRepoPath(selected);
   }
 
   async function stepFromSelection() {
@@ -472,6 +477,7 @@ function App() {
               dslText={dslText}
               onTask={setTask}
               onRepoPath={setRepoPath}
+              onSelectRepoPath={selectRepoDirectory}
               onMeta={updateWorkflowMeta}
               onSave={saveDraft}
               onValidate={validateDraft}
@@ -656,14 +662,14 @@ function AgentNodeRunDetail({ node, events }: { node: UiWorkflowGraph["nodes"][n
         mode="noBubble"
         roleConfig={{
           assistant: { name: node.name, color: "indigo" },
-          user: { name: "User", color: "blue" },
+          user: { name: "Input", color: "blue" },
           system: { name: "Runtime", color: "grey" }
         }}
         dialogueRenderConfig={{
           renderDialogueAction: () => null,
           renderDialogueAvatar: ({ message }) => (
             <span className={`aiRuntimeAvatar ${message?.role ?? "assistant"}`}>
-              {message?.role === "system" ? <IconServer /> : <IconCode />}
+              {message?.role === "system" ? <IconServer /> : message?.role === "user" ? <IconUser /> : <IconCode />}
             </span>
           )
         }}
@@ -1030,9 +1036,10 @@ function NodeInspector({
             <label>
               Agent profile
               <select value={String(config.agentProfileId ?? "")} onChange={(event) => onConfigPatch({ agentProfileId: event.target.value })}>
+                <option value="" disabled>Select agent profile</option>
                 {agents.map((agent) => (
                   <option key={agent.profile.id} value={agent.profile.id}>
-                    {agent.profile.name}
+                    {agent.profile.name}{agent.installed ? "" : " (unavailable)"}
                   </option>
                 ))}
               </select>
@@ -1482,6 +1489,7 @@ function WorkflowInspector({
   dslText,
   onTask,
   onRepoPath,
+  onSelectRepoPath,
   onMeta,
   onSave,
   onValidate,
@@ -1502,6 +1510,7 @@ function WorkflowInspector({
   dslText: string;
   onTask: (value: string) => void;
   onRepoPath: (value: string) => void;
+  onSelectRepoPath: () => void;
   onMeta: (patch: { name?: string; description?: string }) => void;
   onSave: () => void;
   onValidate: () => void;
@@ -1529,7 +1538,12 @@ function WorkflowInspector({
         </label>
         <label>
           Repo path
-          <input value={repoPath} onChange={(event) => onRepoPath(event.target.value)} />
+          <span className="pathPicker">
+            <input value={repoPath} onChange={(event) => onRepoPath(event.target.value)} />
+            <button type="button" className="iconButton" title="Select project directory" aria-label="Select project directory" onClick={onSelectRepoPath}>
+              <IconFolderOpen />
+            </button>
+          </span>
         </label>
       </div>
 

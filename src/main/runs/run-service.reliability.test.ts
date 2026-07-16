@@ -9,6 +9,25 @@ import { WorkflowService } from "../workflows/workflow-service";
 import { RunService } from "./run-service";
 
 describe("RunService reliability", () => {
+  it("does not lose a downstream pump request when built-in nodes finish immediately", async () => {
+    const store = createMemoryStore();
+    const workflows = new WorkflowService(store);
+    const unusedExecutor: NodeExecutor = { nodeTypes: ["shell"], async execute() { return { status: "succeeded", output: {} }; } };
+    const runs = createRunService(store, workflows, unusedExecutor);
+    const workflow = await workflows.createDraft({ graph: immediateControlGraph() });
+
+    const run = await runs.createAndStart({ workflowId: workflow.id, inputJson: { repoPath: process.cwd() } });
+    await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
+
+    const snapshot = await runs.getRunGraph(run.id);
+    expect(snapshot.executions.map((item) => `${item.workflowNodeId}:${item.status}`)).toEqual([
+      "start:succeeded",
+      "gate:succeeded",
+      "report:succeeded"
+    ]);
+    expect(snapshot.tokens.every((token) => token.status === "consumed")).toBe(true);
+  });
+
   it("waitAll records every branch arrival before failing the join", async () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);
@@ -132,6 +151,26 @@ function sequentialGraph(): UiWorkflowGraph {
       { id: "work", type: "shell", name: "Work", config: { command: { mode: "argv", command: "node", args: ["--version"] }, cwdStrategy: "workspaceRoot", permissions: { destructiveCommands: "deny" } }, x: 100, y: 0 }
     ],
     edges: [{ id: "e1", from: "start", to: "work" }]
+  };
+}
+
+function immediateControlGraph(): UiWorkflowGraph {
+  return {
+    id: "wf_immediate_control",
+    name: "Immediate control flow",
+    inputs: {},
+    settings: { maxConcurrency: 1, defaultTimeoutSec: 5, workspaceMode: "shared" },
+    nodes: [
+      { id: "start", type: "start", name: "Start", config: {}, x: 0, y: 0 },
+      { id: "gate", type: "if", name: "Gate", config: { expression: "true" }, x: 100, y: 0 },
+      { id: "report", type: "report", name: "Report", config: {}, x: 200, y: -40 },
+      { id: "skipped", type: "report", name: "Skipped", config: {}, x: 200, y: 40 }
+    ],
+    edges: [
+      { id: "e1", from: "start", to: "gate" },
+      { id: "e2", from: "gate", to: "report", outlet: "true" },
+      { id: "e3", from: "gate", to: "skipped", outlet: "false" }
+    ]
   };
 }
 

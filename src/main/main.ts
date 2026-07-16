@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "node:path";
 import { JsonStore } from "./store/json-store";
 import { WorkflowService } from "./workflows/workflow-service";
@@ -151,6 +151,20 @@ ipcMain.handle("agents:detect", () => agentService.detectAgents());
 ipcMain.handle(
   "agents:resolveRequest",
   safeHandle(z.tuple([z.object({ requestId: z.string(), response: z.unknown() })]), ([input]) => agentService.resolveRequest(input.requestId, input.response))
+);
+ipcMain.handle(
+  "system:selectDirectory",
+  safeHandle(z.tuple([z.string()]), async ([defaultPath]) => {
+    const options: Electron.OpenDialogOptions = {
+      title: "Select project directory",
+      defaultPath: defaultPath || undefined,
+      properties: ["openDirectory", "createDirectory"]
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options);
+    return result.canceled ? undefined : result.filePaths[0];
+  })
 );
 ipcMain.handle("git:inspect", (_event, repoPath: string) => gitService.inspectRepository(repoPath));
 ipcMain.handle("git:exportPatch", (_event, input: { repoPath: string; outputPath: string }) => gitService.exportPatch(input));

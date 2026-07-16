@@ -27,10 +27,14 @@ describe("Codex App Server E2E", () => {
     try {
       const workflow = await workflows.createDraft({ name: "Real Codex E2E", graph: createCodexWorkflow() });
       const run = await runs.createAndStart({ workflowId: workflow.id, inputJson: { repoPath: process.cwd() } });
-      await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded", 110_000);
+      await waitFor(async () => {
+        const status = (await store.load()).runs.find((item) => item.id === run.id)?.status;
+        return status === "succeeded" || status === "failed" || status === "canceled";
+      }, 110_000);
 
       const data = await store.load();
       const snapshot = await runs.getRunGraph(run.id);
+      console.log("real e2e terminal", JSON.stringify({ run: snapshot.run, nodes: snapshot.nodes, events: snapshot.events.filter((event) => event.type.includes("error") || event.type.includes("diagnostic") || event.type === "node.failed") }, null, 2));
       expect(snapshot.run.status).toBe("succeeded");
       expect(snapshot.nodes.find((node) => node.workflowNodeId === "agent")).toMatchObject({ status: "succeeded", processStatus: "completed" });
       expect(snapshot.nodes.find((node) => node.workflowNodeId === "downstream")).toMatchObject({
@@ -40,6 +44,7 @@ describe("Codex App Server E2E", () => {
       });
       expect(data.agentMessages.some((message) => message.role === "agent" && message.content.includes("codex-app-server-ok"))).toBe(true);
       expect(data.agentProtocolEvents.some((event) => event.method === "turn/completed")).toBe(true);
+      expect(JSON.stringify(snapshot.events)).not.toMatch(/mcp\.figma\.com|AuthRequired/);
       expect(snapshot.tokens.find((token) => token.nodeId === "downstream")?.status).toBe("consumed");
     } finally {
       await agents.close();

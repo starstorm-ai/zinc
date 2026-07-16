@@ -30,6 +30,7 @@ const api = {
   resolveApproval: (input: unknown) => ipcRenderer.invoke("runs:resolveApproval", input),
   detectAgents: () => ipcRenderer.invoke("agents:detect"),
   resolveAgentRequest: (input: unknown) => ipcRenderer.invoke("agents:resolveRequest", input),
+  selectDirectory: (defaultPath = "") => ipcRenderer.invoke("system:selectDirectory", defaultPath),
   inspectGit: (repoPath: string) => ipcRenderer.invoke("git:inspect", repoPath),
   exportPatch: (input: unknown) => ipcRenderer.invoke("git:exportPatch", input),
   applyPatch: (input: unknown) => ipcRenderer.invoke("git:applyPatch", input),

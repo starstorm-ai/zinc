@@ -26,9 +26,9 @@ npm run dev
 
 1. 打开 Any Harness。
 2. 新建 workflow 并添加 Agent/Shell 或控制节点。
-3. 选择真实 Agent profile，填写 Task 与 Repo 输入。
+3. 选择真实 Agent profile，填写 Task，并通过 Repo path 旁的目录按钮选择项目地址。
 4. 点击校验、保存、发布。
-5. 点击 Run，观察真实 trace、Agent message/tool/MCP 或 Shell stdout/stderr。
+5. 点击 Run；选择 Agent 节点可查看 Input、Agent message/tool/MCP，选择 Shell 节点可查看 stdout/stderr。
 6. 若流程包含 Approval，在 Inspector 中提交决定后继续运行。
 
 ## 已保留但仍需产品化的能力

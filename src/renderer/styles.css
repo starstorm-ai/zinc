@@ -671,6 +671,21 @@ h2 {
   gap: 12px;
 }
 
+.pathPicker {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  gap: 6px;
+}
+
+.pathPicker .iconButton {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--brand);
+}
+
 label {
   display: grid;
   gap: 6px;
@@ -977,6 +992,12 @@ body.resizingTrace * {
   border-color: var(--border);
   color: var(--text-subtle);
   background: var(--bg-sunken);
+}
+
+.aiRuntimeAvatar.user {
+  border-color: var(--brand-subtler);
+  color: var(--brand);
+  background: var(--brand-subtle);
 }
 
 .runtimeCallBlock {

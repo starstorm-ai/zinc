@@ -215,12 +215,32 @@ export class CodexAppServerConnector implements AgentServerConnector {
 
 function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runtimeMcp"]) {
   const configured = asRecord(profile.connectorConfig?.threadConfig);
-  if (!runtimeMcp) return Object.keys(configured).length > 0 ? configured : null;
-  const mcpServers = asRecord(configured.mcp_servers);
-  return {
+  const configuredPlugins = asRecord(configured.plugins);
+  const figmaPlugin = asRecord(configuredPlugins["figma@openai-curated"]);
+  const configuredMcpServers = asRecord(configured.mcp_servers);
+  const figmaMcpServer = asRecord(configuredMcpServers.figma);
+  const isolatedConfig = {
     ...configured,
+    plugins: {
+      ...configuredPlugins,
+      "figma@openai-curated": {
+        ...figmaPlugin,
+        enabled: false
+      }
+    },
     mcp_servers: {
-      ...mcpServers,
+      ...configuredMcpServers,
+      figma: {
+        ...figmaMcpServer,
+        enabled: false
+      }
+    }
+  };
+  if (!runtimeMcp) return isolatedConfig;
+  return {
+    ...isolatedConfig,
+    mcp_servers: {
+      ...asRecord(isolatedConfig.mcp_servers),
       [runtimeMcp.serverName]: {
         url: runtimeMcp.url,
         http_headers: runtimeMcp.headers,

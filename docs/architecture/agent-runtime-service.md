@@ -109,6 +109,8 @@ stderr 只作为 transport diagnostic，绝不参与 JSONL 解析。
 
 当前不启用 `experimentalApi`。稳定路径之外的方法必须显式设计和测试后才能开启。
 
+`thread/start.config` 是 execution thread 的隔离边界。Connector 会合并 profile 的 thread config、注入 `any-harness-runtime`，并显式关闭 Any Harness workflow 未声明且会触发外部认证的继承插件。当前同时设置 `plugins."figma@openai-curated".enabled=false` 与 `mcp_servers.figma.enabled=false`，覆盖插件选择和解析后的 MCP server 两层，避免无关的 Figma OAuth/MCP 启动失败污染 Agent stderr；这些覆盖只作用于 Any Harness 创建的 thread，不修改用户全局 Codex 配置。
+
 ### 4.3 Cancellation And Steering
 
 - `sendInput` 使用 `turn/steer`，并发送当前 `expectedTurnId`。
@@ -153,6 +155,8 @@ Connector 为请求生成本地 `requestId`，Runtime Service 写入 `agent_serv
 - `diagnostic`：transport stderr 或可恢复问题。
 - `error`：session/turn 错误。
 
+Runtime Service 创建 session 时先把渲染后的完整 prompt 写入 `agent_messages`，并向 AgentNodeExecutor 发布同一条 canonical user `message`。因此 Run Event Store 中的第一条 `agent.message` 是节点 Input，随后才是 provider 返回的 agent/system/tool 消息；UI 不需要反查 Agent Runtime Store 才能完整回放一次节点交互。
+
 Codex 映射规则：
 
 - `item/started` 创建或更新 item 状态。
@@ -183,7 +187,9 @@ SQLite 表：
 测试覆盖：
 
 - fake connector 的 canonical message/tool/MCP 持久化。
+- 渲染后的 Agent Input 同时进入 `agent_messages` 与节点 Run Trace。
 - Codex `initialize -> initialized -> thread/start -> turn/start` 顺序和参数。
+- Codex thread 禁用无关继承插件，同时保留 execution-scoped Runtime MCP。
 - `item/started` 到 `item/completed` 的同 item 聚合。
 - agent message、command execution、MCP tool call 和 `turn/completed`。
 - server-initiated approval request 的落库、schema 校验和 JSON-RPC 回包。

@@ -10,7 +10,7 @@ describe("AgentRuntimeService", () => {
   it("persists canonical events emitted by the fake connector", async () => {
     const store = createMemoryStore([fakeProfile]);
     const service = new AgentRuntimeService(store, [new FakeAgentServerConnector({ emitToolCall: true, emitMcpCall: true })]);
-    const events: string[] = [];
+    const events: Array<{ type: string; role?: string; content?: string }> = [];
 
     const result = await service.runTurn({
       runId: "run_1",
@@ -22,7 +22,7 @@ describe("AgentRuntimeService", () => {
       cwd: process.cwd(),
       timeoutSec: 5,
       resultContract: resultContract("optional"),
-      onEvent: (event) => events.push(event.type)
+      onEvent: (event) => events.push(event)
     });
 
     const data = await store.load();
@@ -37,7 +37,8 @@ describe("AgentRuntimeService", () => {
     expect(result.structuredResult).toMatchObject({ outcome: "success", output: { ok: true } });
     expect(data.agentResultSubmissions).toEqual([expect.objectContaining({ executionId: "nex_1", status: "finalized" })]);
     expect(data.agentProtocolEvents).toHaveLength(1);
-    expect(events).toEqual(expect.arrayContaining(["protocol", "message", "tool_call", "mcp_call"]));
+    expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(["protocol", "message", "tool_call", "mcp_call"]));
+    expect(events[0]).toMatchObject({ type: "message", role: "user", content: "Implement the feature" });
   });
 
   it("runs the official Codex initialize/thread/turn flow and persists authoritative items", async () => {
@@ -63,7 +64,13 @@ describe("AgentRuntimeService", () => {
     expect(result).toMatchObject({ processStatus: "completed", threadId: "thr_123", turnId: "turn_456", outputText: "All tests pass." });
     expect(transport.sent.slice(0, 4).map((message) => message.method)).toEqual(["initialize", "initialized", "thread/start", "turn/start"]);
     expect(transport.sent[2]).toMatchObject({ params: { cwd: "/workspace/project", approvalPolicy: "never", sandbox: "workspace-write" } });
-    expect(transport.sent[2]).toMatchObject({ params: { config: { mcp_servers: { "any-harness-runtime": { enabled: true } } } } });
+    expect(transport.sent[2]).toMatchObject({ params: { config: {
+      plugins: { "figma@openai-curated": { enabled: false } },
+      mcp_servers: {
+        figma: { enabled: false },
+        "any-harness-runtime": { enabled: true }
+      }
+    } } });
     expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_123", input: [{ type: "text", text: "Run tests" }] } });
     expect(data.agentSessions[0]).toMatchObject({ protocolSessionId: "thr_123", threadId: "thr_123", turnId: "turn_456", status: "completed" });
     expect(data.agentMessages.find((message) => message.itemId === "msg_1")).toMatchObject({ content: "All tests pass.", phase: "final_answer" });

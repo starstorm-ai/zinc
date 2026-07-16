@@ -25,6 +25,7 @@ const activeExecutionStatuses = new Set(["pending", "ready", "running", "retryin
 export class RunService {
   readonly events = new EventEmitter();
   private readonly pumping = new Set<string>();
+  private readonly pumpRequested = new Set<string>();
 
   constructor(
     private readonly store: StorePort,
@@ -226,6 +227,7 @@ export class RunService {
   }
 
   private schedulePump(runId: string) {
+    this.pumpRequested.add(runId);
     queueMicrotask(() => void this.pump(runId));
   }
 
@@ -233,14 +235,17 @@ export class RunService {
     if (this.pumping.has(runId)) return;
     this.pumping.add(runId);
     try {
-      while (true) {
-        const claimed = await this.claimTokens(runId);
-        if (claimed.length === 0) break;
-        for (const execution of claimed) void this.execute(execution).finally(() => this.schedulePump(runId));
+      while (this.pumpRequested.delete(runId)) {
+        while (true) {
+          const claimed = await this.claimTokens(runId);
+          if (claimed.length === 0) break;
+          for (const execution of claimed) void this.execute(execution).finally(() => this.schedulePump(runId));
+        }
+        await this.reconcileRun(runId);
       }
-      await this.reconcileRun(runId);
     } finally {
       this.pumping.delete(runId);
+      if (this.pumpRequested.has(runId)) queueMicrotask(() => void this.pump(runId));
     }
   }
 
