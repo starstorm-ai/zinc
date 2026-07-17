@@ -1,5 +1,7 @@
 # Agent Runtime Service
 
+> `0.3` 说明：本文的 connector/session/message/tool-call 设计继续有效；Workflow 面向 Agent 的通用 Input/Output Schema、Binding 和状态迁移契约以 `workflow-dataflow.md` 为准。
+
 Runtime MCP 说明：`turn/completed + typed executor outcome + Runtime MCP structured result` 已落地，完整契约见 `runtime-mcp-result.md`。Codex App Server 与 fake connector 均使用 execution-scoped Runtime MCP binding。
 
 ## 1. 状态与依据

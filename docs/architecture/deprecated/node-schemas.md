@@ -1,10 +1,14 @@
 # Node Schemas 技术实现与代码设计
 
+> **Deprecated for target design:** 本文的具体字段只描述当前 DSL `0.2`，不得继续扩展为 `0.3`。新节点统一 Schema、Start/Agent Input/Output 和扩展规则见 `../workflow-dataflow.md`。
+
 日期：2026-07-12
 
 控制节点说明：本文重点是 Agent/Shell schema。If/Parallel/Join/Loop 的 breaking DSL `0.2` schema、outlet 和结构化 region 约束已进入 validator，完整语义见 `control-flow-orchestration.md`。
 
-Agent 结果说明：`result` 配置是当前 breaking DSL `0.2` 契约，旧 `harness` 配置已删除且被 validator 拒绝。完整运行时契约见 `runtime-mcp-result.md`。
+Agent 结果说明：`result` 配置是当前 breaking DSL `0.2` 契约，旧 `harness` 配置已删除且被 validator 拒绝。完整运行时契约见 `../runtime-mcp-result.md`。
+
+下一版本设计：DSL `0.3` 将为所有节点增加 `io.inputSchema`、结构化 `bindings`、`io.outputSchema` 和声明式 `stateWrites`。Start Node 是唯一外部输入边界；Agent 使用通用 `prompt/data/workspace` Input envelope 和可扩展 typed result。完整目标设计见 `../workflow-dataflow.md`，当前代码尚未实现。
 
 ## 1. 定位
 
@@ -317,7 +321,7 @@ interface AgentResultConfig {
 - `outputSchema` 必须是受支持的 JSON Schema 子集，禁止远程 `$ref`。
 - submission disabled 且 evidence 全关闭时不创建 Runtime MCP binding。
 
-Runtime MCP tool、binding、安全和 typed outcome 规则见 `runtime-mcp-result.md`。
+Runtime MCP tool、binding、安全和 typed outcome 规则见 `../runtime-mcp-result.md`。
 
 ### 3.9 AgentNodePermissions
 

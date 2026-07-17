@@ -1,10 +1,12 @@
 # Node Execution 架构
 
+> **Deprecated for target design:** 本文描述当前 DSL `0.2` Executor 代码组织。依赖倒置原则继续保留，但 `0.3` 的 Node Definition、通用 Input/Output Schema 和 typed outcome 以 `../workflow-dataflow.md` 为准。
+
 日期：2026-07-15
 
 控制流扩展：Agent/Shell/Verify 使用本文的 `NodeExecutor`；`if / parallel / join / loop` 不启动外部进程，已使用独立 `ControlNodeHandler` 返回 route/fork/wait/release/iterate outcome。完整契约见 `control-flow-orchestration.md`。
 
-Agent 结果说明：Agent Report CLI 和 Harness 读取已删除；当前使用 `turn/completed + typed executor outcome + Runtime MCP structured result`，详见 `runtime-mcp-result.md`。
+Agent 结果说明：Agent Report CLI 和 Harness 读取已删除；当前使用 `turn/completed + typed executor outcome + Runtime MCP structured result`，详见 `../runtime-mcp-result.md`。
 
 ## 目标
 

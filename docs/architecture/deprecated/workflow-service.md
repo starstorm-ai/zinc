@@ -1,10 +1,14 @@
 # Workflow Service 技术实现与代码设计
 
+> **Deprecated for target design:** 本文只描述当前 DSL `0.2` 实现，用于迁移审计，不再作为新功能设计依据。Workflow `0.3` 的唯一目标契约见 `../workflow-dataflow.md`；新模型由 Start Node 接收外部 payload，顶层不再定义 Workflow Input。
+
 日期：2026-07-15
 
 版本边界：当前 compiler 和 validator 只接受 breaking `schemaVersion: "0.2"`。结构化 If/Parallel/Join/Loop 约束见 `control-flow-orchestration.md`。
 
-Agent 结果边界：DSL `0.2` 删除旧 `harness` 字段，新增 `result` contract 和 Runtime MCP capability 校验，见 `runtime-mcp-result.md`。旧字段不会被归一化兼容，validator 会明确拒绝。
+下一版本设计：typed Node Input/Output、Start Node、Input Binding、统一 JavaScript expression context、纯控制 Token 和 versioned State Snapshot 已形成 breaking DSL `0.3` 目标设计，见 `../workflow-dataflow.md`。该设计尚未落地，当前 Service 不接受 `0.3`，不要把目标结构写入现有 draft。
+
+Agent 结果边界：DSL `0.2` 删除旧 `harness` 字段，新增 `result` contract 和 Runtime MCP capability 校验，见 `../runtime-mcp-result.md`。旧字段不会被归一化兼容，validator 会明确拒绝。
 
 本文档描述当前 `src/main/workflows/workflow-service.ts` 和 `src/main/workflows/workflow-validator.ts` 的实现。历史设计中尚未落地的 repository、template、独立 schema 文件等内容不再作为当前行为描述。
 

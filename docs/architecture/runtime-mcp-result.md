@@ -1,5 +1,7 @@
 # Runtime MCP Structured Result 技术设计
 
+> `0.3` 说明：本文的 `turn/completed + Runtime MCP structured result + typed outcome` 原则继续保留；result 如何组合进 Agent Output 并通过 Binding 传给下游，以 `workflow-dataflow.md` 为准。
+
 日期：2026-07-15
 
 状态：核心实现已完成。旧 Agent Report CLI、report dir 与 NDJSON 路径已删除，不提供兼容层。

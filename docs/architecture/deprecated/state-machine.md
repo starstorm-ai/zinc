@@ -1,5 +1,7 @@
 # State Machine 技术实现与代码设计
 
+> **Deprecated for target design:** 本文描述当前 DSL `0.2` 状态表。纯状态迁移原则继续保留，但 `0.3` 的 Token、Execution、State Snapshot 和原子提交语义以 `../workflow-dataflow.md` 为准。
+
 日期：2026-07-12
 
 当前决策：代码目前使用 `transition.ts` 的纯 transition table，而不是 XState。下一阶段继续保持 State Machine 只约束 Run/Execution/Control Scope 生命周期；workflow 图推进由 token-driven Orchestration Engine 负责。不要把 Parallel/Loop 图本身编码进 XState。完整设计见 `control-flow-orchestration.md`。

@@ -1,5 +1,7 @@
 # AI Orchestrator 编排 App 产品与技术方案
 
+> 架构版本说明：本文的产品目标继续有效，但节点字段和编排运行时细节是早期方案。Workflow DSL `0.3` 的运行时目标见 [Workflow 编排与运行时完整设计](architecture/workflow-dataflow.md)，对应 UI 与 Inspector 目标见 [Workflow UI 与 Inspector 设计](architecture/workflow-ui-design.md)。
+
 日期：2026-07-12
 
 ## 0. 一句话定位
@@ -470,7 +472,7 @@ flowchart TD
 - `budget`: timeout、maxTurns、maxToolCalls、maxOutputBytes、best-effort cost
 - `output`: stdout/stderr、ANSI 清理、expected artifacts
 
-详细 schema 见 [Node Schemas](architecture/node-schemas.md) 和 [Runtime MCP Structured Result](architecture/runtime-mcp-result.md)。
+目标 schema 见 [Workflow 编排与运行时完整设计](architecture/workflow-dataflow.md)；当前 `0.2` Runtime MCP 实现见 [Runtime MCP Structured Result](architecture/runtime-mcp-result.md)。
 
 #### Shell Node
 

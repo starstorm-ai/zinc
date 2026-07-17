@@ -1,5 +1,7 @@
 # Control Flow Orchestration 完整设计
 
+> **Deprecated for target design:** 本文描述已实现的 DSL `0.2` token/scope 状态机，仅用于迁移审计。DSL `0.3` 的唯一目标设计见 `../workflow-dataflow.md`：Token 变为纯控制对象，业务数据只存在于 Node Input、Node Output 和 State Snapshot；该设计尚未实现。
+
 日期：2026-07-15
 
 状态：核心本地编排已实现。`if / parallel / join / loop` 已由统一 token scheduler、持久化 execution/scope/arrival 与独立 `ControlNodeHandler` 驱动。
@@ -488,7 +490,7 @@ sequenceDiagram
 
 Agent 输出必须在事务提交后才能被下游模板读取。
 
-完整 result tool schema、required/optional 规则和崩溃恢复见 `runtime-mcp-result.md`。
+完整 result tool schema、required/optional 规则和崩溃恢复见 `../runtime-mcp-result.md`。
 
 ## 9. If 执行语义
 

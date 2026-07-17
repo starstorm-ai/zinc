@@ -1,10 +1,12 @@
 # Run Service 技术设计
 
+> **Deprecated for target design:** 本文描述当前 DSL `0.2` Run Service。`0.3` 的 Start Node、纯控制 Token、Binding、Input/Output Packet、State Snapshot、原子完成与恢复契约统一见 `../workflow-dataflow.md`。
+
 日期：2026-07-15
 
 控制流说明：`if / parallel / join / loop` 已按 `control-flow-orchestration.md` 落地为 token-driven scheduler，并使用持久化 execution、scope、token 和 join arrival。
 
-Agent 结果说明：Agent Report CLI 与 report file 链路已删除。当前完成链路是 `turn/completed + typed executor outcome + Runtime MCP structured result`，完整契约见 `runtime-mcp-result.md`。
+Agent 结果说明：Agent Report CLI 与 report file 链路已删除。当前完成链路是 `turn/completed + typed executor outcome + Runtime MCP structured result`，完整契约见 `../runtime-mcp-result.md`。
 
 ## 1. 一句话定位
 
