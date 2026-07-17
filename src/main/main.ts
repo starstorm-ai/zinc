@@ -9,7 +9,6 @@ import { ShellRunnerService } from "./shell/shell-runner-service";
 import { NodeExecutorRegistry } from "./nodes/core/node-executor-registry";
 import { AgentNodeExecutor } from "./nodes/agent/agent-node-executor";
 import { ShellNodeExecutor } from "./nodes/shell/shell-node-executor";
-import { createDefaultControlNodeHandlers } from "./nodes/control/control-node-handler";
 import { z } from "zod";
 import type { UiWorkflowGraph } from "../shared/types";
 
@@ -24,8 +23,7 @@ const nodeExecutors = new NodeExecutorRegistry([
   new AgentNodeExecutor(agentService),
   new ShellNodeExecutor(shellService)
 ]);
-const controlNodes = createDefaultControlNodeHandlers();
-const runService = new RunService(store, workflowService, gitService, nodeExecutors, controlNodes);
+const runService = new RunService(store, workflowService, gitService, nodeExecutors);
 
 const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]);
 const workflowNodeDraftSchema = z.object({
@@ -51,7 +49,7 @@ const workflowEdgeDraftSchema = z.object({
   id: z.string().optional(),
   from: z.string(),
   to: z.string(),
-  outlet: z.string().optional()
+  outlet: z.string().default("default")
 });
 const workflowEdgePatchSchema = workflowEdgeDraftSchema.partial();
 
@@ -131,7 +129,7 @@ ipcMain.handle("workflows:export", safeHandle(z.tuple([z.string()]), ([workflowI
 ipcMain.handle("workflows:import", safeHandle(z.tuple([z.unknown()]), ([file]) => workflowService.importWorkflow(file as Parameters<typeof workflowService.importWorkflow>[0])));
 ipcMain.handle(
   "runs:createAndStart",
-  safeHandle(z.tuple([z.object({ workflowId: z.string(), inputJson: z.record(z.unknown()) })]), ([input]) => runService.createAndStart(input))
+  safeHandle(z.tuple([z.object({ workflowId: z.string(), payload: z.unknown() })]), ([input]) => runService.createAndStart({ workflowId: input.workflowId, payload: input.payload as import("../shared/types").JsonValue }))
 );
 ipcMain.handle("runs:list", () => runService.listRuns());
 ipcMain.handle("runs:getGraph", safeHandle(z.tuple([z.string()]), ([runId]) => runService.getRunGraph(runId)));

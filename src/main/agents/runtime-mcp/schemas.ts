@@ -4,9 +4,11 @@ const idempotencyKeySchema = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-
 
 export const submitResultInputSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
-  outcome: z.enum(["success", "partial", "blocked", "failed"]),
+  status: z.enum(["pass", "failure", "partial", "blocked"]),
   summary: z.string().trim().min(1).max(4000),
-  output: z.unknown().optional()
+  result: z.unknown().optional(),
+  error: z.object({ code: z.string().min(1), message: z.string().min(1), retryable: z.boolean() }).optional(),
+  blocking: z.object({ reason: z.string().min(1), requiredAction: z.string().optional() }).optional()
 });
 
 export const registerArtifactInputSchema = z.object({

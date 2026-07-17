@@ -33,6 +33,13 @@ export class RuntimeMcpResultError extends Error {
 export class AgentResultRepository {
   constructor(private readonly store: StorePort) {}
 
+  async hasAcceptedSubmission(bindingId: string) {
+    const data = await this.store.load();
+    return data.agentResultSubmissions.some((item) =>
+      item.bindingId === bindingId && ["accepted", "finalized", "superseded"].includes(item.status)
+    );
+  }
+
   async createBinding(context: ResultBindingContext) {
     await this.store.mutate((data) => {
       const record: AgentRuntimeBindingRecord = {
@@ -66,7 +73,8 @@ export class AgentResultRepository {
       const record: AgentResultSubmissionRecord = {
         id: createId("ars"), bindingId: binding.id, sessionId: context.sessionId, runId: context.runId, nodeId: context.nodeId,
         executionId: context.executionId, idempotencyKey: input.idempotencyKey, revision: nextRevision(data.agentResultSubmissions, binding.id),
-        status: "accepted", outcome: input.outcome, summary: input.summary, outputJson: input.output, payloadHash, createdAt: nowIso()
+        status: "accepted", resultStatus: input.status, summary: input.summary, resultJson: input.result,
+        resultErrorJson: input.error, blockingJson: input.blocking, payloadHash, createdAt: nowIso()
       };
       data.agentResultSubmissions.push(record);
       return record;
@@ -151,9 +159,11 @@ export class AgentResultRepository {
         structuredResult = {
           submissionId: final.id,
           revision: final.revision,
-          outcome: final.outcome!,
+          status: final.resultStatus!,
           summary: final.summary!,
-          output: final.outputJson,
+          result: final.resultJson,
+          error: final.resultErrorJson as AgentStructuredResult["error"],
+          blocking: final.blockingJson as AgentStructuredResult["blocking"],
           submittedAt: final.createdAt
         };
       } else {

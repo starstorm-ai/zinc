@@ -1,34 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
-import type { NodeExecutor } from "./node-executor";
+import type { NodeExecutionContext, NodeExecutor } from "./node-executor";
 import { NodeExecutorRegistry } from "./node-executor-registry";
 
 describe("NodeExecutorRegistry", () => {
-  it("dispatches by node type and cancels each executor once", async () => {
-    const execute = vi.fn(async () => ({ status: "succeeded" as const, output: { ok: true } }));
-    const cancelRun = vi.fn(async () => undefined);
-    const executor: NodeExecutor = { nodeTypes: ["shell", "verify"], execute, cancelRun };
+  it("dispatches a resolved input to the registered executor", async () => {
+    const execute = vi.fn(async () => ({ status: "succeeded" as const, output: { ok: true }, selectedOutlets: ["success"] }));
+    const executor: NodeExecutor = { nodeTypes: ["shell"], execute };
     const registry = new NodeExecutorRegistry([executor]);
     const context = {
-      runId: "run_1",
-      executionId: "nex_1",
-      attempt: 1,
-      scopeId: "scope_1",
-      node: { id: "shell_1", type: "shell" as const, name: "Shell", config: {} },
-      snapshot: {} as never,
-      emit: vi.fn(async () => undefined)
-    };
+      runId: "run", executionId: "execution", attempt: 1, scopeId: "scope", input: { command: "echo" },
+      node: { id: "shell", type: "shell", name: "Shell", config: {}, io: { inputSchema: {}, bindings: [], outputSchema: {} } },
+      snapshot: {} as never, emit: vi.fn(async () => undefined)
+    } satisfies NodeExecutionContext;
 
-    await expect(registry.execute(context)).resolves.toEqual({ status: "succeeded", output: { ok: true } });
-    await registry.cancelRun("run_1", "stop");
-
+    await expect(registry.execute(context)).resolves.toMatchObject({ status: "succeeded", selectedOutlets: ["success"] });
     expect(execute).toHaveBeenCalledWith(context);
-    expect(cancelRun).toHaveBeenCalledOnce();
-    expect(cancelRun).toHaveBeenCalledWith("run_1", "stop");
   });
 
-  it("rejects duplicate node type registrations", () => {
-    const first: NodeExecutor = { nodeTypes: ["agent"], execute: vi.fn() };
-    const second: NodeExecutor = { nodeTypes: ["agent"], execute: vi.fn() };
-    expect(() => new NodeExecutorRegistry([first, second])).toThrow("Duplicate node executor for type: agent");
+  it("returns a typed failure envelope when no executor exists", async () => {
+    const registry = new NodeExecutorRegistry();
+    const result = await registry.execute({ node: { type: "shell" } } as NodeExecutionContext);
+    expect(result).toMatchObject({ status: "failed", output: { status: "failure" }, selectedOutlets: ["failure"] });
   });
 });

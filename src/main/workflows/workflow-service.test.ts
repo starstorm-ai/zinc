@@ -1,85 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyStoreShape, type HarnessStoreShape } from "../store/json-store";
-import { createDefaultWorkflowGraph } from "./default-workflow";
-import { WorkflowService, compileUiGraphToDsl, validateWorkflowDsl } from "./workflow-service";
+import { createMemoryStore, startNode, workflowGraph } from "../testing/runtime-fixtures";
+import { WorkflowService } from "./workflow-service";
 
-describe("workflow validation", () => {
-  it("accepts the blank workflow template", () => {
-    const dsl = compileUiGraphToDsl(createDefaultWorkflowGraph());
-    expect(validateWorkflowDsl(dsl)).toMatchObject({ ok: true, errors: [] });
-  });
-
-  it("rejects an if node without true and false outlets", () => {
-    const graph = createDefaultWorkflowGraph();
-    graph.nodes.push({ id: "gate", type: "if", name: "Gate", config: {}, x: 100, y: 300 });
-    graph.edges.push({ id: "e_start_gate", from: "start", to: "gate" });
-    const validation = validateWorkflowDsl(compileUiGraphToDsl(graph));
-    expect(validation.ok).toBe(false);
-    expect(validation.errors.join("\n")).toContain("if node requires exactly one true and one false outlet");
-  });
-
-  it("manages workflow nodes and edges through the service and publishes DSL", async () => {
+describe("WorkflowService DSL 0.3", () => {
+  it("publishes immutable 0.3 definitions without top-level workflow input", async () => {
     const service = new WorkflowService(createMemoryStore());
-    const workflow = await service.createDraft({ name: "Managed workflow" });
-    await service.addNode(workflow.id, {
-      id: "shell_extra",
-      type: "shell",
-      name: "Extra shell",
-      config: { command: { mode: "argv", command: "node", args: ["--version"] } },
-      x: 100,
-      y: 100
+    const graph = workflowGraph({
+      nodes: [startNode(), { id: "done", type: "report" }],
+      edges: [{ from: "start", to: "done", outlet: "default" }]
     });
-    await service.addEdge(workflow.id, { id: "e_start_extra", from: "start", to: "shell_extra" });
+    const draft = await service.createDraft({ graph });
+    const version = await service.publish(draft.id);
 
-    const version = await service.publish(workflow.id);
-    expect(version.dslJson.nodes.find((node) => node.id === "shell_extra")?.config).toMatchObject({
-      cwdStrategy: "workspaceRoot",
-      command: { command: "node" }
-    });
-    expect(version.dslJson.edges).toContainEqual({ id: "e_start_extra", from: "start", to: "shell_extra", outlet: "default" });
+    expect(version.dslJson.schemaVersion).toBe("0.3");
+    expect(version.dslJson).not.toHaveProperty("inputs");
+    expect(version.dslJson.nodes.every((node) => node.io.inputSchema && node.io.outputSchema)).toBe(true);
   });
 
-  it("rejects a parallel node without declared branches", () => {
-    const graph = createDefaultWorkflowGraph();
-    graph.nodes.push({ id: "fanout", type: "parallel", name: "Fan out", config: { maxConcurrency: 2 }, x: 100, y: 300 });
-    graph.edges.push({ id: "e_start_fanout", from: "start", to: "fanout" });
-    const validation = validateWorkflowDsl(compileUiGraphToDsl(graph));
-    expect(validation.ok).toBe(false);
-    expect(validation.errors.join("\n")).toContain("parallel node requires at least two outgoing branches");
+  it("validates action routes and rejects invalid outlets", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [startNode(), { id: "work", type: "shell" }, { id: "done", type: "report" }],
+      edges: [
+        { from: "start", to: "work", outlet: "default" },
+        { from: "work", to: "done", outlet: "default" }
+      ]
+    });
+    const result = await service.validateGraph(graph);
+    expect(result.ok).toBe(false);
+    expect(result.errors.join("\n")).toContain("outlet default is not valid for shell");
   });
 
-  it("rejects legacy agent harness fields instead of normalizing them away", () => {
-    const graph = createDefaultWorkflowGraph();
-    graph.nodes.push({
-      id: "legacy_agent",
-      type: "agent",
-      name: "Legacy agent",
-      config: {
-        agentProfileId: "fake",
-        harness: { requireReport: true },
-        prompt: { template: "Run", appendHarnessInstructions: true }
-      },
-      x: 100,
-      y: 300
+  it("validates stateWrites channels", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [startNode(), {
+        id: "done", type: "report",
+        io: { stateWrites: [{ channel: "missing", value: { kind: "literal", value: 1 } }] }
+      }],
+      edges: [{ from: "start", to: "done", outlet: "default" }]
     });
-    graph.edges.push({ id: "e_start_agent", from: "start", to: "legacy_agent" });
+    const result = await service.validateGraph(graph);
+    expect(result.errors).toContain("done: stateWrites references unknown channel missing");
+  });
 
-    const validation = validateWorkflowDsl(compileUiGraphToDsl(graph));
+  it("rejects nodes whose required input fields have no binding", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [startNode(), { id: "agent", type: "agent", io: { bindings: [] } }],
+      edges: [{ from: "start", to: "agent", outlet: "default" }]
+    });
+    const result = await service.validateGraph(graph);
+    expect(result.errors).toContain("agent: required input /prompt has no binding");
+  });
 
-    expect(validation.ok).toBe(false);
-    expect(validation.errors.join("\n")).toContain("legacy config.harness is not supported in DSL 0.2");
-    expect(validation.errors.join("\n")).toContain("legacy prompt.appendHarnessInstructions is not supported in DSL 0.2");
+  it("gives a new Agent a prompt binding to the Start task output", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [startNode(), { id: "agent", type: "agent" }],
+      edges: [{ from: "start", to: "agent", outlet: "default" }]
+    });
+    const draft = await service.createDraft({ graph });
+    const agent = draft.draftGraphJson.nodes.find((node) => node.id === "agent");
+    expect(agent?.io.bindings).toContainEqual({
+      target: "/prompt",
+      value: { kind: "template", source: "{{ coalesce(source.output.task, steps[\"start\"].output.task) }}" }
+    });
   });
 });
-
-function createMemoryStore() {
-  const data: HarnessStoreShape = createEmptyStoreShape();
-  return {
-    async load() {
-      return data;
-    },
-    async mutate<T>(fn: (shape: HarnessStoreShape) => T | Promise<T>) {
-      return fn(data);
-    }
-  };
-}

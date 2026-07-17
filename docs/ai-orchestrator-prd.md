@@ -472,7 +472,7 @@ flowchart TD
 - `budget`: timeout、maxTurns、maxToolCalls、maxOutputBytes、best-effort cost
 - `output`: stdout/stderr、ANSI 清理、expected artifacts
 
-目标 schema 见 [Workflow 编排与运行时完整设计](architecture/workflow-dataflow.md)；当前 `0.2` Runtime MCP 实现见 [Runtime MCP Structured Result](architecture/runtime-mcp-result.md)。
+当前 `0.3` schema 见 [Workflow 编排与运行时完整设计](architecture/workflow-dataflow.md)；Runtime MCP 实现见 [Runtime MCP Structured Result](architecture/runtime-mcp-result.md)。
 
 #### Shell Node
 

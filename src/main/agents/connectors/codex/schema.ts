@@ -51,7 +51,7 @@ export const turnSchema = z.object({
   error: z.object({
     message: z.string(),
     codexErrorInfo: z.unknown().optional(),
-    additionalDetails: z.string().optional()
+    additionalDetails: z.string().nullable().optional()
   }).nullable().optional()
 }).passthrough();
 

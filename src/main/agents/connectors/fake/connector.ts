@@ -13,9 +13,9 @@ export interface FakeAgentConnectorOptions {
   emitMcpCall?: boolean;
   submitResult?: boolean;
   structuredResult?: {
-    outcome: "success" | "partial" | "blocked" | "failed";
+    status: "pass" | "failure" | "partial" | "blocked";
     summary: string;
-    output?: unknown;
+    result?: unknown;
   };
 }
 
@@ -84,7 +84,7 @@ export class FakeAgentServerConnector implements AgentServerConnector {
         });
       }
       if (input.runtimeMcp?.tools.includes("submit_result") && this.options.submitResult !== false) {
-        const structured = this.options.structuredResult ?? { outcome: "success" as const, summary: "Fake agent completed the requested work.", output: { ok: true } };
+        const structured = this.options.structuredResult ?? { status: "pass" as const, summary: "Fake agent completed the requested work.", result: { ok: true } };
         const toolInput = { idempotencyKey: "fake-final", ...structured };
         const output = await callRuntimeMcp(input.runtimeMcp, "submit_result", toolInput);
         queue.push({
@@ -115,6 +115,7 @@ export class FakeAgentServerConnector implements AgentServerConnector {
 }
 
 async function callRuntimeMcp(binding: NonNullable<AgentSessionInput["runtimeMcp"]>, name: string, args: Record<string, unknown>) {
+  if (binding.invokeTool) return binding.invokeTool(name, args);
   const client = new Client({ name: "any-harness-fake-agent", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(binding.url), { requestInit: { headers: binding.headers } });
   try {

@@ -5,11 +5,13 @@ import { AgentRuntimeService } from "./agent-runtime-service";
 import { CodexAppServerConnector } from "./connectors/codex/connector";
 import { FakeAgentServerConnector } from "./connectors/fake/connector";
 import { MockCodexTransport } from "./testing/mock-codex-transport";
+import { AgentResultRepository } from "./runtime-mcp/result-repository";
+import { RuntimeMcpService } from "./runtime-mcp/runtime-mcp-service";
 
 describe("AgentRuntimeService", () => {
   it("persists canonical events emitted by the fake connector", async () => {
     const store = createMemoryStore([fakeProfile]);
-    const service = new AgentRuntimeService(store, [new FakeAgentServerConnector({ emitToolCall: true, emitMcpCall: true })]);
+    const service = createService(store, [new FakeAgentServerConnector({ emitToolCall: true, emitMcpCall: true })]);
     const events: Array<{ type: string; role?: string; content?: string }> = [];
 
     const result = await service.runTurn({
@@ -34,7 +36,7 @@ describe("AgentRuntimeService", () => {
       expect.objectContaining({ serverName: "fake-mcp", toolName: "fake_tool", status: "completed" }),
       expect.objectContaining({ serverName: "any-harness-runtime", toolName: "submit_result", status: "completed" })
     ]));
-    expect(result.structuredResult).toMatchObject({ outcome: "success", output: { ok: true } });
+    expect(result.structuredResult).toMatchObject({ status: "pass", result: { ok: true } });
     expect(data.agentResultSubmissions).toEqual([expect.objectContaining({ executionId: "nex_1", status: "finalized" })]);
     expect(data.agentProtocolEvents).toHaveLength(1);
     expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(["protocol", "message", "tool_call", "mcp_call"]));
@@ -45,7 +47,7 @@ describe("AgentRuntimeService", () => {
     const transport = new MockCodexTransport();
     const connector = new CodexAppServerConnector({ transportFactory: () => transport, detectVersion: async () => "codex-cli 0.134.0" });
     const store = createMemoryStore([codexProfile]);
-    const service = new AgentRuntimeService(store, [connector]);
+    const service = createService(store, [connector]);
 
     const result = await service.runTurn({
       runId: "run_2",
@@ -63,15 +65,15 @@ describe("AgentRuntimeService", () => {
     const data = await store.load();
     expect(result).toMatchObject({ processStatus: "completed", threadId: "thr_123", turnId: "turn_456", outputText: "All tests pass." });
     expect(transport.sent.slice(0, 4).map((message) => message.method)).toEqual(["initialize", "initialized", "thread/start", "turn/start"]);
-    expect(transport.sent[2]).toMatchObject({ params: { cwd: "/workspace/project", approvalPolicy: "never", sandbox: "workspace-write" } });
+    expect(transport.sent[2]).toMatchObject({ params: { cwd: "/workspace/project", approvalPolicy: "never", sandbox: "workspace-write", model: "gpt-5.4-mini" } });
     expect(transport.sent[2]).toMatchObject({ params: { config: {
       plugins: { "figma@openai-curated": { enabled: false } },
       mcp_servers: {
-        figma: { enabled: false },
+        figma: { url: "https://mcp.figma.com/mcp", enabled: false },
         "any-harness-runtime": { enabled: true }
       }
     } } });
-    expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_123", input: [{ type: "text", text: "Run tests" }] } });
+    expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_123", input: [{ type: "text", text: "Run tests" }], model: "gpt-5.4-mini" } });
     expect(data.agentSessions[0]).toMatchObject({ protocolSessionId: "thr_123", threadId: "thr_123", turnId: "turn_456", status: "completed" });
     expect(data.agentMessages.find((message) => message.itemId === "msg_1")).toMatchObject({ content: "All tests pass.", phase: "final_answer" });
     expect(data.agentToolCalls).toEqual([expect.objectContaining({ itemId: "cmd_1", status: "completed", name: "npm test" })]);
@@ -80,11 +82,42 @@ describe("AgentRuntimeService", () => {
     expect(JSON.stringify(data.agentProtocolEvents)).not.toContain("Bearer ");
   });
 
+  it("adds one recovery turn when a required Runtime MCP result is missing", async () => {
+    const transport = new MockCodexTransport();
+    const connector = new CodexAppServerConnector({ transportFactory: () => transport, detectVersion: async () => "codex-cli 0.134.0" });
+    const store = createMemoryStore([codexProfile]);
+    const service = createService(store, [connector]);
+
+    const result = await service.runTurn({
+      runId: "run_required",
+      nodeId: "impl",
+      executionId: "nex_required",
+      attempt: 1,
+      profile: codexProfile,
+      prompt: "Return a structured result",
+      cwd: "/workspace/project",
+      timeoutSec: 5,
+      resultContract: resultContract("required"),
+      onEvent: () => undefined
+    });
+
+    const turnStarts = transport.sent.filter((message) => message.method === "turn/start");
+    expect(turnStarts).toHaveLength(2);
+    expect(turnStarts[1]).toMatchObject({ params: { input: [{ type: "text", text: expect.stringContaining("submit_result now") }] } });
+    expect(transport.sent.find((message) => message.method === "thread/start")).toMatchObject({ params: {
+      developerInstructions: expect.stringContaining("A final assistant message is not a valid execution result"),
+      config: { mcp_servers: { "any-harness-runtime": { required: true, enabled_tools: ["submit_result"] } } }
+    } });
+    expect(result).toMatchObject({ processStatus: "completed", turnId: "turn_recovery_1", metadata: { resultRecoveryAttempted: true } });
+    expect(result.structuredResult).toBeUndefined();
+    expect(result.structuredResultDiagnostics).toMatchObject({ acceptedCount: 0, rejectedCount: 0 });
+  });
+
   it("persists and resolves Codex server requests through the active connector session", async () => {
     const transport = new MockCodexTransport(true);
     const connector = new CodexAppServerConnector({ transportFactory: () => transport, detectVersion: async () => "codex-cli 0.134.0" });
     const store = createMemoryStore([codexProfile]);
-    const service = new AgentRuntimeService(store, [connector]);
+    const service = createService(store, [connector]);
     const run = service.runTurn({
       runId: "run_3",
       nodeId: "impl",
@@ -105,6 +138,29 @@ describe("AgentRuntimeService", () => {
     expect((await store.load()).agentServerRequests[0]).toMatchObject({ status: "resolved", responseJson: { decision: "accept" } });
     expect(transport.sent).toContainEqual({ id: 90, result: { decision: "accept" } });
   });
+
+  it("auto-approves only the execution-scoped Runtime MCP elicitation", async () => {
+    const transport = new MockCodexTransport(false, true);
+    const connector = new CodexAppServerConnector({ transportFactory: () => transport, detectVersion: async () => "codex-cli 0.134.0" });
+    const store = createMemoryStore([codexProfile]);
+    const service = createService(store, [connector]);
+
+    await expect(service.runTurn({
+      runId: "run_runtime_mcp_approval",
+      nodeId: "impl",
+      executionId: "nex_runtime_mcp_approval",
+      attempt: 1,
+      profile: codexProfile,
+      prompt: "Submit a result",
+      cwd: "/workspace/project",
+      timeoutSec: 5,
+      resultContract: resultContract("optional"),
+      onEvent: () => undefined
+    })).resolves.toMatchObject({ processStatus: "completed" });
+
+    expect(transport.sent).toContainEqual({ id: 91, result: { action: "accept", content: null, _meta: null } });
+    expect((await store.load()).agentServerRequests).toHaveLength(0);
+  });
 });
 
 const fakeProfile: AgentProfile = {
@@ -122,6 +178,10 @@ function createMemoryStore(agentProfiles: AgentProfile[]) {
     async load() { return data; },
     async mutate<T>(fn: (shape: HarnessStoreShape) => T | Promise<T>) { return fn(data); }
   };
+}
+
+function createService(store: ReturnType<typeof createMemoryStore>, connectors: ConstructorParameters<typeof AgentRuntimeService>[1]) {
+  return new AgentRuntimeService(store, connectors, new RuntimeMcpService(new AgentResultRepository(store), { listen: false }));
 }
 
 function resultContract(submission: "disabled" | "optional" | "required") {

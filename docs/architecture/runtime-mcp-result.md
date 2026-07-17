@@ -130,9 +130,14 @@ Agent 节点要求 structured result，而 connector 不支持 Runtime MCP bindi
 Codex connector 的当前实现：
 
 1. 为本地 Agent session 创建 Runtime MCP binding 和 stdio server descriptor。
-2. 在 `thread/start.config` 的 `mcp_servers` 中注入 `any-harness-runtime` thread-scoped 配置。
-3. 在 `developerInstructions` 中注入简短的 result contract/tool guidance。
+2. 在 `thread/start.config` 的 `mcp_servers` 中注入 `any-harness-runtime` thread-scoped 配置，标记 server required，并只开放当前 contract 启用的工具。
+3. 在 `developerInstructions` 中注入默认 result protocol guidance：每个 required 结果必须调用 `any-harness-runtime.submit_result`，assistant 文本不能替代提交；同时注入 custom result JSON Schema。
 4. 再执行 `turn/start`，持续接收 `mcpToolCall` 和 `turn/completed`。
+5. 若首个 completed turn 没有 accepted submission，在同一 thread 追加一次专用 recovery turn；如果仍未提交，则保留 `AGENT_RESULT_MISSING` 失败语义。
+
+Recovery turn 是 connector 的有界协议修正，不是 workflow retry：它不增加节点 attempt、不生成下游 token，也不重新创建 Runtime MCP binding。最多执行一次，避免模型忽略工具约定时形成无限循环。
+
+App Server 可能把 MCP tool call 转换为 `mcpServer/elicitation/request`。Connector 只对 `serverName` 精确匹配当前 execution-scoped Runtime MCP binding 的请求自动返回 accept；该 server 的 URL、Bearer token 和 enabled tools 都由 Runtime 生成。任何业务 MCP、命令、文件、权限或用户输入请求都不得使用这条自动批准路径。
 
 禁止通过 `config/value/write` 修改全局 Codex 配置，也不依赖 `config/mcpServer/reload` 在并发 session 之间切换 binding；这会产生跨 run 污染和竞态。
 
@@ -227,7 +232,7 @@ Issue 不自动 fail execution。是否失败由 typed executor outcome、验证
 
 ## 7. Agent Node Result Contract
 
-Workflow DSL `0.2` 使用 `result`，删除旧 `harness` 配置：
+Workflow DSL `0.3` 使用 `result`，删除旧 `harness` 配置：
 
 ```ts
 interface AgentResultConfig {
@@ -562,4 +567,4 @@ Runtime MCP 实现位于 `agents/runtime-mcp`，因为它绑定 Agent session �
 9. Scheduler 原子应用 typed outcome 和 token propagation。
 10. 删除旧 CLI 文档、测试、package script 和打包入口。
 
-SQLite runtime schema version `2` 会在首次启动时清理旧 workflow versions、runs、execution 与 agent runtime history；workflow draft 保留，但含旧字段的 draft 会被 DSL `0.2` validator 明确拒绝，必须人工更新后重新发布。
+SQLite runtime schema version `3` 会在首次启动时清理旧 workflow、version、run、execution 与 agent runtime history。含旧字段的数据不做归一化或兼容，必须按 DSL `0.3` 重新创建并发布。

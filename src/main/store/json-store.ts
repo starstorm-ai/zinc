@@ -19,12 +19,15 @@ import type {
   AgentSessionRecord,
   AgentToolCallRecord,
   ControlScopeRecord,
+  DataPacketRecord,
   FlowTokenRecord,
   JoinArrivalRecord,
   NodeExecutionRecord,
   RunEvent,
   RunNodeRecord,
   RunRecord,
+  StateSnapshotRecord,
+  StateUpdateRecord,
   WorkflowRecord,
   WorkflowVersionRecord
 } from "../../shared/types";
@@ -38,6 +41,9 @@ export interface HarnessStoreShape {
   flowTokens: FlowTokenRecord[];
   controlScopes: ControlScopeRecord[];
   joinArrivals: JoinArrivalRecord[];
+  dataPackets: DataPacketRecord[];
+  stateSnapshots: StateSnapshotRecord[];
+  stateUpdates: StateUpdateRecord[];
   events: RunEvent[];
   agentProfiles: AgentProfile[];
   agentSessions: AgentSessionRecord[];
@@ -100,6 +106,15 @@ export const controlScopesTable = sqliteTable("control_scopes", {
 });
 export const joinArrivalsTable = sqliteTable("join_arrivals", {
   id: text("id").primaryKey(), runId: text("run_id").notNull(), scopeId: text("scope_id").notNull(), joinNodeId: text("join_node_id").notNull(), branchId: text("branch_id").notNull(), json: text("json").notNull()
+});
+export const dataPacketsTable = sqliteTable("data_packets", {
+  id: text("id").primaryKey(), runId: text("run_id").notNull(), executionId: text("execution_id").notNull(), port: text("port").notNull(), json: text("json").notNull()
+});
+export const stateSnapshotsTable = sqliteTable("state_snapshots", {
+  id: text("id").primaryKey(), runId: text("run_id").notNull(), scopeId: text("scope_id").notNull(), version: integer("version").notNull(), json: text("json").notNull()
+});
+export const stateUpdatesTable = sqliteTable("state_updates", {
+  id: text("id").primaryKey(), runId: text("run_id").notNull(), scopeId: text("scope_id").notNull(), executionId: text("execution_id").notNull(), channel: text("channel").notNull(), json: text("json").notNull()
 });
 
 export const agentProfilesTable = sqliteTable("agent_profiles", {
@@ -197,6 +212,7 @@ const initialAgentProfiles: AgentProfile[] = [
     appServerArgs: [],
     defaultEnv: {},
     supportedModes: ["oneshot", "interactive"],
+    defaultModel: "gpt-5.4-mini",
     approvalPolicy: "never",
     sandboxMode: "workspace-write",
     networkAccess: false
@@ -212,6 +228,9 @@ const emptyStore = (): HarnessStoreShape => ({
   flowTokens: [],
   controlScopes: [],
   joinArrivals: [],
+  dataPackets: [],
+  stateSnapshots: [],
+  stateUpdates: [],
   events: [],
   agentProfiles: structuredClone(initialAgentProfiles),
   agentSessions: [],
@@ -285,6 +304,9 @@ export class JsonStore {
         flowTokensTable,
         controlScopesTable,
         joinArrivalsTable,
+        dataPacketsTable,
+        stateSnapshotsTable,
+        stateUpdatesTable,
         agentProfilesTable,
         agentSessionsTable,
         agentMessagesTable,
@@ -315,6 +337,9 @@ export class JsonStore {
       CREATE TABLE IF NOT EXISTS flow_tokens (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS control_scopes (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS join_arrivals (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, scope_id TEXT NOT NULL, join_node_id TEXT NOT NULL, branch_id TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS data_packets (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, execution_id TEXT NOT NULL, port TEXT NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS state_snapshots (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, scope_id TEXT NOT NULL, version INTEGER NOT NULL, json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS state_updates (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, scope_id TEXT NOT NULL, execution_id TEXT NOT NULL, channel TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS agent_profiles (id TEXT PRIMARY KEY, type TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, profile_id TEXT NOT NULL, runtime_kind TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS agent_messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL, role TEXT NOT NULL, json TEXT NOT NULL);
@@ -337,6 +362,9 @@ export class JsonStore {
       CREATE INDEX IF NOT EXISTS idx_flow_tokens_run_status ON flow_tokens(run_id, status);
       CREATE INDEX IF NOT EXISTS idx_control_scopes_run_status ON control_scopes(run_id, status);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_join_arrival_unique ON join_arrivals(scope_id, join_node_id, branch_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_data_packet_port ON data_packets(execution_id, port);
+      CREATE INDEX IF NOT EXISTS idx_state_snapshot_run_scope ON state_snapshots(run_id, scope_id, version);
+      CREATE INDEX IF NOT EXISTS idx_state_update_execution ON state_updates(execution_id);
       CREATE INDEX IF NOT EXISTS idx_agent_sessions_run_node ON agent_sessions(run_id, node_id);
       CREATE INDEX IF NOT EXISTS idx_agent_messages_session_sequence ON agent_messages(session_id, sequence);
       CREATE INDEX IF NOT EXISTS idx_agent_tool_calls_session_sequence ON agent_tool_calls(session_id, sequence);
@@ -353,9 +381,10 @@ export class JsonStore {
   private applyBreakingSchemaVersion() {
     const db = this.requireDb();
     const current = db.exec("SELECT value FROM app_meta WHERE key = 'runtime_schema_version'")[0]?.values[0]?.[0];
-    if (String(current ?? "") === "2") return;
+    if (String(current ?? "") === "3") return;
     db.run(`
       DELETE FROM workflow_versions;
+      DELETE FROM workflows;
       DELETE FROM runs;
       DELETE FROM run_nodes;
       DELETE FROM run_events;
@@ -363,6 +392,9 @@ export class JsonStore {
       DELETE FROM flow_tokens;
       DELETE FROM control_scopes;
       DELETE FROM join_arrivals;
+      DELETE FROM data_packets;
+      DELETE FROM state_snapshots;
+      DELETE FROM state_updates;
       DELETE FROM agent_sessions;
       DELETE FROM agent_messages;
       DELETE FROM agent_tool_calls;
@@ -374,7 +406,7 @@ export class JsonStore {
       DELETE FROM agent_result_metrics;
       DELETE FROM agent_result_issues;
       DELETE FROM agent_result_artifacts;
-      INSERT OR REPLACE INTO app_meta (key, value) VALUES ('runtime_schema_version', '2');
+      INSERT OR REPLACE INTO app_meta (key, value) VALUES ('runtime_schema_version', '3');
     `);
   }
 
@@ -389,6 +421,9 @@ export class JsonStore {
     data.flowTokens = this.readJsonRows<FlowTokenRecord>("SELECT json FROM flow_tokens ORDER BY run_id, json_extract(json, '$.createdAt')");
     data.controlScopes = this.readJsonRows<ControlScopeRecord>("SELECT json FROM control_scopes ORDER BY run_id, json_extract(json, '$.createdAt')");
     data.joinArrivals = this.readJsonRows<JoinArrivalRecord>("SELECT json FROM join_arrivals ORDER BY run_id, json_extract(json, '$.arrivedAt')");
+    data.dataPackets = this.readJsonRows<DataPacketRecord>("SELECT json FROM data_packets ORDER BY run_id, json_extract(json, '$.createdAt')");
+    data.stateSnapshots = this.readJsonRows<StateSnapshotRecord>("SELECT json FROM state_snapshots ORDER BY run_id, scope_id, version");
+    data.stateUpdates = this.readJsonRows<StateUpdateRecord>("SELECT json FROM state_updates ORDER BY run_id, json_extract(json, '$.createdAt')");
     data.agentProfiles = this.readJsonRows<AgentProfile>("SELECT json FROM agent_profiles ORDER BY id");
     data.agentSessions = this.readJsonRows<AgentSessionRecord>("SELECT json FROM agent_sessions ORDER BY json_extract(json, '$.createdAt') DESC");
     data.agentMessages = this.readJsonRows<AgentMessageRecord>("SELECT json FROM agent_messages ORDER BY session_id, sequence");
@@ -417,6 +452,9 @@ export class JsonStore {
       db.run("DELETE FROM flow_tokens");
       db.run("DELETE FROM control_scopes");
       db.run("DELETE FROM join_arrivals");
+      db.run("DELETE FROM data_packets");
+      db.run("DELETE FROM state_snapshots");
+      db.run("DELETE FROM state_updates");
       db.run("DELETE FROM agent_profiles");
       db.run("DELETE FROM agent_sessions");
       db.run("DELETE FROM agent_messages");
@@ -454,9 +492,12 @@ export class JsonStore {
         ]);
       }
       for (const execution of data.nodeExecutions) this.upsert("node_executions", ["id", "run_id", "node_id", "status", "json"], [execution.id, execution.runId, execution.workflowNodeId, execution.status, JSON.stringify(execution)]);
-      for (const token of data.flowTokens) this.upsert("flow_tokens", ["id", "run_id", "node_id", "status", "json"], [token.id, token.runId, token.nodeId, token.status, JSON.stringify(token)]);
+      for (const token of data.flowTokens) this.upsert("flow_tokens", ["id", "run_id", "node_id", "status", "json"], [token.id, token.runId, token.targetNodeId, token.status, JSON.stringify(token)]);
       for (const scope of data.controlScopes) this.upsert("control_scopes", ["id", "run_id", "kind", "status", "json"], [scope.id, scope.runId, scope.kind, scope.status, JSON.stringify(scope)]);
       for (const arrival of data.joinArrivals) this.upsert("join_arrivals", ["id", "run_id", "scope_id", "join_node_id", "branch_id", "json"], [arrival.id, arrival.runId, arrival.scopeId, arrival.joinNodeId, arrival.branchId, JSON.stringify(arrival)]);
+      for (const packet of data.dataPackets) this.upsert("data_packets", ["id", "run_id", "execution_id", "port", "json"], [packet.id, packet.runId, packet.executionId, packet.port, JSON.stringify(packet)]);
+      for (const snapshot of data.stateSnapshots) this.upsert("state_snapshots", ["id", "run_id", "scope_id", "version", "json"], [snapshot.id, snapshot.runId, snapshot.scopeId, snapshot.version, JSON.stringify(snapshot)]);
+      for (const update of data.stateUpdates) this.upsert("state_updates", ["id", "run_id", "scope_id", "execution_id", "channel", "json"], [update.id, update.runId, update.scopeId, update.executionId, update.channel, JSON.stringify(update)]);
       for (const profile of data.agentProfiles) this.upsert("agent_profiles", ["id", "type", "json"], [profile.id, profile.type, JSON.stringify(profile)]);
       for (const session of data.agentSessions) {
         this.upsert("agent_sessions", ["id", "run_id", "node_id", "profile_id", "runtime_kind", "status", "json"], [

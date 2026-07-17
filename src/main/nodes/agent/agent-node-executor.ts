@@ -1,148 +1,124 @@
-import type { AgentResultContract } from "../../../shared/types";
-import type { AgentRuntimeEvent } from "../../agents/schemas";
+import type { AgentResultContract, JsonSchema, JsonValue } from "../../../shared/types";
 import type { AgentServicePort } from "../../ports";
 import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
-import { renderNodeTemplate } from "../core/template-renderer";
 
-interface AgentPromptConfig {
-  template?: string;
-  system?: string;
+interface AgentNodeInput {
+  prompt: string;
+  data?: JsonValue;
+  workspace?: { root?: string; mode?: "readOnly" | "workspaceWrite" };
+  metadata?: Record<string, JsonValue>;
 }
 
-const defaultResultContract: AgentResultContract = {
-  submission: "optional",
-  maxBytes: 256_000,
-  allowRevisions: true,
-  evidence: { artifacts: true, metrics: true, issues: true }
-};
+interface AgentActionOutput {
+  status: "pass" | "failure" | "partial" | "blocked";
+  summary: string;
+  result?: JsonValue;
+  error?: { code: string; message: string; retryable: boolean };
+  blocking?: { reason: string; requiredAction?: string };
+  artifacts?: JsonValue[];
+  runtime?: unknown;
+}
 
 export class AgentNodeExecutor implements NodeExecutor {
   readonly nodeTypes = ["agent"] as const;
 
   constructor(private readonly agents: AgentServicePort) {}
 
-  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome> {
-    const { node, snapshot } = context;
-    const profileId = String(node.config.agentProfileId ?? "");
+  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<AgentActionOutput>> {
+    const input = context.input as unknown as AgentNodeInput;
+    const profileId = String(context.node.config.agentProfileId ?? "");
     const profile = (await this.agents.listProfiles()).find((item) => item.id === profileId);
-    if (!profile) return failed("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`);
+    if (!profile) return failure("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`, false);
+    if (!input.prompt?.trim()) return failure("AGENT_PROMPT_REQUIRED", "Resolved Agent input.prompt is required", false);
 
-    const executionMode = String(node.config.executionMode ?? "oneshot") as "oneshot" | "interactive";
-    if (!profile.supportedModes.includes(executionMode)) {
-      return failed("AGENT_MODE_UNSUPPORTED", `Agent profile ${profile.id} does not support ${executionMode} mode`);
-    }
+    const executionMode = String(context.node.config.executionMode ?? "oneshot") as "oneshot" | "interactive";
+    if (!profile.supportedModes.includes(executionMode)) return failure("AGENT_MODE_UNSUPPORTED", `Agent profile ${profile.id} does not support ${executionMode}`, false);
 
-    const promptConfig = (node.config.prompt as AgentPromptConfig | undefined) ?? {};
-    if (!promptConfig.template?.trim()) return failed("AGENT_PROMPT_REQUIRED", "Agent node prompt.template is required");
-    const resultContract = readResultContract(node.config.result);
-    const prompt = buildPrompt(promptConfig, snapshot);
-
+    const resultConfig = (context.node.config.result as Record<string, unknown> | undefined) ?? {};
+    const mode = String(resultConfig.mode ?? "structuredRequired");
+    const resultContract: AgentResultContract = {
+      submission: mode === "textOnly" ? "disabled" : mode === "structuredOptional" ? "optional" : "required",
+      outputSchema: resultConfig.dataSchema as JsonSchema | undefined,
+      maxBytes: 256_000,
+      allowRevisions: true,
+      evidence: { artifacts: true, metrics: true, issues: true }
+    };
     let eventWrites = Promise.resolve();
-    const result = await this.agents.runTurn({
+    const runtime = await this.agents.runTurn({
       runId: context.runId,
-      nodeId: node.id,
+      nodeId: context.node.id,
       executionId: context.executionId,
       attempt: context.attempt,
       profile,
-      prompt,
-      cwd: snapshot.run.workspaceRoot,
-      timeoutSec: readTimeoutSec(node, snapshot.workflow.settings.defaultTimeoutSec),
-      env: readEnv(node.config.env),
+      prompt: input.prompt,
+      cwd: input.workspace?.root || context.snapshot.run.workspaceRoot,
+      timeoutSec: context.node.timeoutSec ?? context.snapshot.workflow.settings.defaultTimeoutSec,
+      env: undefined,
       resultContract,
-      onEvent: (event) => {
-        eventWrites = eventWrites.then(() => context.emit(agentRuntimeEventName(event), event));
-      }
+      onEvent: (event) => { eventWrites = eventWrites.then(() => context.emit(agentEventName(event.type), event)); }
     });
     await eventWrites;
 
-    if (result.processStatus === "canceled") return { status: "canceled", reason: result.errorText, partialOutput: result };
-    if (result.processStatus !== "completed") {
-      const code = result.processStatus === "timed_out" ? "AGENT_TIMEOUT" : "AGENT_PROCESS_FAILED";
-      return { status: "failed", error: { code, message: result.errorText || `Agent exited with ${result.processStatus}` }, retryable: true, partialOutput: result };
+    if (runtime.processStatus === "canceled") {
+      return { status: "canceled", output: systemFailure("AGENT_CANCELED", runtime.errorText || "Agent canceled", false, runtime), selectedOutlets: [] };
     }
-    if (resultContract.submission === "required" && !result.structuredResult) {
-      const rejection = result.structuredResultDiagnostics?.lastRejection;
+    if (runtime.processStatus !== "completed") {
+      const code = runtime.processStatus === "timed_out" ? "AGENT_TIMEOUT" : "AGENT_PROCESS_FAILED";
+      return failure(code, runtime.errorText || `Agent exited with ${runtime.processStatus}`, true, runtime);
+    }
+    if (resultContract.submission === "required" && !runtime.structuredResult) {
+      const rejection = runtime.structuredResultDiagnostics?.lastRejection;
+      return failure(rejection?.code ?? "AGENT_RESULT_MISSING", rejection?.message ?? "Agent completed without a valid Runtime MCP result.", true, runtime);
+    }
+
+    if (!runtime.structuredResult) {
       return {
-        status: "failed",
-        error: rejection ?? { code: "AGENT_RESULT_REQUIRED", message: "Agent completed without a valid structured result." },
-        retryable: true,
-        partialOutput: result
+        status: "succeeded",
+        output: { status: "pass", summary: runtime.outputText || "Agent completed.", result: runtime.outputText, runtime },
+        selectedOutlets: ["success"]
       };
     }
 
-    const reported = result.structuredResult;
-    const output = {
-      runtime: result,
-      processStatus: result.processStatus,
-      agentReportedOutcome: reported?.outcome ?? "unknown",
-      summary: reported?.summary,
-      result: reported?.output,
-      outputText: result.outputText,
-      evidence: result.evidence
+    const report = runtime.structuredResult;
+    const reportStatus = report.status;
+    const output: AgentActionOutput = {
+      status: reportStatus,
+      summary: report.summary,
+      result: report.result as JsonValue | undefined,
+      error: report.error,
+      blocking: report.blocking,
+      artifacts: runtime.evidence?.artifactIds as JsonValue[] | undefined,
+      runtime
     };
-    await context.emit("agent.reported", {
-      processStatus: result.processStatus,
-      agentReportedOutcome: output.agentReportedOutcome,
-      summary: output.summary,
-      submissionId: reported?.submissionId
-    });
-    return { status: "succeeded", output };
-  }
-
-  cancelExecution(executionId: string, reason?: string) {
-    return this.agents.stopExecution(executionId, reason);
-  }
-
-  cancelRun(runId: string, reason?: string) {
-    return this.agents.stopRun(runId, reason);
-  }
-}
-
-function failed(code: string, message: string): NodeExecutionOutcome {
-  return { status: "failed", error: { code, message }, retryable: false };
-}
-
-function buildPrompt(config: AgentPromptConfig, snapshot: NodeExecutionContext["snapshot"]) {
-  return [config.system?.trim(), renderNodeTemplate(config.template ?? "", snapshot).trim()].filter(Boolean).join("\n\n");
-}
-
-function readResultContract(value: unknown): AgentResultContract {
-  const input = value && typeof value === "object" ? value as Partial<AgentResultContract> : {};
-  const evidence: Partial<AgentResultContract["evidence"]> = input.evidence && typeof input.evidence === "object" ? input.evidence : {};
-  return {
-    submission: input.submission ?? defaultResultContract.submission,
-    outputSchema: input.outputSchema,
-    maxBytes: Number(input.maxBytes ?? defaultResultContract.maxBytes),
-    allowRevisions: input.allowRevisions ?? defaultResultContract.allowRevisions,
-    evidence: {
-      artifacts: evidence.artifacts ?? defaultResultContract.evidence.artifacts,
-      metrics: evidence.metrics ?? defaultResultContract.evidence.metrics,
-      issues: evidence.issues ?? defaultResultContract.evidence.issues
+    const policy = (resultConfig.statusPolicy as { partial?: "success" | "failure"; blocked?: "wait" | "failure" } | undefined) ?? {};
+    await context.emit("agent.reported", { status: reportStatus, summary: output.summary, submissionId: report.submissionId });
+    if (reportStatus === "pass" || (reportStatus === "partial" && policy.partial === "success")) {
+      return { status: "succeeded", output, selectedOutlets: ["success"] };
     }
-  };
-}
-
-function readTimeoutSec(node: NodeExecutionContext["node"], defaultTimeoutSec: number) {
-  const budget = node.config.budget as { timeoutSec?: number } | undefined;
-  return Number(node.timeoutSec ?? budget?.timeoutSec ?? defaultTimeoutSec);
-}
-
-function readEnv(value: unknown) {
-  const result: Record<string, string> = {};
-  const entries = Array.isArray(value) ? value as Array<{ name?: string; value?: string; inherit?: boolean }> : [];
-  for (const entry of entries) {
-    if (!entry.name) continue;
-    if (entry.inherit && process.env[entry.name]) result[entry.name] = String(process.env[entry.name]);
-    else if (entry.value !== undefined) result[entry.name] = entry.value;
+    if (reportStatus === "blocked" && policy.blocked !== "failure") {
+      return { status: "waiting", output, reason: "agent_blocked", details: output.blocking, selectedOutlets: [] };
+    }
+    return {
+      status: "failed",
+      output: { ...output, error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary, retryable: reportStatus !== "blocked" } },
+      error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary },
+      retryable: reportStatus !== "blocked",
+      selectedOutlets: ["failure"]
+    };
   }
-  return result;
+
+  cancelExecution(executionId: string, reason?: string) { return this.agents.stopExecution(executionId, reason); }
+  cancelRun(runId: string, reason?: string) { return this.agents.stopRun(runId, reason); }
 }
 
-function agentRuntimeEventName(event: AgentRuntimeEvent) {
-  if (event.type === "protocol") return `agent.protocol.${event.method.replaceAll("/", ".")}`;
-  if (event.type === "result_metric") return "agent.metric.created";
-  if (event.type === "result_issue") return "agent.issue.created";
-  if (event.type === "result_artifact") return "artifact.created";
-  if (event.type === "result_submission") return `agent.result.${event.status}`;
-  return `agent.${event.type.replaceAll("_", ".")}`;
+function systemFailure(code: string, message: string, retryable: boolean, runtime?: unknown): AgentActionOutput {
+  return { status: "failure", summary: message, error: { code, message, retryable }, runtime };
+}
+
+function failure(code: string, message: string, retryable: boolean, runtime?: unknown): NodeExecutionOutcome<AgentActionOutput> {
+  return { status: "failed", output: systemFailure(code, message, retryable, runtime), error: { code, message }, retryable, selectedOutlets: ["failure"] };
+}
+
+function agentEventName(type: string) {
+  return `agent.${type.replaceAll("_", ".")}`;
 }

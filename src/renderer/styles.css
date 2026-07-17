@@ -139,11 +139,7 @@ button.primary:hover {
   min-width: 0;
   min-height: 0;
   position: relative;
-  background:
-    linear-gradient(var(--border) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border) 1px, transparent 1px),
-    var(--bg-sunken);
-  background-size: 24px 24px;
+  background: var(--bg-sunken);
   overflow: hidden;
 }
 
@@ -196,8 +192,8 @@ button.primary:hover {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: var(--shadow-raised);
+  background: var(--bg);
+  box-shadow: none;
 }
 
 .react-flow__minimap {
@@ -230,14 +226,14 @@ button.primary:hover {
   position: relative;
   overflow: visible;
   width: 238px;
-  min-height: 116px;
+  min-height: 72px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
-  box-shadow: var(--shadow-raised);
+  box-shadow: none;
   padding: 12px;
   display: grid;
-  gap: 10px;
+  gap: 0;
   color: var(--text);
   transition:
     border-color 120ms ease,
@@ -247,7 +243,7 @@ button.primary:hover {
 
 .flowNode:hover {
   border-color: var(--focused);
-  box-shadow: 0 0 0 2px #cfe1fd, var(--shadow-overlay);
+  background: var(--bg-sunken);
 }
 
 .flowNode.selected,
@@ -255,9 +251,8 @@ button.primary:hover {
   border-color: var(--brand);
   box-shadow:
     0 0 0 3px var(--brand-subtler),
-    0 8px 12px #1e1f2126,
     0 0 0 1px var(--brand);
-  transform: translateY(-1px);
+  transform: none;
 }
 
 .nodeDeleteBubble {
@@ -291,6 +286,7 @@ button.primary:hover {
 .nodeTitle {
   display: grid;
   min-width: 0;
+  flex: 1 1 auto;
   gap: 1px;
 }
 
@@ -310,11 +306,11 @@ button.primary:hover {
   white-space: nowrap;
 }
 
-.nodeMeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
+.nodeRunState {
+  flex: 0 0 auto;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .glyph {
@@ -482,28 +478,36 @@ button.primary:hover {
 }
 
 .sourceHandle.true,
-.sourceHandle.done {
+.sourceHandle.done,
+.sourceHandle.success,
+.sourceHandle.approved {
   background: rgba(33, 110, 78, 0.08);
 }
 
 .sourceHandle.true::after,
-.sourceHandle.done::after {
+.sourceHandle.done::after,
+.sourceHandle.success::after,
+.sourceHandle.approved::after {
   background: var(--green);
 }
 
-.sourceHandle.false {
+.sourceHandle.false,
+.sourceHandle.failure,
+.sourceHandle.rejected {
   background: rgba(174, 46, 36, 0.08);
 }
 
-.sourceHandle.false::after {
+.sourceHandle.false::after,
+.sourceHandle.failure::after,
+.sourceHandle.rejected::after {
   background: var(--red);
 }
 
-.sourceHandle.loop {
+.sourceHandle.body {
   background: rgba(158, 76, 0, 0.08);
 }
 
-.sourceHandle.loop::after {
+.sourceHandle.body::after {
   background: var(--orange);
 }
 
@@ -515,9 +519,8 @@ button.primary:hover {
   width: 172px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--bg);
   box-shadow: var(--shadow-overlay);
-  backdrop-filter: blur(8px);
   padding: 8px;
 }
 
@@ -601,19 +604,17 @@ button.primary:hover {
   left: 50%;
   top: 14px;
   transform: translateX(-50%);
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
-  justify-content: center;
   gap: 5px;
-  width: min(800px, calc(100% - 440px));
-  min-width: 640px;
-  flex-wrap: nowrap;
+  width: min(680px, calc(100% - 440px));
+  min-width: 560px;
   padding: 7px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--bg);
   box-shadow: var(--shadow-overlay);
-  backdrop-filter: blur(8px);
 }
 
 .dockButton {
@@ -636,13 +637,12 @@ button.primary:hover {
   z-index: 9;
   top: 68px;
   right: 16px;
-  bottom: 204px;
+  bottom: calc(var(--trace-height, 184px) + 84px);
   width: 348px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--bg);
   box-shadow: var(--shadow-overlay);
-  backdrop-filter: blur(8px);
   overflow: auto;
   padding: 16px;
 }
@@ -718,11 +718,12 @@ textarea {
 }
 
 .panel {
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
   background: var(--bg);
-  box-shadow: var(--shadow-raised);
-  padding: 12px;
+  box-shadow: none;
+  padding: 16px 0 0;
   display: grid;
   gap: 10px;
   margin-top: 12px;
@@ -812,6 +813,202 @@ textarea {
   background: var(--red-bg);
 }
 
+.v03Inspector {
+  display: grid;
+  gap: 0;
+}
+
+.modeSwitch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 0 8px;
+  border-radius: 6px;
+  background: var(--bg-neutral);
+}
+
+.modeSwitch.compact {
+  margin: 0;
+}
+
+.modeSwitch button {
+  min-height: 30px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.modeSwitch button.active {
+  background: var(--bg);
+  color: var(--brand);
+  box-shadow: var(--shadow-raised);
+}
+
+.inspectorSection {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.inspectorSection:first-of-type {
+  border-top: 0;
+}
+
+.inspectorSection > header {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.inspectorSection > header strong {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.inspectorSection > header p {
+  margin: 0;
+  color: var(--text-subtlest);
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 400;
+}
+
+.sectionFields {
+  display: grid;
+  gap: 10px;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.taskEditor {
+  min-height: 112px;
+  line-height: 1.5;
+}
+
+.checkLine,
+.fieldRequired {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text-subtle);
+}
+
+.checkLine input,
+.fieldRequired input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.pathSummary {
+  display: flex;
+  gap: 8px;
+}
+
+.pathSummary span {
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: var(--text-subtle);
+  background: var(--bg-neutral);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.pathSummary span.success {
+  color: var(--green);
+  background: var(--green-bg);
+}
+
+.pathSummary span.failure {
+  color: var(--red);
+  background: var(--red-bg);
+}
+
+.bindingList,
+.schemaBuilder {
+  display: grid;
+  gap: 8px;
+}
+
+.bindingRow {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr) 30px;
+  gap: 5px;
+  align-items: center;
+}
+
+.bindingRow input,
+.bindingRow select,
+.schemaField input,
+.schemaField select {
+  min-width: 0;
+  height: 32px;
+  padding: 5px 7px;
+  font-size: 11px;
+}
+
+.bindingTarget {
+  color: var(--brand);
+}
+
+.schemaField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 68px 30px;
+  gap: 5px;
+  align-items: center;
+}
+
+.schemaBuilder.compact .schemaField {
+  grid-template-columns: minmax(0, 1fr) 82px 62px 30px;
+}
+
+.fieldRequired {
+  gap: 4px;
+  font-size: 10px;
+}
+
+.iconTextButton {
+  width: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--text-subtlest);
+}
+
+.secondaryAction {
+  justify-self: start;
+  min-height: 30px;
+  color: var(--brand);
+  font-size: 12px;
+}
+
+.jsonEditor {
+  display: grid;
+  gap: 4px;
+}
+
+.jsonEditor textarea {
+  min-height: 128px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.jsonEditor.invalid textarea {
+  border-color: #fd9891;
+  background: var(--red-bg);
+}
+
+.jsonEditor span {
+  color: var(--red);
+  font-size: 11px;
+}
+
 .runControlToast {
   position: absolute;
   z-index: 12;
@@ -826,9 +1023,8 @@ textarea {
   gap: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--bg);
   box-shadow: var(--shadow-overlay);
-  backdrop-filter: blur(8px);
   padding: 8px;
 }
 
@@ -935,6 +1131,12 @@ body.resizingTrace * {
   justify-content: center;
   gap: 10px;
   color: var(--text-subtlest);
+}
+
+.traceEmpty.traceError {
+  color: var(--red);
+  padding: 16px;
+  text-align: center;
 }
 
 .agentRunDetail {
@@ -1075,6 +1277,144 @@ body.resizingTrace * {
   background: var(--border);
 }
 
+.nodeExecutionDetail {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 12px;
+}
+
+.executionRecord {
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+}
+
+.executionRecord > header {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.executionContext {
+  min-width: 0;
+  margin-left: auto;
+  color: var(--text-subtlest);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.executionPayloads {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.executionPayloads .runtimeValue {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.modalBlanket {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #091e427d;
+}
+
+.runFormDialog {
+  width: min(560px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+.modalHeader,
+.modalActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.modalHeader {
+  border-bottom: 1px solid var(--border);
+}
+
+.modalHeader p {
+  margin: 4px 0 0;
+  color: var(--text-subtlest);
+  font-size: 12px;
+}
+
+.modalHeader .iconButton {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+
+.runFormFields {
+  display: grid;
+  gap: 16px;
+  overflow: auto;
+  padding: 20px;
+}
+
+.runFormField {
+  display: grid;
+  gap: 5px;
+}
+
+.runFieldLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.runFieldLabel b {
+  color: var(--red);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.runFormField small,
+.runFormEmpty {
+  margin: 0;
+  color: var(--text-subtlest);
+  font-weight: 400;
+}
+
+.runFormField textarea.invalid {
+  border-color: var(--red);
+}
+
+.runFormError {
+  border-left: 3px solid var(--red);
+  background: var(--red-bg);
+  color: var(--red);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.modalActions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+}
+
 .terminalStream {
   min-width: 0;
   min-height: 0;
@@ -1208,7 +1548,7 @@ td strong {
     top: auto;
     left: 12px;
     right: 12px;
-    bottom: 92px;
+    bottom: calc(var(--trace-height, 240px) + 92px);
     width: auto;
     max-height: 280px;
   }
@@ -1239,6 +1579,7 @@ td strong {
     width: auto;
     min-width: 0;
     transform: none;
+    display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
     justify-content: flex-start;
@@ -1260,7 +1601,8 @@ td strong {
   }
 
   .inlineFields,
-  .checkGrid {
+  .checkGrid,
+  .executionPayloads {
     grid-template-columns: 1fr;
   }
 }

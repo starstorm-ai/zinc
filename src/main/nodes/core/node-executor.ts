@@ -1,4 +1,4 @@
-import type { RunGraphSnapshot, WorkflowNode, WorkflowNodeType } from "../../../shared/types";
+import type { JsonValue, RunGraphSnapshot, WorkflowNode, WorkflowNodeType } from "../../../shared/types";
 
 export interface NodeExecutionContext {
   runId: string;
@@ -8,6 +8,7 @@ export interface NodeExecutionContext {
   branchId?: string;
   iteration?: number;
   node: WorkflowNode;
+  input: JsonValue;
   snapshot: RunGraphSnapshot;
   emit(type: string, payload: unknown): Promise<void>;
 }
@@ -19,10 +20,10 @@ export interface NodeExecutionError {
 }
 
 export type NodeExecutionOutcome<T = unknown> =
-  | { status: "succeeded"; output: T }
-  | { status: "failed"; error: NodeExecutionError; retryable: boolean; partialOutput?: unknown }
-  | { status: "canceled"; reason?: string; partialOutput?: unknown }
-  | { status: "waiting"; reason: string; details?: unknown };
+  | { status: "succeeded"; output: T; selectedOutlets: string[] }
+  | { status: "failed"; output: T; error: NodeExecutionError; retryable: boolean; selectedOutlets: ["failure"] }
+  | { status: "canceled"; output?: T; error?: NodeExecutionError; selectedOutlets: [] }
+  | { status: "waiting"; output?: T; reason: string; details?: unknown; selectedOutlets: [] };
 
 export interface NodeExecutor {
   readonly nodeTypes: readonly WorkflowNodeType[];

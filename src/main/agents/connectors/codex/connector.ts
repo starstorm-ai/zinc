@@ -68,6 +68,9 @@ export class CodexAppServerConnector implements AgentServerConnector {
     let turnId: string | undefined;
     let finished = false;
     let closing = false;
+    let resultRecoveryAttempted = false;
+    let terminalCheckInProgress = false;
+    const model = input.profile.defaultModel ?? "gpt-5.4-mini";
 
     const finish = (result: AgentRuntimeResult) => {
       if (finished) return;
@@ -100,22 +103,12 @@ export class CodexAppServerConnector implements AgentServerConnector {
           if (event.type === "error") errors.push(event.message);
           queue.push(event);
         }
-        if (notification.method !== "turn/completed") return;
-        const parsed = turnCompletedParamsSchema.safeParse(notification.params);
-        if (!parsed.success) return;
-        const status = parsed.data.turn.status;
-        const errorText = parsed.data.turn.error?.message ?? (errors.join("\n") || undefined);
-        finish({
-          processStatus: status === "completed" ? "completed" : status === "interrupted" ? "canceled" : "failed",
-          protocolSessionId: threadId,
-          threadId,
-          turnId: parsed.data.turn.id,
-          outputText: [...finalMessages.values()].join("\n"),
-          errorText,
-          metadata: { turnStatus: status }
-        });
+        if (notification.method === "turn/completed") void handleTurnCompleted(notification.params);
       },
       handleServerRequest: async (request) => {
+        if (isTrustedRuntimeMcpElicitation(request.method, request.params, input.runtimeMcp?.serverName)) {
+          return parseServerRequestResponse(request.method, { action: "accept", content: null, _meta: null });
+        }
         const requestId = createId("areq");
         const params = request.params as Record<string, unknown>;
         queue.push({
@@ -131,6 +124,69 @@ export class CodexAppServerConnector implements AgentServerConnector {
         return new Promise<unknown>((resolve, reject) => pendingRequests.set(requestId, { method: request.method, resolve, reject }));
       }
     });
+
+    const startTurn = async (text: string) => {
+      if (!threadId) throw new Error("Codex thread is not active.");
+      const turn = turnStartResponseSchema.parse(await client.request("turn/start", {
+        threadId,
+        input: [{ type: "text", text }],
+        cwd: input.workspaceRoot,
+        approvalPolicy: input.profile.approvalPolicy ?? "never",
+        sandboxPolicy: sandboxPolicy(input.profile, input.workspaceRoot),
+        model
+      }));
+      turnId = turn.turn.id;
+    };
+
+    const handleTurnCompleted = async (params: unknown) => {
+      const parsed = turnCompletedParamsSchema.safeParse(params);
+      if (!parsed.success || finished || terminalCheckInProgress) return;
+      terminalCheckInProgress = true;
+      try {
+        const status = parsed.data.turn.status;
+        if (
+          status === "completed" &&
+          input.runtimeMcp?.resultRequired &&
+          input.runtimeMcp.hasAcceptedResult &&
+          !resultRecoveryAttempted &&
+          !(await input.runtimeMcp.hasAcceptedResult())
+        ) {
+          resultRecoveryAttempted = true;
+          terminalCheckInProgress = false;
+          await startTurn([
+            "The required Runtime MCP result is still missing.",
+            "Do not provide another standalone text answer.",
+            `Call ${input.runtimeMcp.serverName}.submit_result now with status, summary, and a schema-compliant result.`,
+            "After the tool succeeds, finish with a brief confirmation."
+          ].join("\n"));
+          return;
+        }
+        const errorText = parsed.data.turn.error?.message ?? (errors.join("\n") || undefined);
+        finish({
+          processStatus: status === "completed" ? "completed" : status === "interrupted" ? "canceled" : "failed",
+          protocolSessionId: threadId,
+          threadId,
+          turnId: parsed.data.turn.id,
+          outputText: [...finalMessages.values()].join("\n"),
+          errorText,
+          metadata: { turnStatus: status, resultRecoveryAttempted }
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        queue.push({ type: "error", message, threadId, turnId, ts: nowIso() });
+        finish({
+          processStatus: "failed",
+          protocolSessionId: threadId,
+          threadId,
+          turnId,
+          outputText: [...finalMessages.values()].join("\n"),
+          errorText: message,
+          metadata: { resultRecoveryAttempted }
+        });
+      } finally {
+        terminalCheckInProgress = false;
+      }
+    };
 
     const close = async () => {
       if (closing) return;
@@ -162,7 +218,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
       });
       client.notify("initialized", {});
       const thread = threadStartResponseSchema.parse(await client.request("thread/start", {
-        model: input.profile.defaultModel ?? null,
+        model,
         cwd: input.workspaceRoot,
         approvalPolicy: input.profile.approvalPolicy ?? "never",
         sandbox: input.profile.sandboxMode ?? "workspace-write",
@@ -171,15 +227,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
         config: threadConfig(input.profile, input.runtimeMcp)
       }));
       threadId = thread.thread.id;
-      const turn = turnStartResponseSchema.parse(await client.request("turn/start", {
-        threadId,
-        input: [{ type: "text", text: input.prompt }],
-        cwd: input.workspaceRoot,
-        approvalPolicy: input.profile.approvalPolicy ?? "never",
-        sandboxPolicy: sandboxPolicy(input.profile, input.workspaceRoot),
-        model: input.profile.defaultModel ?? null
-      }));
-      turnId = turn.turn.id;
+      await startTurn(input.prompt);
     } catch (error) {
       signal.removeEventListener("abort", abort);
       await close();
@@ -232,6 +280,7 @@ function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runt
       ...configuredMcpServers,
       figma: {
         ...figmaMcpServer,
+        url: typeof figmaMcpServer.url === "string" ? figmaMcpServer.url : "https://mcp.figma.com/mcp",
         enabled: false
       }
     }
@@ -244,7 +293,9 @@ function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runt
       [runtimeMcp.serverName]: {
         url: runtimeMcp.url,
         http_headers: runtimeMcp.headers,
-        enabled: true
+        enabled: true,
+        required: true,
+        enabled_tools: runtimeMcp.tools
       }
     }
   };
@@ -252,6 +303,11 @@ function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runt
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function isTrustedRuntimeMcpElicitation(method: string, params: unknown, runtimeServerName: string | undefined) {
+  if (method !== "mcpServer/elicitation/request" || !runtimeServerName) return false;
+  return asRecord(params).serverName === runtimeServerName;
 }
 
 function sandboxPolicy(profile: AgentProfile, workspaceRoot: string) {

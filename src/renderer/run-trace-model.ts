@@ -1,5 +1,5 @@
 import type { Message as SemiMessage } from "@douyinfe/semi-ui/lib/es/aiChatDialogue";
-import type { RunEvent } from "../shared/types";
+import type { RunEvent, RunGraphSnapshot } from "../shared/types";
 
 type OrderedSemiMessage = SemiMessage & { sequence: number; content: NonNullable<SemiMessage["content"]> };
 
@@ -113,6 +113,16 @@ export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMess
     .filter((message) => typeof message.content === "string" || message.content.length > 0)
     .sort((a, b) => a.sequence - b.sequence)
     .map(({ sequence: _sequence, ...message }) => message);
+}
+
+export function buildAgentInputDialogue(graph: RunGraphSnapshot, nodeId: string): SemiMessage[] {
+  const hasUserMessage = graph.events.some((event) => event.nodeId === nodeId && event.type === "agent.message" && asRecord(event.payload).role === "user");
+  if (hasUserMessage) return [];
+  const execution = [...graph.executions].reverse().find((item) => item.workflowNodeId === nodeId);
+  const packet = execution ? graph.packets.find((item) => item.id === execution.inputPacketId) : undefined;
+  const prompt = asRecord(packet?.valueJson).prompt;
+  if (typeof prompt !== "string" || !prompt.trim()) return [];
+  return [{ id: `agent-input-${execution?.id ?? nodeId}`, role: "user", content: prompt, status: "completed", createdAt: Date.parse(execution?.createdAt ?? graph.run.createdAt) }];
 }
 
 export function collectShellOutput(events: RunEvent[], nodeId: string) {

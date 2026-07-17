@@ -31,11 +31,60 @@ export type WorkflowNodeType =
   | "report"
   | "verify";
 
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+export type JsonSchema = Record<string, unknown>;
+
+export type BindingValue =
+  | { kind: "literal"; value: JsonValue }
+  | { kind: "path"; source: string }
+  | { kind: "expression"; language: "javascript"; source: string }
+  | { kind: "template"; source: string }
+  | { kind: "default" };
+
+export interface FieldBinding {
+  target: string;
+  value: BindingValue;
+  optional?: boolean;
+}
+
+export interface StateWriteBinding {
+  channel: string;
+  value: BindingValue;
+  when?: { language: "javascript"; source: string };
+  applyOn?: Array<"success" | "failure">;
+}
+
+export interface NodeIoContract {
+  inputSchema: JsonSchema;
+  bindings: FieldBinding[];
+  outputSchema: JsonSchema;
+  stateWrites?: StateWriteBinding[];
+}
+
+export interface StateChannelContract {
+  schema: JsonSchema;
+  initial?: JsonValue;
+  scope: "run" | "controlScope";
+  reducer:
+    | { kind: "replace" }
+    | { kind: "append"; input: "item" | "items" }
+    | { kind: "sum" }
+    | { kind: "min" | "max" }
+    | { kind: "mergeObject"; collision: "reject" | "first" | "last" }
+    | { kind: "setByKey"; key: string; collision: "reject" | "first" | "last" };
+}
+
+export interface WorkflowStateContract {
+  channels: Record<string, StateChannelContract>;
+}
+
 export interface WorkflowNode {
   id: string;
   type: WorkflowNodeType;
   name: string;
   config: Record<string, unknown>;
+  io: NodeIoContract;
   timeoutSec?: number;
   retry?: {
     maxAttempts: number;
@@ -50,14 +99,14 @@ export interface WorkflowEdge {
   id: string;
   from: string;
   to: string;
-  outlet?: "default" | "true" | "false" | string;
+  outlet: string;
 }
 
 export interface WorkflowDsl {
-  schemaVersion: "0.2";
+  schemaVersion: "0.3";
   id: string;
   name: string;
-  inputs: Record<string, { type: string; required?: boolean; default?: unknown }>;
+  state?: WorkflowStateContract;
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
   settings: {
@@ -72,7 +121,7 @@ export interface UiWorkflowGraph {
   name: string;
   nodes: Array<WorkflowNode & { x: number; y: number }>;
   edges: WorkflowEdge[];
-  inputs: WorkflowDsl["inputs"];
+  state?: WorkflowStateContract;
   settings: WorkflowDsl["settings"];
 }
 
@@ -109,7 +158,7 @@ export interface RunRecord {
   workflowId: string;
   workflowVersionId: string;
   status: RunStatus;
-  inputJson: Record<string, unknown>;
+  startPayloadJson: JsonValue;
   workspaceRoot: string;
   createdAt: string;
   startedAt?: string;
@@ -157,6 +206,9 @@ export interface RunGraphSnapshot {
   tokens: FlowTokenRecord[];
   scopes: ControlScopeRecord[];
   joinArrivals: JoinArrivalRecord[];
+  packets: DataPacketRecord[];
+  stateSnapshots: StateSnapshotRecord[];
+  stateUpdates: StateUpdateRecord[];
 }
 
 export type NodeExecutionStatus =
@@ -175,12 +227,18 @@ export interface NodeExecutionRecord {
   id: string;
   runId: string;
   workflowNodeId: string;
-  inputTokenId: string;
+  inputTokenId?: string;
+  inputPacketId: string;
+  outputPacketId?: string;
   activationKey: string;
   scopeId: string;
   branchId?: string;
   iteration?: number;
   attempt: number;
+  stateSnapshotId: string;
+  outputStateSnapshotId?: string;
+  selectedOutlets?: string[];
+  failureDisposition?: "routed" | "unhandled";
   status: NodeExecutionStatus;
   outputJson?: unknown;
   errorJson?: unknown;
@@ -194,18 +252,56 @@ export type FlowTokenStatus = "available" | "claimed" | "consumed" | "canceled";
 export interface FlowTokenRecord {
   id: string;
   runId: string;
-  nodeId: string;
+  workflowVersionId: string;
+  targetNodeId: string;
   scopeId: string;
   branchId?: string;
-  iteration?: number;
-  sourceExecutionId?: string;
-  edgeId?: string;
+  loopIteration?: number;
+  sourceExecutionId: string;
+  sourceOutlet: string;
+  edgeId: string;
+  stateSnapshotId: string;
   status: FlowTokenStatus;
   attempt: number;
   claimedByExecutionId?: string;
   createdAt: string;
   claimedAt?: string;
   consumedAt?: string;
+}
+
+export interface DataPacketRecord {
+  id: string;
+  runId: string;
+  executionId: string;
+  scopeId: string;
+  port: "nodeInput" | "nodeOutput";
+  valueJson: JsonValue;
+  schemaHash: string;
+  metadataJson?: Record<string, JsonValue>;
+  createdAt: string;
+}
+
+export interface StateSnapshotRecord {
+  id: string;
+  runId: string;
+  scopeId: string;
+  version: number;
+  valueJson: Record<string, JsonValue>;
+  parentSnapshotId?: string;
+  createdByExecutionId?: string;
+  createdAt: string;
+}
+
+export interface StateUpdateRecord {
+  id: string;
+  runId: string;
+  scopeId: string;
+  executionId: string;
+  channel: string;
+  valueJson: JsonValue;
+  previousSnapshotId: string;
+  nextSnapshotId: string;
+  createdAt: string;
 }
 
 export type ControlScopeKind = "root" | "parallel" | "loop";
@@ -235,6 +331,7 @@ export interface JoinArrivalRecord {
   branchId: string;
   tokenId: string;
   sourceExecutionId?: string;
+  stateSnapshotId: string;
   status: "succeeded" | "failed" | "canceled";
   outputJson?: unknown;
   arrivedAt: string;
@@ -385,7 +482,7 @@ export interface AgentServerRequestRecord {
   resolvedAt?: string;
 }
 
-export type AgentReportedOutcome = "success" | "partial" | "blocked" | "failed" | "unknown";
+export type AgentReportedOutcome = "pass" | "failure" | "partial" | "blocked" | "unknown";
 
 export interface AgentResultContract {
   submission: "disabled" | "optional" | "required";
@@ -402,9 +499,11 @@ export interface AgentResultContract {
 export interface AgentStructuredResult {
   submissionId: string;
   revision: number;
-  outcome: Exclude<AgentReportedOutcome, "unknown">;
+  status: Exclude<AgentReportedOutcome, "unknown">;
   summary: string;
-  output?: unknown;
+  result?: unknown;
+  error?: { code: string; message: string; retryable: boolean };
+  blocking?: { reason: string; requiredAction?: string };
   submittedAt: string;
 }
 
@@ -442,9 +541,11 @@ export interface AgentResultSubmissionRecord {
   idempotencyKey: string;
   revision: number;
   status: AgentResultSubmissionStatus;
-  outcome?: Exclude<AgentReportedOutcome, "unknown">;
+  resultStatus?: Exclude<AgentReportedOutcome, "unknown">;
   summary?: string;
-  outputJson?: unknown;
+  resultJson?: unknown;
+  resultErrorJson?: unknown;
+  blockingJson?: unknown;
   payloadHash: string;
   errorJson?: unknown;
   createdAt: string;

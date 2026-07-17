@@ -1,6 +1,6 @@
 # Deprecated Architecture Documents
 
-本目录保存 DSL `0.2` 及更早实现的架构记录，仅用于迁移、审计和理解当前尚未替换的代码。
+本目录保存 DSL `0.2` 及更早实现的架构记录，仅用于迁移和审计历史设计。
 
 新的 Workflow 编排、Node Schema、Token、Binding、State Snapshot、执行与恢复设计统一以 [`workflow-dataflow.md`](../workflow-dataflow.md) 为准。
 

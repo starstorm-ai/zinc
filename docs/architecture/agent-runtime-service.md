@@ -111,6 +111,8 @@ stderr 只作为 transport diagnostic，绝不参与 JSONL 解析。
 
 当前不启用 `experimentalApi`。稳定路径之外的方法必须显式设计和测试后才能开启。
 
+`model` 由 Agent Profile 显式提供，不继承用户全局 Codex 默认值。内置 `codex-default` 与旧 profile 的空值 fallback 当前使用已通过真实 E2E 的 `gpt-5.4-mini`，避免本机 CLI 版本与全局新模型不兼容时让 Workflow 随环境漂移。
+
 `thread/start.config` 是 execution thread 的隔离边界。Connector 会合并 profile 的 thread config、注入 `any-harness-runtime`，并显式关闭 Any Harness workflow 未声明且会触发外部认证的继承插件。当前同时设置 `plugins."figma@openai-curated".enabled=false` 与 `mcp_servers.figma.enabled=false`，覆盖插件选择和解析后的 MCP server 两层，避免无关的 Figma OAuth/MCP 启动失败污染 Agent stderr；这些覆盖只作用于 Any Harness 创建的 thread，不修改用户全局 Codex 配置。
 
 ### 4.3 Cancellation And Steering
@@ -140,8 +142,11 @@ Connector 为请求生成本地 `requestId`，Runtime Service 写入 `agent_serv
 - `submit_result` 只保存 candidate structured result。
 - `turn/completed` 后 Runtime Service 关闭 binding，读取最后一个 accepted revision，并随 `AgentRuntimeResult` 返回。
 - Connector 不支持动态 Runtime MCP binding 时，required result 节点在启动前 fail fast。
+- Runtime 自动向 `thread/start.developerInstructions` 注入默认协议提示词。启用 required structured result 时，提示词明确要求每个最终结果都调用 `any-harness-runtime.submit_result`，且单独的 assistant 文本不构成合法节点结果；用户在 Inspector 中只需填写业务 Prompt。
+- Codex 对 MCP tool call 发出的 elicitation 仅在 `serverName` 精确匹配当前 execution 的 `any-harness-runtime` binding 时自动接受。命令、文件、权限、用户输入和其他 MCP server 请求仍进入人工审批队列。
+- 首个 `turn/completed` 到达但仍无 accepted submission 时，Connector 在同一 thread 内追加且只追加一次 result recovery turn，专门要求补交 Runtime MCP 结果。第二轮仍缺失时正常结束 Runtime session，由 Agent executor 产生 `AGENT_RESULT_MISSING`，不无限重试，也不解析文本兜底。
 
-`codex-cli 0.134.0` 的生成 schema 提供 `thread/start.config`、`thread/start.developerInstructions` 和 `turn/start.outputSchema`。Codex connector 通过 thread-scoped `config.mcp_servers` 注入 Runtime MCP，不写全局 config；`outputSchema` 只可作为 final message 约束，不能替代 Runtime MCP submission 或 typed outcome。
+`codex-cli 0.134.0` 的生成 schema 提供 `thread/start.config`、`thread/start.developerInstructions` 和 `turn/start.outputSchema`。Codex connector 通过 thread-scoped `config.mcp_servers` 注入 Runtime MCP，并设置 `required: true` 与契约对应的 `enabled_tools`，不写全局 config；`outputSchema` 只可作为 final message 约束，不能替代 Runtime MCP submission 或 typed outcome。
 
 详细 tool schema、幂等、安全和恢复语义见 `runtime-mcp-result.md`。
 

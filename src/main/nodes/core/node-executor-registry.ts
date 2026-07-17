@@ -42,5 +42,11 @@ export class NodeExecutorRegistry implements NodeExecutorPort {
 }
 
 function failed(code: string, message: string, retryable: boolean, details?: unknown): NodeExecutionOutcome {
-  return { status: "failed", error: { code, message, details }, retryable };
+  return {
+    status: "failed",
+    output: { status: "failure", summary: message, error: { code, message, retryable } },
+    error: { code, message, details },
+    retryable,
+    selectedOutlets: ["failure"]
+  };
 }

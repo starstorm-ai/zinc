@@ -9,6 +9,7 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
+import type { JsonValue } from "../shared/types";
 import type { HarnessStoreShape } from "./store/json-store";
 import type { AgentTurnInput, AgentTurnResult } from "./agents/agent-runtime-service";
 import type { ShellRunInput, ShellRunResult } from "./shell/core/types";
@@ -82,7 +83,7 @@ export interface ShellRunnerPort {
 }
 
 export interface RunServicePort {
-  createAndStart(input: { workflowId: string; inputJson: Record<string, unknown> }): Promise<RunRecord>;
+  createAndStart(input: { workflowId: string; payload: JsonValue }): Promise<RunRecord>;
   listRuns(): Promise<RunRecord[]>;
   getRunGraph(runId: string): Promise<RunGraphSnapshot>;
   retryNode(runId: string, nodeId: string): Promise<void>;

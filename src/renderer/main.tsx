@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AIChatDialogue, Tag } from "@douyinfe/semi-ui";
-import { IconCode, IconFolderOpen, IconServer, IconTerminal, IconUser, IconWrench } from "@douyinfe/semi-icons";
+import { IconClose, IconCode, IconFolderOpen, IconServer, IconTerminal, IconUser, IconWrench } from "@douyinfe/semi-icons";
 import {
   Background,
   Controls,
@@ -22,6 +22,8 @@ import {
 import "@xyflow/react/dist/style.css";
 import type {
   AgentProfile,
+  JsonSchema,
+  JsonValue,
   RunEvent,
   RunGraphSnapshot,
   RunRecord,
@@ -31,7 +33,8 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
-import { buildAgentDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
+import { buildAgentDialogue, buildAgentInputDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
+import { NodeInspectorV03 } from "./node-inspector-v03";
 import "./styles.css";
 
 type AgentDetection = { profile: AgentProfile; installed: boolean; modes: string[] };
@@ -42,6 +45,7 @@ type WorkflowFlowNodeData = {
   nodeType: WorkflowNodeType;
   status?: string;
   badges: string[];
+  outlets: string[];
   pendingSource?: { nodeId: string; handleId: string };
   deletable: boolean;
   onDelete: (nodeId: string) => void;
@@ -62,18 +66,10 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     name: "Agent node",
     description: "Define role, model, instructions",
     config: {
-      agentProfileId: "",
+      agentProfileId: "codex-default",
       executionMode: "oneshot",
-      prompt: { template: "Handle {{ inputs.task }}", system: "Prefer small, verified changes.", renderMode: "markdown" },
-      context: { includeRepoSummary: true, includeGitDiff: true, includeChangedFiles: true, includePreviousNodeOutputs: [], includeArtifacts: [], maxContextBytes: 64000 },
-      mcp: { enabled: false, servers: [], toolPolicy: { default: "deny", requireApprovalFor: ["write_file", "run_command"], deny: [] } },
-      skills: { enabled: false, injectionMode: "prompt", skills: [] },
-      result: { submission: "optional", maxBytes: 256000, allowRevisions: true, evidence: { artifacts: true, metrics: true, issues: true } },
-      permissions: { readFiles: true, writeFiles: true, runShell: true, network: false, mcpTools: false, destructiveCommands: "ask" },
-      budget: { timeoutSec: 1800, maxTurns: 12, maxToolCalls: 40, maxOutputBytes: 256000 },
-      output: { captureStdout: true, captureStderr: true, stripAnsi: true, parseJson: false, expectedArtifacts: [] },
-      workspace: { mode: "inherit", cleanBeforeRun: false },
-      env: []
+      result: { mode: "structuredRequired", dataSchema: { type: "object", additionalProperties: true }, statusPolicy: { partial: "failure", blocked: "wait" } },
+      permissions: { network: false }
     }
   },
   {
@@ -81,32 +77,24 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     name: "Shell node",
     description: "Run a scoped command",
     config: {
-      shell: { kind: "bash" },
-      command: { mode: "argv", command: "node", args: ["--version"] },
-      cwdStrategy: "workspaceRoot",
-      env: [],
-      output: { maxOutputBytes: 256000, stripAnsi: true, parseJson: false },
-      success: { successExitCodes: [0] },
-      permissions: { requiresApproval: false, destructiveCommands: "ask", network: false, writeFiles: false, gitWrite: false },
-      artifacts: []
+      output: { maxOutputBytes: 256000, stripAnsi: true, parse: "text" },
+      successPolicy: { exitCodes: [0], failOnStderr: false },
+      permissions: { requiresApproval: false, destructiveCommands: "ask" }
     }
   },
-  { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { maxConcurrency: 2, failPolicy: "waitAll", joinId: "" } },
+  { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { branches: ["branch-1", "branch-2"], maxConcurrency: 2, failPolicy: "waitAll", joinId: "" } },
   { type: "join", name: "Join node", description: "Wait for branches", config: { mode: "parallel", waitFor: "all", gatewayId: "" } },
-  { type: "if", name: "If node", description: "Route by condition", config: { expression: "nodes.verify.verificationStatus == 'passed'" } },
-  { type: "loop", name: "Loop node", description: "Retry until condition", config: { condition: "nodes.verify.verificationStatus == 'failed'", maxIterations: 3 } },
+  { type: "if", name: "If node", description: "Route by condition", config: { condition: { mode: "expression", expression: { language: "javascript", source: "input.enabled === true" } } } },
+  { type: "loop", name: "Loop node", description: "Repeat a bounded region", config: { mode: "while", condition: { language: "javascript", source: "false" }, maxIterations: 3, onLimit: "fail" } },
   { type: "approval", name: "Approval node", description: "Pause for decision", config: { message: "Approve this step?", options: ["approved", "rejected"] } },
   {
     type: "verify",
     name: "Verify node",
     description: "Assert output quality",
     config: {
-      shell: { kind: "bash" },
-      command: { mode: "argv", command: "node", args: ["--version"] },
-      cwdStrategy: "workspaceRoot",
-      output: { maxOutputBytes: 256000, stripAnsi: true },
-      success: { successExitCodes: [0], verificationStatus: "passed" },
-      permissions: { requiresApproval: false, destructiveCommands: "ask", network: false, writeFiles: false, gitWrite: false }
+      output: { maxOutputBytes: 256000, stripAnsi: true, parse: "text" },
+      successPolicy: { exitCodes: [0], failOnStderr: false },
+      permissions: { requiresApproval: false, destructiveCommands: "ask" }
     }
   },
   { type: "report", name: "Report node", description: "Write final artifact", config: { title: "Run Summary" } }
@@ -125,11 +113,13 @@ function App() {
   const [selectedRunId, setSelectedRunId] = useState("");
   const [runGraph, setRunGraph] = useState<RunGraphSnapshot | null>(null);
   const [agents, setAgents] = useState<AgentDetection[]>([]);
-  const [task, setTask] = useState("");
-  const [repoPath, setRepoPath] = useState("");
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [runPayload, setRunPayload] = useState<Record<string, JsonValue>>({});
+  const [runError, setRunError] = useState("");
   const [exportText, setExportText] = useState("");
   const [dslText, setDslText] = useState("");
   const [traceHeight, setTraceHeight] = useState(readStoredTraceHeight);
+  const inspectorRef = useRef<HTMLElement>(null);
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
@@ -145,6 +135,10 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem(traceHeightStorageKey, String(traceHeight));
   }, [traceHeight]);
+
+  useEffect(() => {
+    inspectorRef.current?.scrollTo({ top: 0 });
+  }, [selectedWorkflowId, selectedNodeId, selectedEdgeId]);
 
   useEffect(() => {
     const constrainTraceHeight = () => setTraceHeight((height) => clampTraceHeight(height));
@@ -211,7 +205,6 @@ function App() {
     setSelectedNodeIds([]);
     setSelectedEdgeId("");
     setValidation(null);
-    setRepoPath(String(fresh.draftGraphJson.inputs.repoPath?.default ?? ""));
     setVersions((await window.anyHarness.listWorkflowVersions(fresh.id)) as WorkflowVersionRecord[]);
   }
 
@@ -257,18 +250,30 @@ function App() {
     await loadWorkflows(graph.id);
   }
 
-  async function startRun() {
-    if (!selectedWorkflowId) return;
-    await saveDraft();
-    const run = (await window.anyHarness.createAndStartRun({ workflowId: selectedWorkflowId, inputJson: { task, repoPath } })) as RunRecord;
-    setSelectedRunId(run.id);
-    await loadRuns();
-    await refreshRunState(run.id);
+  function openRunDialog() {
+    if (!graph) return;
+    const start = graph.nodes.find((node) => node.type === "start");
+    setRunPayload(buildInitialRunPayload(start?.io.inputSchema ?? {}));
+    setRunError("");
+    setRunDialogOpen(true);
   }
 
-  async function selectRepoDirectory() {
-    const selected = await window.anyHarness.selectDirectory(repoPath);
-    if (selected) setRepoPath(selected);
+  async function startRun(payload: Record<string, JsonValue>) {
+    if (!selectedWorkflowId) return;
+    try {
+      await saveDraft();
+      const run = (await window.anyHarness.createAndStartRun({ workflowId: selectedWorkflowId, payload })) as RunRecord;
+      setRunDialogOpen(false);
+      setSelectedRunId(run.id);
+      await loadRuns();
+      await refreshRunState(run.id);
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function selectRepoDirectory(currentPath: string) {
+    return (await window.anyHarness.selectDirectory(currentPath)) ?? "";
   }
 
   async function stepFromSelection() {
@@ -326,6 +331,7 @@ function App() {
       type: template.type,
       name: template.name,
       config: structuredClone(template.config),
+      io: createNodeIo(template.type),
       x: 72 + column * 292,
       y: 108 + row * 176
     };
@@ -356,13 +362,29 @@ function App() {
   }
 
   function updateSelectedNodeConfig(patch: Record<string, unknown>) {
-    if (!selectedNode) return;
-    updateSelectedNode({ config: { ...selectedNode.config, ...patch } });
+    if (!selectedNode || !graph) return;
+    const previousBranches = Array.isArray(selectedNode.config.branches) ? selectedNode.config.branches.map(String) : [];
+    const nextBranches = Array.isArray(patch.branches) ? patch.branches.map(String) : undefined;
+    let nodes = graph.nodes.map((node) => node.id === selectedNode.id ? { ...node, config: { ...node.config, ...patch } } : node);
+    if (selectedNode.type === "parallel" && typeof patch.joinId === "string" && patch.joinId) {
+      nodes = nodes.map((node) => node.id === patch.joinId ? { ...node, config: { ...node.config, gatewayId: selectedNode.id } } : node);
+    }
+    if (selectedNode.type === "join" && typeof patch.gatewayId === "string" && patch.gatewayId) {
+      nodes = nodes.map((node) => node.id === patch.gatewayId ? { ...node, config: { ...node.config, joinId: selectedNode.id } } : node);
+    }
+    const edges = nextBranches
+      ? graph.edges.map((edge) => {
+          if (edge.from !== selectedNode.id) return edge;
+          const index = previousBranches.indexOf(edge.outlet);
+          return index >= 0 && nextBranches[index] ? { ...edge, outlet: nextBranches[index] } : edge;
+        })
+      : graph.edges;
+    setGraph({ ...graph, nodes, edges });
   }
 
   function updateSelectedEdgeOutlet(outlet: string) {
     if (!graph || !selectedEdge) return;
-    setGraph({ ...graph, edges: graph.edges.map((edge) => (edge.id === selectedEdge.id ? { ...edge, outlet: outlet || undefined } : edge)) });
+    setGraph({ ...graph, edges: graph.edges.map((edge) => (edge.id === selectedEdge.id ? { ...edge, outlet: outlet || "default" } : edge)) });
   }
 
   return (
@@ -399,7 +421,7 @@ function App() {
           <RunControlToast
             run={selectedRun}
             selectedNodeId={selectedNodeId}
-            onRun={startRun}
+            onRun={openRunDialog}
             onStep={stepFromSelection}
             onRetry={retrySelection}
             onStop={stopRun}
@@ -430,7 +452,7 @@ function App() {
 
           <div className="nodeDock">
             {nodeTemplates.map((template) => (
-              <button key={template.type} className="dockButton" onClick={() => addWorkflowNode(template)}>
+              <button key={template.type} className="dockButton" title={`Add ${labelForType(template.type)} node`} onClick={() => addWorkflowNode(template)}>
                 <span className={`glyph ${colorForType(template.type)}`}>{symbolForType(template.type)}</span>
                 <strong>{labelForType(template.type)}</strong>
               </button>
@@ -438,14 +460,14 @@ function App() {
           </div>
         </section>
 
-        <aside className="inspectorPanel" aria-label="Node inspector">
+        <aside ref={inspectorRef} className="inspectorPanel" aria-label="Node inspector">
           <div className="sectionHead">
             <h2>{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</h2>
             <span className={`status ${validation ? (validation.ok ? "pass" : "stop") : "ready"}`}>{validation ? (validation.ok ? "valid" : "needs review") : "not validated"}</span>
           </div>
 
           {selectedNode ? (
-            <NodeInspector
+            <NodeInspectorV03
               node={selectedNode}
               graph={graph}
               agents={agents}
@@ -469,15 +491,10 @@ function App() {
             <WorkflowInspector
               workflow={selectedWorkflow}
               graph={graph}
-              task={task}
-              repoPath={repoPath}
               versions={versions}
               validation={validation}
               exportText={exportText}
               dslText={dslText}
-              onTask={setTask}
-              onRepoPath={setRepoPath}
-              onSelectRepoPath={selectRepoDirectory}
               onMeta={updateWorkflowMeta}
               onSave={saveDraft}
               onValidate={validateDraft}
@@ -502,6 +519,18 @@ function App() {
           onExport={() => setExportText(JSON.stringify(runGraph ?? {}, null, 2))}
         />
       </section>
+      {runDialogOpen && graph && (
+        <RunFormDialog
+          workflowName={graph.name}
+          schema={graph.nodes.find((node) => node.type === "start")?.io.inputSchema ?? { type: "object" }}
+          value={runPayload}
+          error={runError}
+          onChange={setRunPayload}
+          onSelectDirectory={selectRepoDirectory}
+          onClose={() => setRunDialogOpen(false)}
+          onSubmit={() => void startRun(runPayload)}
+        />
+      )}
     </main>
   );
 }
@@ -527,6 +556,7 @@ function RunTracePanel({
 }) {
   const isAgent = selectedNode?.type === "agent";
   const isShell = selectedNode?.type === "shell" || selectedNode?.type === "verify";
+  const isNodeDetail = Boolean(selectedNode);
   const runNode = selectedNode ? runNodes.find((node) => node.workflowNodeId === selectedNode.id) : undefined;
   const title = isAgent ? selectedNode?.name ?? "Agent messages" : isShell ? selectedNode?.name ?? "Shell output" : "Run trace";
 
@@ -548,9 +578,11 @@ function RunTracePanel({
       </div>
 
       {isAgent && selectedNode ? (
-        <AgentNodeRunDetail node={selectedNode} events={runGraph?.events ?? []} />
+        <AgentNodeRunDetail node={selectedNode} runGraph={runGraph} />
       ) : isShell && selectedNode ? (
         <ShellNodeRunDetail nodeId={selectedNode.id} events={runGraph?.events ?? []} runNode={runNode} />
+      ) : isNodeDetail && selectedNode ? (
+        <NodeExecutionDetail node={selectedNode} runGraph={runGraph} />
       ) : (
         <RunTraceTable runGraph={runGraph} traceRows={traceRows} runNodes={runNodes} />
       )}
@@ -649,10 +681,13 @@ function RunTraceTable({
   );
 }
 
-function AgentNodeRunDetail({ node, events }: { node: UiWorkflowGraph["nodes"][number]; events: RunEvent[] }) {
-  const chats = useMemo(() => buildAgentDialogue(events, node.id), [events, node.id]);
+function AgentNodeRunDetail({ node, runGraph }: { node: UiWorkflowGraph["nodes"][number]; runGraph: RunGraphSnapshot | null }) {
+  const chats = useMemo(() => runGraph ? [...buildAgentInputDialogue(runGraph, node.id), ...buildAgentDialogue(runGraph.events, node.id)] : [], [runGraph, node.id]);
   if (chats.length === 0) {
-    return <div className="traceEmpty"><IconCode size="extra-large" /><span>No agent messages for this run yet.</span></div>;
+    const runNode = runGraph?.nodes.find((item) => item.workflowNodeId === node.id);
+    const runError = asRecord(runGraph?.run.errorJson);
+    const didNotRun = runGraph?.run.status === "failed" && (runNode?.status === "pending" || runNode?.status === "skipped");
+    return <div className={`traceEmpty ${didNotRun ? "traceError" : ""}`}><IconCode size="extra-large" /><span>{didNotRun ? `This step did not run. ${String(runError.message ?? "The run failed before this step was scheduled.")}` : "No agent messages for this run yet."}</span></div>;
   }
   return (
     <div className="agentRunDetail">
@@ -678,6 +713,34 @@ function AgentNodeRunDetail({ node, events }: { node: UiWorkflowGraph["nodes"][n
           mcp_call: (item) => <RuntimeCallBlock kind="mcp" item={asRecord(item)} />
         }}
       />
+    </div>
+  );
+}
+
+function NodeExecutionDetail({ node, runGraph }: { node: UiWorkflowGraph["nodes"][number]; runGraph: RunGraphSnapshot | null }) {
+  const executions = runGraph?.executions.filter((item) => item.workflowNodeId === node.id) ?? [];
+  if (!runGraph || executions.length === 0) return <div className="traceEmpty"><span>No execution details for this step yet.</span></div>;
+  return (
+    <div className="nodeExecutionDetail">
+      {[...executions].reverse().map((execution) => {
+        const input = runGraph.packets.find((packet) => packet.id === execution.inputPacketId);
+        const output = runGraph.packets.find((packet) => packet.id === execution.outputPacketId);
+        return (
+          <section key={execution.id} className="executionRecord">
+            <header>
+              <strong>Attempt {execution.attempt}</strong>
+              <span className={`status ${statusClass(execution.status)}`}>{execution.status}</span>
+              {execution.selectedOutlets?.map((outlet) => <span className="chip" key={outlet}>{outletLabel(outlet)}</span>)}
+              <span className="mono executionContext">{execution.branchId ? `branch ${execution.branchId}` : `scope ${execution.scopeId}`}{execution.iteration !== undefined ? ` · iteration ${execution.iteration}` : ""}</span>
+            </header>
+            <div className="executionPayloads">
+              <RuntimeValue label="Input packet" value={input?.valueJson} />
+              <RuntimeValue label="Output packet" value={output?.valueJson ?? execution.outputJson} tone={execution.status === "failed" ? "error" : undefined} />
+              <RuntimeValue label="State snapshot" value={{ before: execution.stateSnapshotId, after: execution.outputStateSnapshotId ?? execution.stateSnapshotId }} />
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -797,8 +860,9 @@ function WorkflowCanvas({
           label: node.name,
           description: descriptionForNode(node),
           nodeType: node.type,
-          status: statusForNode(node.type, runNodes.get(node.id)?.status),
+          status: statusForNode(node.type, terminalPendingStatus(runGraph, runNodes.get(node.id)?.status)),
           badges: badgesForNode(node, agents),
+          outlets: outletsForNode(node, graph.edges),
           pendingSource,
           deletable: node.type !== "start",
           onDelete: onDeleteNode,
@@ -845,7 +909,7 @@ function WorkflowCanvas({
       const changed = applyEdgeChanges(changes, edges);
       onGraphChange({
         ...graph,
-        edges: changed.map((edge) => ({ id: edge.id, from: edge.source, to: edge.target, outlet: typeof edge.sourceHandle === "string" ? edge.sourceHandle : undefined }))
+        edges: changed.map((edge) => ({ id: edge.id, from: edge.source, to: edge.target, outlet: typeof edge.sourceHandle === "string" ? edge.sourceHandle : "default" }))
       });
     },
     [edges, graph, onGraphChange]
@@ -904,7 +968,7 @@ function WorkflowCanvas({
 const nodeTypes = { workflow: WorkflowNodeView };
 
 function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
-  const outlets = data.nodeType === "if" ? ["true", "false"] : data.nodeType === "loop" ? ["loop", "done"] : ["default"];
+  const outlets = data.outlets;
   return (
     <div className={`flowNode ${selected ? "selected" : ""}`}>
       {data.deletable && (
@@ -934,14 +998,7 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
           <strong>{data.label}</strong>
           <span>{data.description}</span>
         </div>
-      </div>
-      <div className="nodeMeta">
-        <span className={`nodeBubble status ${statusClass(data.status)}`}>{data.status ?? "ready"}</span>
-        {data.badges.map((badge) => (
-          <span key={badge} className="nodeBubble">
-            {badge}
-          </span>
-        ))}
+        <span className={`nodeRunState status ${statusClass(data.status)}`}>{data.status ?? "ready"}</span>
       </div>
       {outlets.map((outlet, index) => (
         <Handle
@@ -952,6 +1009,8 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
           }`}
           type="source"
           position={Position.Right}
+          title={outletLabel(outlet)}
+          style={outlets.length > 2 ? { top: `${((index + 1) / (outlets.length + 1)) * 100}%` } : undefined}
           onClick={(event) => {
             event.stopPropagation();
             data.onHandleClick({ nodeId: data.nodeId, handleId: outlet, handleType: "source" });
@@ -962,534 +1021,13 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
   );
 }
 
-function NodeInspector({
-  node,
-  graph,
-  agents,
-  onPatch,
-  onConfigPatch
-}: {
-  node: UiWorkflowGraph["nodes"][number];
-  graph: UiWorkflowGraph | null;
-  agents: AgentDetection[];
-  onPatch: (patch: Partial<UiWorkflowGraph["nodes"][number]>) => void;
-  onConfigPatch: (patch: Record<string, unknown>) => void;
-}) {
-  const config = node.config;
-  const prompt = asRecord(config.prompt);
-  const context = asRecord(config.context);
-  const mcp = asRecord(config.mcp);
-  const skills = asRecord(config.skills);
-  const result = asRecord(config.result);
-  const resultEvidence = asRecord(result.evidence);
-  const permissions = asRecord(config.permissions);
-  const budget = asRecord(config.budget);
-  const output = asRecord(config.output);
-  const workspace = asRecord(config.workspace);
-  const command = asRecord(config.command);
-  const shell = asRecord(config.shell);
-  const success = asRecord(config.success);
-  return (
-    <>
-      <div className="fieldStack">
-        <label>
-          Node type
-          <select value={node.type} disabled={node.type === "start"} onChange={(event) => onPatch({ type: event.target.value as WorkflowNodeType })}>
-            {node.type === "start" && <option value="start">Start trigger</option>}
-            {nodeTemplates.map((item) => (
-              <option key={item.type} value={item.type}>
-                {labelForType(item.type)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Name
-          <input value={node.name} onChange={(event) => onPatch({ name: event.target.value })} />
-        </label>
-        <label>
-          Timeout
-          <input value={String(node.timeoutSec ?? "")} onChange={(event) => onPatch({ timeoutSec: Number(event.target.value) || undefined })} />
-        </label>
-      </div>
-
-      {node.type === "start" && (
-        <div className="panel">
-          <div className="panelTitle">
-            <strong>Trigger</strong>
-            <span className="chip">entry</span>
-          </div>
-          <label>
-            Mode
-            <input value={String(node.config.mode ?? "manual")} onChange={(event) => onConfigPatch({ mode: event.target.value })} />
-          </label>
-        </div>
-      )}
-
-      {node.type === "agent" && (
-        <>
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Agent runtime</strong>
-              <span className="chip">{String(config.executionMode ?? "oneshot")}</span>
-            </div>
-            <label>
-              Agent profile
-              <select value={String(config.agentProfileId ?? "")} onChange={(event) => onConfigPatch({ agentProfileId: event.target.value })}>
-                <option value="" disabled>Select agent profile</option>
-                {agents.map((agent) => (
-                  <option key={agent.profile.id} value={agent.profile.id}>
-                    {agent.profile.name}{agent.installed ? "" : " (unavailable)"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Execution mode
-              <select value={String(config.executionMode ?? "oneshot")} onChange={(event) => onConfigPatch({ executionMode: event.target.value })}>
-                <option value="oneshot">oneshot</option>
-                <option value="interactive">interactive</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Prompt</strong>
-              <span className="chip">{String(prompt.renderMode ?? "markdown")}</span>
-            </div>
-            <label>
-              Objective template
-              <textarea value={String(prompt.template ?? "")} onChange={(event) => onConfigPatch({ prompt: { ...prompt, template: event.target.value } })} />
-            </label>
-            <label>
-              System instructions
-              <textarea value={String(prompt.system ?? "")} onChange={(event) => onConfigPatch({ prompt: { ...prompt, system: event.target.value } })} />
-            </label>
-            <label>
-              Render mode
-              <select value={String(prompt.renderMode ?? "markdown")} onChange={(event) => onConfigPatch({ prompt: { ...prompt, renderMode: event.target.value } })}>
-                <option value="plain">plain</option>
-                <option value="markdown">markdown</option>
-                <option value="xml">xml</option>
-              </select>
-            </label>
-            <JsonField label="Attachments JSON" value={prompt.attachments ?? []} onChange={(value) => onConfigPatch({ prompt: { ...prompt, attachments: value } })} />
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Context</strong>
-              <span className="chip">{String(context.maxContextBytes ?? 64000)} bytes</span>
-            </div>
-            <div className="checkGrid">
-              <ToggleField label="Repo summary" value={Boolean(context.includeRepoSummary)} onChange={(value) => onConfigPatch({ context: { ...context, includeRepoSummary: value } })} />
-              <ToggleField label="Git diff" value={Boolean(context.includeGitDiff)} onChange={(value) => onConfigPatch({ context: { ...context, includeGitDiff: value } })} />
-              <ToggleField label="Changed files" value={Boolean(context.includeChangedFiles)} onChange={(value) => onConfigPatch({ context: { ...context, includeChangedFiles: value } })} />
-            </div>
-            <label>
-              Previous node outputs
-              <input value={toCsv(context.includePreviousNodeOutputs)} onChange={(event) => onConfigPatch({ context: { ...context, includePreviousNodeOutputs: fromCsv(event.target.value) } })} />
-            </label>
-            <label>
-              Artifact refs
-              <input value={toCsv(context.includeArtifacts)} onChange={(event) => onConfigPatch({ context: { ...context, includeArtifacts: fromCsv(event.target.value) } })} />
-            </label>
-            <NumberField label="Max context bytes" value={context.maxContextBytes} onChange={(value) => onConfigPatch({ context: { ...context, maxContextBytes: value } })} />
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>MCP</strong>
-              <span className={`status ${mcp.enabled ? "pass" : "ready"}`}>{mcp.enabled ? "enabled" : "off"}</span>
-            </div>
-            <ToggleField label="Enable MCP" value={Boolean(mcp.enabled)} onChange={(value) => onConfigPatch({ mcp: { ...mcp, enabled: value } })} />
-            <JsonField label="Servers JSON" value={mcp.servers ?? []} onChange={(value) => onConfigPatch({ mcp: { ...mcp, servers: value } })} />
-            <JsonField label="Tool policy JSON" value={mcp.toolPolicy ?? { default: "deny" }} onChange={(value) => onConfigPatch({ mcp: { ...mcp, toolPolicy: value } })} />
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Skills</strong>
-              <span className={`status ${skills.enabled ? "pass" : "ready"}`}>{skills.enabled ? "enabled" : "off"}</span>
-            </div>
-            <ToggleField label="Enable skills" value={Boolean(skills.enabled)} onChange={(value) => onConfigPatch({ skills: { ...skills, enabled: value } })} />
-            <label>
-              Injection mode
-              <select value={String(skills.injectionMode ?? "prompt")} onChange={(event) => onConfigPatch({ skills: { ...skills, injectionMode: event.target.value } })}>
-                <option value="prompt">prompt</option>
-                <option value="filesystem">filesystem</option>
-                <option value="agentNative">agentNative</option>
-              </select>
-            </label>
-            <JsonField label="Skills JSON" value={skills.skills ?? []} onChange={(value) => onConfigPatch({ skills: { ...skills, skills: value } })} />
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Structured result</strong>
-              <span className={`status ${result.submission === "required" ? "pass" : "ready"}`}>{String(result.submission ?? "optional")}</span>
-            </div>
-            <label>
-              Submission
-              <select value={String(result.submission ?? "optional")} onChange={(event) => onConfigPatch({ result: { ...result, submission: event.target.value } })}>
-                <option value="disabled">disabled</option>
-                <option value="optional">optional</option>
-                <option value="required">required</option>
-              </select>
-            </label>
-            <NumberField label="Max bytes" value={result.maxBytes ?? 256000} onChange={(value) => onConfigPatch({ result: { ...result, maxBytes: value ?? 256000 } })} />
-            <div className="checkGrid">
-              <ToggleField label="Revisions" value={Boolean(result.allowRevisions ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, allowRevisions: value } })} />
-              <ToggleField label="Artifacts" value={Boolean(resultEvidence.artifacts ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, evidence: { ...resultEvidence, artifacts: value } } })} />
-              <ToggleField label="Metrics" value={Boolean(resultEvidence.metrics ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, evidence: { ...resultEvidence, metrics: value } } })} />
-              <ToggleField label="Issues" value={Boolean(resultEvidence.issues ?? true)} onChange={(value) => onConfigPatch({ result: { ...result, evidence: { ...resultEvidence, issues: value } } })} />
-            </div>
-            <JsonField label="Output JSON Schema" value={result.outputSchema ?? { type: "object" }} onChange={(value) => onConfigPatch({ result: { ...result, outputSchema: value } })} />
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Permissions</strong>
-              <span className="chip">{String(permissions.destructiveCommands ?? "ask")}</span>
-            </div>
-            <div className="checkGrid">
-              <ToggleField label="Read files" value={Boolean(permissions.readFiles ?? true)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, readFiles: value } })} />
-              <ToggleField label="Write files" value={Boolean(permissions.writeFiles ?? true)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, writeFiles: value } })} />
-              <ToggleField label="Run shell" value={Boolean(permissions.runShell ?? true)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, runShell: value } })} />
-              <ToggleField label="Network" value={Boolean(permissions.network)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, network: value } })} />
-              <ToggleField label="MCP tools" value={Boolean(permissions.mcpTools)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, mcpTools: value } })} />
-            </div>
-            <label>
-              Destructive commands
-              <select value={String(permissions.destructiveCommands ?? "ask")} onChange={(event) => onConfigPatch({ permissions: { ...permissions, destructiveCommands: event.target.value } })}>
-                <option value="deny">deny</option>
-                <option value="ask">ask</option>
-                <option value="allow">allow</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Budget and output</strong>
-              <span className="chip">{String(budget.timeoutSec ?? node.timeoutSec ?? "default")} sec</span>
-            </div>
-            <div className="inlineFields">
-              <NumberField label="Max turns" value={budget.maxTurns} onChange={(value) => onConfigPatch({ budget: { ...budget, maxTurns: value } })} />
-              <NumberField label="Max tool calls" value={budget.maxToolCalls} onChange={(value) => onConfigPatch({ budget: { ...budget, maxToolCalls: value } })} />
-            </div>
-            <div className="inlineFields">
-              <NumberField label="Max cost USD" value={budget.maxCostUsd} onChange={(value) => onConfigPatch({ budget: { ...budget, maxCostUsd: value } })} />
-              <NumberField label="Max output bytes" value={budget.maxOutputBytes} onChange={(value) => onConfigPatch({ budget: { ...budget, maxOutputBytes: value }, output: { ...output, maxOutputBytes: value } })} />
-            </div>
-            <div className="checkGrid">
-              <ToggleField label="Stdout" value={Boolean(output.captureStdout ?? true)} onChange={(value) => onConfigPatch({ output: { ...output, captureStdout: value } })} />
-              <ToggleField label="Stderr" value={Boolean(output.captureStderr ?? true)} onChange={(value) => onConfigPatch({ output: { ...output, captureStderr: value } })} />
-              <ToggleField label="Strip ANSI" value={Boolean(output.stripAnsi ?? true)} onChange={(value) => onConfigPatch({ output: { ...output, stripAnsi: value } })} />
-              <ToggleField label="Parse JSON" value={Boolean(output.parseJson)} onChange={(value) => onConfigPatch({ output: { ...output, parseJson: value } })} />
-            </div>
-            <JsonField label="Expected artifacts JSON" value={output.expectedArtifacts ?? []} onChange={(value) => onConfigPatch({ output: { ...output, expectedArtifacts: value } })} />
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Workspace and env</strong>
-              <span className="chip">{String(workspace.mode ?? "inherit")}</span>
-            </div>
-            <label>
-              Workspace mode
-              <select value={String(workspace.mode ?? "inherit")} onChange={(event) => onConfigPatch({ workspace: { ...workspace, mode: event.target.value } })}>
-                <option value="inherit">inherit</option>
-                <option value="isolatedPerRun">isolatedPerRun</option>
-                <option value="isolatedPerBranch">isolatedPerBranch</option>
-                <option value="custom">custom</option>
-              </select>
-            </label>
-            <label>
-              Branch id
-              <input value={String(workspace.branchId ?? "")} onChange={(event) => onConfigPatch({ workspace: { ...workspace, branchId: event.target.value } })} />
-            </label>
-            <ToggleField label="Clean before run" value={Boolean(workspace.cleanBeforeRun)} onChange={(value) => onConfigPatch({ workspace: { ...workspace, cleanBeforeRun: value } })} />
-            <JsonField label="Env JSON" value={config.env ?? []} onChange={(value) => onConfigPatch({ env: value })} />
-          </div>
-        </>
-      )}
-
-      {(node.type === "shell" || node.type === "verify") && (
-        <>
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>{node.type === "verify" ? "Verification command" : "Shell command"}</strong>
-              <span className="chip">{String(shell.kind ?? "bash")}</span>
-            </div>
-            <div className="inlineFields">
-              <label>
-                Shell
-                <select value={String(shell.kind ?? "bash")} onChange={(event) => onConfigPatch({ shell: { ...shell, kind: event.target.value } })}>
-                  <option value="bash">bash</option>
-                  <option value="powershell">powershell</option>
-                  <option value="pwsh">pwsh</option>
-                  <option value="cmd">cmd</option>
-                  <option value="git-bash">git-bash</option>
-                  <option value="wsl">wsl</option>
-                  <option value="custom">custom</option>
-                </select>
-              </label>
-              <label>
-                Mode
-                <select value={String(command.mode ?? "argv")} onChange={(event) => onConfigPatch({ command: { ...command, mode: event.target.value } })}>
-                  <option value="argv">argv</option>
-                  <option value="script">script</option>
-                </select>
-              </label>
-            </div>
-            {String(command.mode ?? "argv") === "script" ? (
-              <label>
-                Script
-                <textarea value={String(command.script ?? "")} onChange={(event) => onConfigPatch({ command: { ...command, script: event.target.value } })} />
-              </label>
-            ) : (
-              <>
-                <label>
-                  Command
-                  <input value={String(command.command ?? "")} onChange={(event) => onConfigPatch({ command: { ...command, command: event.target.value } })} />
-                </label>
-                <label>
-                  Args
-                  <input value={toCsv(command.args)} onChange={(event) => onConfigPatch({ command: { ...command, args: fromCsv(event.target.value) } })} />
-                </label>
-              </>
-            )}
-            <label>
-              CWD strategy
-              <select value={String(config.cwdStrategy ?? "workspaceRoot")} onChange={(event) => onConfigPatch({ cwdStrategy: event.target.value })}>
-                <option value="workspaceRoot">workspaceRoot</option>
-                <option value="repoRoot">repoRoot</option>
-                <option value="nodeWorkspace">nodeWorkspace</option>
-                <option value="custom">custom</option>
-              </select>
-            </label>
-            {String(config.cwdStrategy ?? "workspaceRoot") === "custom" && (
-              <label>
-                Custom CWD
-                <input value={String(asRecord(config.cwd).path ?? "")} onChange={(event) => onConfigPatch({ cwd: { ...asRecord(config.cwd), strategy: "custom", path: event.target.value } })} />
-              </label>
-            )}
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Output and success</strong>
-              <span className="chip">{String(output.maxOutputBytes ?? 256000)} bytes</span>
-            </div>
-            <NumberField label="Max output bytes" value={output.maxOutputBytes} onChange={(value) => onConfigPatch({ output: { ...output, maxOutputBytes: value } })} />
-            <div className="checkGrid">
-              <ToggleField label="Strip ANSI" value={Boolean(output.stripAnsi ?? true)} onChange={(value) => onConfigPatch({ output: { ...output, stripAnsi: value } })} />
-              <ToggleField label="Parse JSON" value={Boolean(output.parseJson)} onChange={(value) => onConfigPatch({ output: { ...output, parseJson: value } })} />
-            </div>
-            <label>
-              Success exit codes
-              <input value={toCsv(success.successExitCodes ?? [0])} onChange={(event) => onConfigPatch({ success: { ...success, successExitCodes: fromCsv(event.target.value).map(Number).filter((value) => !Number.isNaN(value)) } })} />
-            </label>
-          </div>
-
-          <div className="panel">
-            <div className="panelTitle">
-              <strong>Shell permissions</strong>
-              <span className="chip">{String(permissions.destructiveCommands ?? "ask")}</span>
-            </div>
-            <div className="checkGrid">
-              <ToggleField label="Requires approval" value={Boolean(permissions.requiresApproval)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, requiresApproval: value } })} />
-              <ToggleField label="Network" value={Boolean(permissions.network)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, network: value } })} />
-              <ToggleField label="Write files" value={Boolean(permissions.writeFiles)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, writeFiles: value } })} />
-              <ToggleField label="Git write" value={Boolean(permissions.gitWrite)} onChange={(value) => onConfigPatch({ permissions: { ...permissions, gitWrite: value } })} />
-            </div>
-            <label>
-              Destructive commands
-              <select value={String(permissions.destructiveCommands ?? "ask")} onChange={(event) => onConfigPatch({ permissions: { ...permissions, destructiveCommands: event.target.value } })}>
-                <option value="deny">deny</option>
-                <option value="ask">ask</option>
-                <option value="allow">allow</option>
-              </select>
-            </label>
-            <JsonField label="Env JSON" value={config.env ?? []} onChange={(value) => onConfigPatch({ env: value })} />
-            <JsonField label="Artifacts JSON" value={config.artifacts ?? []} onChange={(value) => onConfigPatch({ artifacts: value })} />
-          </div>
-        </>
-      )}
-
-      {node.type === "if" && (
-        <label className="panel">
-          Expression
-          <input value={String(node.config.expression ?? "")} onChange={(event) => onConfigPatch({ expression: event.target.value })} />
-        </label>
-      )}
-
-      {node.type === "loop" && (
-        <div className="panel">
-          <label>
-            Condition
-            <input value={String(node.config.condition ?? "")} onChange={(event) => onConfigPatch({ condition: event.target.value })} />
-          </label>
-          <label>
-            Max iterations
-            <input value={String(node.config.maxIterations ?? 3)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) || 1 })} />
-          </label>
-          <label>
-            On limit
-            <select value={String(node.config.onLimit ?? "fail")} onChange={(event) => onConfigPatch({ onLimit: event.target.value })}>
-              <option value="fail">fail</option>
-              <option value="done">done</option>
-            </select>
-          </label>
-        </div>
-      )}
-
-      {node.type === "parallel" && (
-        <div className="panel">
-          <NumberField label="Max concurrency" value={config.maxConcurrency ?? 2} onChange={(value) => onConfigPatch({ maxConcurrency: value || 1 })} />
-          <label>
-            Join node
-            <select value={String(config.joinId ?? "")} onChange={(event) => onConfigPatch({ joinId: event.target.value })}>
-              <option value="">Select join</option>
-              {(graph?.nodes ?? []).filter((candidate) => candidate.type === "join").map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Fail policy
-            <select value={String(config.failPolicy ?? "waitAll")} onChange={(event) => onConfigPatch({ failPolicy: event.target.value })}>
-              <option value="waitAll">waitAll</option>
-              <option value="failFast">failFast</option>
-              <option value="continueOnError">continueOnError</option>
-            </select>
-          </label>
-        </div>
-      )}
-
-      {node.type === "join" && (
-        <div className="panel">
-          <div className="panelTitle">
-            <strong>Join strategy</strong>
-            <span className="chip">{String(config.waitFor ?? "all")}</span>
-          </div>
-          <label>
-            Mode
-            <select value={String(config.mode ?? "parallel")} onChange={(event) => onConfigPatch({ mode: event.target.value })}>
-              <option value="parallel">parallel</option>
-              <option value="exclusive">exclusive</option>
-            </select>
-          </label>
-          <label>
-            Wait for
-            <select value={String(config.waitFor ?? "all")} onChange={(event) => onConfigPatch({ waitFor: event.target.value })}>
-              <option value="all">all</option>
-              <option value="any">any</option>
-            </select>
-          </label>
-          <label>
-            Parallel gateway
-            <select value={String(config.gatewayId ?? "")} onChange={(event) => onConfigPatch({ gatewayId: event.target.value })}>
-              <option value="">Select parallel</option>
-              {(graph?.nodes ?? []).filter((candidate) => candidate.type === "parallel" || candidate.type === "if").map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
-            </select>
-          </label>
-        </div>
-      )}
-
-      {node.type === "approval" && (
-        <div className="panel">
-          <label>
-            Message
-            <input value={String(config.message ?? "")} onChange={(event) => onConfigPatch({ message: event.target.value })} />
-          </label>
-          <label>
-            Options
-            <input value={toCsv(config.options ?? ["approved", "rejected"])} onChange={(event) => onConfigPatch({ options: fromCsv(event.target.value) })} />
-          </label>
-        </div>
-      )}
-
-      {node.type === "report" && (
-        <div className="panel">
-          <label>
-            Title
-            <input value={String(config.title ?? "")} onChange={(event) => onConfigPatch({ title: event.target.value })} />
-          </label>
-          <label>
-            Format
-            <select value={String(config.format ?? "markdown")} onChange={(event) => onConfigPatch({ format: event.target.value })}>
-              <option value="markdown">markdown</option>
-              <option value="json">json</option>
-              <option value="text">text</option>
-            </select>
-          </label>
-        </div>
-      )}
-
-    </>
-  );
-}
-
-function ToggleField({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="toggleField">
-      <input type="checkbox" checked={value} onChange={(event) => onChange(event.target.checked)} />
-      <span>{label}</span>
-    </label>
-  );
-}
-
-function NumberField({ label, value, onChange }: { label: string; value: unknown; onChange: (value: number | undefined) => void }) {
-  return (
-    <label>
-      {label}
-      <input value={value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
-    </label>
-  );
-}
-
-function JsonField({ label, value, onChange }: { label: string; value: unknown; onChange: (value: unknown) => void }) {
-  const [draft, setDraft] = useState(() => JSON.stringify(value, null, 2));
-  const [error, setError] = useState("");
-  useEffect(() => {
-    setDraft(JSON.stringify(value, null, 2));
-    setError("");
-  }, [value]);
-  return (
-    <label>
-      {label}
-      <textarea
-        className={`jsonBox compactJson ${error ? "invalid" : ""}`}
-        value={draft}
-        onChange={(event) => {
-          const next = event.target.value;
-          setDraft(next);
-          try {
-            onChange(JSON.parse(next || "null"));
-            setError("");
-          } catch (parseError) {
-            setError(parseError instanceof Error ? parseError.message : "Invalid JSON");
-          }
-        }}
-      />
-      {error && <span className="errorText">{error}</span>}
-    </label>
-  );
-}
-
 function WorkflowInspector({
   workflow,
   graph,
-  task,
-  repoPath,
   versions,
   validation,
   exportText,
   dslText,
-  onTask,
-  onRepoPath,
-  onSelectRepoPath,
   onMeta,
   onSave,
   onValidate,
@@ -1502,15 +1040,10 @@ function WorkflowInspector({
 }: {
   workflow: WorkflowRecord | undefined;
   graph: UiWorkflowGraph | null;
-  task: string;
-  repoPath: string;
   versions: WorkflowVersionRecord[];
   validation: WorkflowValidationResult | null;
   exportText: string;
   dslText: string;
-  onTask: (value: string) => void;
-  onRepoPath: (value: string) => void;
-  onSelectRepoPath: () => void;
   onMeta: (patch: { name?: string; description?: string }) => void;
   onSave: () => void;
   onValidate: () => void;
@@ -1531,19 +1064,6 @@ function WorkflowInspector({
         <label>
           Description
           <input value={workflow?.description ?? ""} onChange={(event) => onMeta({ description: event.target.value })} />
-        </label>
-        <label>
-          Task input
-          <input value={task} onChange={(event) => onTask(event.target.value)} />
-        </label>
-        <label>
-          Repo path
-          <span className="pathPicker">
-            <input value={repoPath} onChange={(event) => onRepoPath(event.target.value)} />
-            <button type="button" className="iconButton" title="Select project directory" aria-label="Select project directory" onClick={onSelectRepoPath}>
-              <IconFolderOpen />
-            </button>
-          </span>
         </label>
       </div>
 
@@ -1600,6 +1120,128 @@ function WorkflowInspector({
   );
 }
 
+function RunFormDialog({
+  workflowName,
+  schema,
+  value,
+  error,
+  onChange,
+  onSelectDirectory,
+  onClose,
+  onSubmit
+}: {
+  workflowName: string;
+  schema: JsonSchema;
+  value: Record<string, JsonValue>;
+  error: string;
+  onChange: (value: Record<string, JsonValue>) => void;
+  onSelectDirectory: (currentPath: string) => Promise<string>;
+  onClose: () => void;
+  onSubmit: () => void;
+}) {
+  const properties = asRecord(schema.properties);
+  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
+  const fields = Object.entries(properties);
+  const complete = [...required].every((name) => value[name] !== undefined && value[name] !== "");
+  const update = (name: string, next: JsonValue | undefined) => {
+    const payload = { ...value };
+    if (next === undefined || next === "") delete payload[name];
+    else payload[name] = next;
+    onChange(payload);
+  };
+
+  return (
+    <div className="modalBlanket" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="runFormDialog" role="dialog" aria-modal="true" aria-labelledby="run-form-title">
+        <header className="modalHeader">
+          <div><h2 id="run-form-title">Run {workflowName}</h2><p>Enter the information this workflow needs to start.</p></div>
+          <button className="iconButton" title="Close" aria-label="Close run form" onClick={onClose}><IconClose /></button>
+        </header>
+        <div className="runFormFields">
+          {fields.length === 0 && <p className="runFormEmpty">This workflow does not require any start information.</p>}
+          {fields.map(([name, definition]) => (
+            <RunFormField
+              key={name}
+              name={name}
+              definition={asRecord(definition)}
+              required={required.has(name)}
+              value={value[name]}
+              onChange={(next) => update(name, next)}
+              onSelectDirectory={onSelectDirectory}
+            />
+          ))}
+          {error && <div className="runFormError" role="alert">{error}</div>}
+        </div>
+        <footer className="modalActions">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!complete} onClick={onSubmit}>Start run</button>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+function RunFormField({
+  name,
+  definition,
+  required,
+  value,
+  onChange,
+  onSelectDirectory
+}: {
+  name: string;
+  definition: Record<string, unknown>;
+  required: boolean;
+  value: JsonValue | undefined;
+  onChange: (value: JsonValue | undefined) => void;
+  onSelectDirectory: (currentPath: string) => Promise<string>;
+}) {
+  const type = String(definition.type ?? "string");
+  const label = String(definition.title ?? humanizeFieldName(name));
+  const description = typeof definition.description === "string" ? definition.description : "";
+  const pathLike = type === "string" && /(path|directory|folder|workspace|repository|repo|cwd)/i.test(name);
+  const choices = Array.isArray(definition.enum) ? definition.enum.filter(isJsonValue) : [];
+  return (
+    <div className="runFormField">
+      <span className="runFieldLabel">{label}{required && <b aria-label="required">Required</b>}</span>
+      {description && <small>{description}</small>}
+      {choices.length ? (
+        <select aria-label={label} value={value === undefined ? "" : String(value)} onChange={(event) => onChange(choices.find((item) => String(item) === event.target.value))}>
+          <option value="" disabled>Select {label.toLowerCase()}</option>
+          {choices.map((choice) => <option key={String(choice)} value={String(choice)}>{String(choice)}</option>)}
+        </select>
+      ) : type === "boolean" ? (
+        <label className="checkLine"><input aria-label={label} type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />Enabled</label>
+      ) : type === "number" || type === "integer" ? (
+        <input aria-label={label} type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
+      ) : type === "object" || type === "array" ? (
+        <RunJsonInput value={value ?? (type === "array" ? [] : {})} onChange={onChange} />
+      ) : pathLike ? (
+        <span className="pathPicker">
+          <input aria-label={label} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />
+          <button type="button" className="iconButton" title="Select directory" aria-label={`Select ${label}`} onClick={() => void onSelectDirectory(typeof value === "string" ? value : "").then((path) => path && onChange(path))}><IconFolderOpen /></button>
+        </span>
+      ) : (
+        <textarea aria-label={label} rows={name.toLowerCase().includes("task") || name.toLowerCase().includes("prompt") ? 4 : 2} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />
+      )}
+    </div>
+  );
+}
+
+function RunJsonInput({ value, onChange }: { value: JsonValue; onChange: (value: JsonValue | undefined) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(value, null, 2));
+  const [invalid, setInvalid] = useState(false);
+  return <><textarea className={`mono ${invalid ? "invalid" : ""}`} rows={5} value={text} onChange={(event) => {
+    setText(event.target.value);
+    try {
+      const next = JSON.parse(event.target.value);
+      if (!isJsonValue(next)) throw new Error("Value must be JSON.");
+      setInvalid(false);
+      onChange(next);
+    } catch { setInvalid(true); }
+  }} />{invalid && <small className="errorText">Enter valid JSON.</small>}</>;
+}
+
 function RunControlToast({
   run,
   selectedNodeId,
@@ -1654,14 +1296,51 @@ function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnap
 
 function buildDraftDsl(graph: UiWorkflowGraph) {
   return {
-    schemaVersion: "0.2",
+    schemaVersion: "0.3",
     id: graph.id,
     name: graph.name,
-    inputs: graph.inputs,
+    state: graph.state,
     settings: graph.settings,
     nodes: graph.nodes.map(({ x: _x, y: _y, ...node }) => node),
     edges: graph.edges
   };
+}
+
+function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number]["io"] {
+  const objectSchema = { type: "object", additionalProperties: true };
+  if (type === "agent") return {
+    inputSchema: { type: "object", properties: { prompt: { type: "string" }, data: objectSchema, workspace: { type: "object" } }, required: ["prompt"], additionalProperties: true },
+    bindings: [{ target: "/prompt", value: { kind: "template", source: "{{ coalesce(source.output.task, steps[\"start\"].output.task) }}" } }],
+    outputSchema: { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: objectSchema, error: { type: "object" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }
+  };
+  if (type === "shell" || type === "verify") return {
+    inputSchema: { type: "object", properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" }, data: objectSchema }, required: ["command"], additionalProperties: true },
+    bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
+    outputSchema: { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: { type: "object" }, error: { type: "object" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }
+  };
+  if (type === "if") return { inputSchema: objectSchema, bindings: [], outputSchema: { type: "object", properties: { matched: { type: "boolean" }, outlet: { enum: ["true", "false"] } }, required: ["matched", "outlet"], additionalProperties: false } };
+  return { inputSchema: objectSchema, bindings: [], outputSchema: objectSchema };
+}
+
+function buildInitialRunPayload(schema: JsonSchema) {
+  const result: Record<string, JsonValue> = {};
+  for (const [name, definition] of Object.entries(asRecord(schema.properties))) {
+    const field = asRecord(definition);
+    if (isJsonValue(field.default)) result[name] = structuredClone(field.default);
+    else if (field.type === "boolean") result[name] = false;
+  }
+  return result;
+}
+
+function isJsonValue(value: unknown): value is JsonValue {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return Boolean(value && typeof value === "object" && Object.values(value).every(isJsonValue));
+}
+
+function humanizeFieldName(value: string) {
+  const words = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -1685,17 +1364,6 @@ function clampTraceHeight(height: number) {
   return Math.min(bounds.max, Math.max(bounds.min, Math.round(height)));
 }
 
-function toCsv(value: unknown) {
-  return Array.isArray(value) ? value.join(", ") : "";
-}
-
-function fromCsv(value: string) {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
   if (node.type === "start") return "Workflow entry trigger";
   if (node.type === "agent") return String((node.config.prompt as { template?: string } | undefined)?.template ?? "Task graph and tool plan").slice(0, 42);
@@ -1706,6 +1374,24 @@ function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
   if (node.type === "loop") return "Retry until condition passes";
   if (node.type === "parallel") return "Fan out independent work";
   return "Workflow card";
+}
+
+function outletsForNode(node: UiWorkflowGraph["nodes"][number], edges: UiWorkflowGraph["edges"]) {
+  if (node.type === "if") return ["true", "false"];
+  if (node.type === "loop") return ["body", "done"];
+  if (node.type === "approval") return ["approved", "rejected"];
+  if (["agent", "shell", "verify"].includes(node.type)) return ["success", "failure"];
+  if (node.type === "parallel") {
+    const configured = Array.isArray(node.config.branches) ? node.config.branches.map(String).filter(Boolean) : [];
+    const connected = edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet);
+    return [...new Set(configured.length ? configured : connected.length ? connected : ["branch-1", "branch-2"])];
+  }
+  return ["default"];
+}
+
+function outletLabel(outlet: string) {
+  const labels: Record<string, string> = { default: "Continue", success: "Success", failure: "Failure", true: "Yes", false: "No", body: "Repeat", done: "Done", approved: "Approved", rejected: "Rejected" };
+  return labels[outlet] ?? humanizeFieldName(outlet);
 }
 
 function labelForType(type: WorkflowNodeType) {
@@ -1738,6 +1424,11 @@ function statusForNode(type: WorkflowNodeType, runStatus?: string) {
   if (type === "if" || type === "approval") return "review";
   if (type === "shell") return "awaiting";
   return "ready";
+}
+
+function terminalPendingStatus(runGraph: RunGraphSnapshot | null, status?: string) {
+  if (status === "pending" && runGraph && ["succeeded", "failed", "canceled"].includes(runGraph.run.status)) return "skipped";
+  return status;
 }
 
 function statusClass(status?: string) {

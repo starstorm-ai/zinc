@@ -2,7 +2,7 @@
 
 日期：2026-07-17
 
-状态：目标设计，尚未实现。
+状态：核心界面已实现，并与 Workflow DSL `0.3` 同步。
 
 关联架构：[`workflow-dataflow.md`](workflow-dataflow.md)。视觉规范：[`design.md`](../design.md)。本文只描述 Workflow `0.3` 的界面、交互和展示层，不重新定义运行时语义。
 
@@ -18,8 +18,10 @@ Workflow UI 面向两类用户：
 设计目标：
 
 - 第一次使用时，只配置 Start、Agent Prompt 和连线就能运行。
+- 新建 Agent 默认将 Start 输出的 `task` 作为 Prompt；用户可在 Task 区改成固定文本、模板或其他数据源。
 - 复杂能力在需要时出现，不让所有节点默认展示十几个配置面板。
 - 用户始终知道当前选中了什么、数据从哪里来、成功和失败会走向哪里。
+- Run 在上游失败时，尚未执行的节点显示 `skipped`；点击 Agent 会显示阻止其运行的错误，不继续显示误导性的 `pending`。
 - 编辑态和运行态保持同一画布位置，Run Trace 不抢占 Inspector。
 - 所有节点使用一致的字段编辑、数据来源选择、校验和运行结果查看方式。
 
@@ -904,19 +906,14 @@ flowchart LR
 
 失败处理节点使用公共 Summary/Error 字段，不要求了解 Agent 或 Shell 的全部 Output。
 
-## 26. 实施顺序
+## 26. 实现位置
 
-1. 建立 `design.md` token adapter、Atlassian surface/elevation 和基础组件状态。
-2. 保留并重构 Run Control Toast，固定布局和运行状态模型。
-3. 建立 Inspector Section、Simple/Advanced 和 Field Builder 基础组件。
-4. 实现 Start Run Form，移除 Workflow Inspector 中的 Task/Repo 输入。
-5. 实现统一 Data Source Picker 和 Binding Chip。
-6. 迁移 Agent Inspector：Prompt、Input data、Result format、Advanced runtime。
-7. 迁移 Shell 和 If Inspector。
-8. 更新节点卡片和 Action success/failure outlets。
-9. 实现 Parallel/Join/Loop 和 Shared Data UI。
-10. 更新 Run Trace 的 Agent Result、Shell Result 和 Logic Decision。
-11. 最后加入 Raw Schema、Expression、DSL 和 provenance Advanced tools。
+- 主工作区、Canvas、Run Form、Run Control Toast 与 Run Trace：`src/renderer/main.tsx`。
+- DSL `0.3` 节点 Inspector、字段 Schema、Binding 与高级配置：`src/renderer/node-inspector-v03.tsx`。
+- Agent/Shell Trace 投影：`src/renderer/run-trace-model.ts`。
+- Atlassian 类 surface、border、spacing、稳定 Trace 和响应式样式：`src/renderer/styles.css`。
+
+Run Form 只读取 Start Node Input Schema；Workflow Inspector 不保存顶层运行输入。Agent result 字段编辑会同步更新 Agent Output Schema。Canvas 节点出口由节点语义或 Parallel branch 配置生成。
 
 ## 27. 验收标准
 

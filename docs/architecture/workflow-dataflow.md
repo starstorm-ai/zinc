@@ -2,11 +2,11 @@
 
 日期：2026-07-17
 
-状态：目标设计，尚未实现。
+状态：核心设计与实现已同步。
 
-目标版本：breaking Workflow DSL `0.3`。当前代码仍实现 `schemaVersion: "0.2"`；`0.3` 不兼容旧 DSL，也不保留旧字段归一化逻辑。
+当前版本：breaking Workflow DSL `0.3`。`0.3` 不兼容旧 DSL，也不保留旧字段归一化逻辑。
 
-本文是 Workflow `0.3` 的唯一运行时目标架构文档，覆盖术语、Schema、数据传递、控制流、持久化、恢复和执行细节。对应的界面与 Inspector 目标设计见 [`workflow-ui-design.md`](workflow-ui-design.md)。描述当前 `0.2` 实现的旧文档仅用于迁移审计，不应继续扩展。
+本文是 Workflow `0.3` 的唯一运行时架构文档，覆盖术语、Schema、数据传递、控制流、持久化、恢复和执行细节。对应的界面与 Inspector 见 [`workflow-ui-design.md`](workflow-ui-design.md)。旧运行时文档已移入 `architecture/deprecated/`，仅用于迁移审计。
 
 ## 1. 一页理解设计
 
@@ -496,6 +496,8 @@ flowchart LR
 - Parallel 使用 branch outlet。
 - Approval 使用 `approved/rejected`。
 
+Approval 进入 `waiting` 时先追加一份 `status=blocked` 的不可变 Output Packet，保留等待现场。用户完成选择后，运行时追加包含 `{ decision: "approved" | "rejected" }` 的最终 Output Packet，并在 metadata 中写入 `supersedesPacketId`；Execution 改为指向最终 Packet，再沿同名 outlet 路由。历史 Packet 不覆盖，批准与拒绝都属于 Approval 节点成功完成，拒绝不会隐式终止 Run。
+
 Action Node 的两个 outlet 与 If 的 `true/false` 使用相同画布连接和 Token 路由机制。它们是控制连接点，不是数据 Input/Output 气泡。
 
 用户可以把 `success` 与 `failure` 分别连接到不同节点；同一个 outlet 连接多个节点时，为每条 Edge 各创建一个 Token。通用失败处理节点可读取 `source.output.summary`、`source.output.error`、optional `source.output.result` 和 `source.nodeId`。
@@ -549,8 +551,9 @@ flowchart LR
 4. 建立 control dependency 与 data dependency graph。
 5. 检查路径可达性、支配关系、Parallel scope 和多 execution 歧义。
 6. 检查 source schema 到 target schema 的可赋值性。
-7. 检查所有 outlet 都有合法定义，Join/Loop region 闭合。
-8. 计算 DSL、Schema、Expression hash，写入 immutable version。
+7. 检查非 Start 节点 Input Schema 的每个必填顶层字段都有非 optional Binding。
+8. 检查所有 outlet 都有合法定义，Join/Loop region 闭合。
+9. 计算 DSL、Schema、Expression hash，写入 immutable version。
 
 ### 13.3 Run 启动与推进
 
@@ -672,6 +675,8 @@ type AgentNodeOutput<TResult = JsonValue> = ActionNodeOutput<TResult>;
 - publish 时的 Binding 类型检查。
 
 Runtime MCP 为每个 Agent execution/turn 动态生成固定 envelope + custom `result` 的 `submit_result` tool schema。每轮结束前 Agent 必须提交 `status`、`summary` 和模式要求的 `result`；Runtime MCP 保存合法 revision，`turn/completed` 时冻结最后一个合法 revision。
+
+Agent Runtime 会将这项要求作为默认系统协议提示词注入 Codex thread，节点 Inspector 中的 Prompt 只表达业务任务。首轮完成但漏交结果时，Connector 在同一 thread 中自动追加一次补交 turn；补交仍失败才产生 `AGENT_RESULT_MISSING`。该补交不改变 workflow attempt 和 token 状态。
 
 `structuredRequired` 在 `status=pass` 或被接受的 `partial` 时要求 `result`；`failure/blocked` 可以缺失完整业务结果，但必须提供 `error` 或 `blocking`。普通业务 MCP tool call result 属于 message/tool-call trace，不自动成为 Agent Output。
 
@@ -1291,18 +1296,20 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
 | CLI report | `turn/completed` + Runtime MCP result + typed outcome |
 | `default` + `onError` | Action Node `success/failure` outlets |
 
-## 23. 实施顺序与验收
+## 23. 实现位置与验收
 
-1. 定义 DSL `0.3`、Start Node、Node Definition 和 resolved Schema contract。
-2. 实现统一 Binding/Evaluator Port 与 compile-time dependency checks。
-3. 增加 Input/Output Packet、State Update/Snapshot 和纯控制 Token 持久化。
-4. 迁移 Agent、Shell、If 到 typed Input/Output，删除旧 evaluator。
-5. 实现 Start → Agent → If/Shell 的真实 E2E。
-6. 实现 Parallel branch overlay、Join merge 和 Loop iteration isolation。
-7. 实现 Inspector mapping、Schema editor、expression preview 和 provenance viewer。
-8. 删除 `0.2` compatibility path，升级导出格式和 fixtures。
+当前代码映射：
 
-验收必须包含：
+- DSL、Packet、Snapshot、Token 与 Execution 类型：`src/shared/types.ts`。
+- Node Definition：`src/main/nodes/core/node-definitions.ts`。
+- JSON Schema 2020-12：`src/main/nodes/core/json-schema.ts`。
+- Binding、Prompt template 与受限 JavaScript：`src/main/nodes/core/evaluator.ts`。
+- Start、If、Parallel、Join、Loop、Approval、Report 调度和原子状态迁移：`src/main/runs/run-service.ts`。
+- Agent 与 Shell typed executor：`src/main/nodes/agent/`、`src/main/nodes/shell/`。
+- SQLite Packet、Snapshot、Update、Token、Scope 与 Join Arrival：`src/main/store/json-store.ts`。
+- Workflow 编译与发布校验：`src/main/workflows/`。
+
+自动化验收包含：
 
 - Start passthrough/mapping 和非法 payload 测试。
 - Binding path、template、expression 与 Schema mismatch 测试。
@@ -1310,10 +1317,10 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
 - Agent/Shell success/failure 连线、Retry 前置和 unhandled failure 测试。
 - Output、State、Token 原子提交和崩溃注入测试。
 - Retry 固定 Input Packet 测试。
-- Parallel 多 writer reducer/collision 测试。
+- Parallel branch patch merge、非空 base 和 reducer 测试。
 - Loop iteration Input/Output 不串写测试。
 - Expression sandbox escape、超时和非确定性 API 测试。
-- 发布后 Schema/Expression hash 不变的 recovery/replay 测试。
+- Codex App Server `initialize → thread/start → turn/start → turn/completed` 真实 E2E；通过 `RUN_CODEX_E2E=1` 显式运行。
 
 ## 24. 外部设计参考
 

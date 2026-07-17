@@ -27,7 +27,10 @@ export interface RuntimeMcpBindingDescriptor {
   url: string;
   headers: Record<string, string>;
   tools: string[];
+  resultRequired: boolean;
   developerInstructions: string;
+  hasAcceptedResult?: () => Promise<boolean>;
+  invokeTool?: (name: string, input: Record<string, unknown>) => Promise<RuntimeToolResponse>;
 }
 
 export interface CreateRuntimeMcpBindingInput {
@@ -57,11 +60,11 @@ export class RuntimeMcpService {
   private server: http.Server | undefined;
   private baseUrl: string | undefined;
 
-  constructor(private readonly repository: AgentResultRepository) {}
+  constructor(private readonly repository: AgentResultRepository, private readonly options: { listen?: boolean } = {}) {}
 
   async createBinding(input: CreateRuntimeMcpBindingInput): Promise<RuntimeMcpBindingDescriptor | undefined> {
     if (!needsRuntimeMcp(input.contract)) return undefined;
-    await this.ensureServer();
+    if (this.options.listen !== false) await this.ensureServer();
     const bindingId = createId("armb");
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + Math.max(1, input.timeoutSec) * 1000 + 30_000).toISOString();
@@ -88,10 +91,19 @@ export class RuntimeMcpService {
     return {
       bindingId,
       serverName: "any-harness-runtime",
-      url: `${this.baseUrl}/mcp/${bindingId}`,
+      url: this.baseUrl ? `${this.baseUrl}/mcp/${bindingId}` : `inprocess://${bindingId}`,
       headers: { Authorization: `Bearer ${token}` },
       tools: enabledTools(input.contract),
-      developerInstructions: buildDeveloperInstructions(input.contract)
+      resultRequired: input.contract.submission === "required",
+      developerInstructions: buildDeveloperInstructions(input.contract),
+      hasAcceptedResult: () => this.repository.hasAcceptedSubmission(bindingId),
+      invokeTool: (name, args) => {
+        if (name === "submit_result") return this.toolResult(async () => this.submitResult(this.requireBinding(bindingId), submitResultInputSchema.parse(args)));
+        if (name === "report_metric") return this.toolResult(async () => this.reportMetric(this.requireBinding(bindingId), reportMetricInputSchema.parse(args)));
+        if (name === "report_issue") return this.toolResult(async () => this.reportIssue(this.requireBinding(bindingId), reportIssueInputSchema.parse(args)));
+        if (name === "register_artifact") return this.toolResult(async () => this.registerArtifact(this.requireBinding(bindingId), registerArtifactInputSchema.parse(args)));
+        return Promise.resolve({ content: [{ type: "text", text: JSON.stringify({ code: "TOOL_NOT_FOUND", message: name }) }], isError: true });
+      }
     };
   }
 
@@ -104,7 +116,7 @@ export class RuntimeMcpService {
     if (final) {
       binding.onEvent({
         type: "result_submission", status: "finalized", submissionId: final.submissionId, revision: final.revision,
-        outcome: final.outcome, summary: final.summary, output: final.output, executionId: binding.context.executionId, ts: nowIso()
+        resultStatus: final.status, summary: final.summary, result: final.result, executionId: binding.context.executionId, ts: nowIso()
       });
     }
     return finalized;
@@ -201,15 +213,18 @@ export class RuntimeMcpService {
 
   private async submitResult(binding: ActiveBinding, input: SubmitResultInput) {
     try {
-      const outputBytes = Buffer.byteLength(JSON.stringify(input.output ?? null), "utf8");
+      if ((input.status === "pass" || input.status === "partial") && input.result === undefined) throw new RuntimeMcpResultError("AGENT_RESULT_INVALID", "result is required for pass or partial status.");
+      if (input.status === "failure" && !input.error) throw new RuntimeMcpResultError("AGENT_RESULT_INVALID", "error is required for failure status.");
+      if (input.status === "blocked" && !input.blocking) throw new RuntimeMcpResultError("AGENT_RESULT_INVALID", "blocking is required for blocked status.");
+      const outputBytes = Buffer.byteLength(JSON.stringify(input.result ?? null), "utf8");
       if (outputBytes > binding.contract.maxBytes) throw new RuntimeMcpResultError("AGENT_RESULT_TOO_LARGE", `Structured output exceeds ${binding.contract.maxBytes} bytes.`, { outputBytes });
-      if (binding.validateOutput && !binding.validateOutput(input.output)) {
+      if (binding.validateOutput && input.result !== undefined && !binding.validateOutput(input.result)) {
         throw new RuntimeMcpResultError("AGENT_RESULT_INVALID", "Structured output does not match result.outputSchema.", binding.validateOutput.errors);
       }
       const record = await this.repository.acceptSubmission(binding.context, input, binding.contract.allowRevisions);
       binding.onEvent({
         type: "result_submission", status: "accepted", submissionId: record.id, revision: record.revision,
-        outcome: record.outcome, summary: record.summary, output: record.outputJson, executionId: binding.context.executionId, ts: record.createdAt
+        resultStatus: record.resultStatus, summary: record.summary, result: record.resultJson, executionId: binding.context.executionId, ts: record.createdAt
       });
       return { accepted: true, submissionId: record.id, revision: record.revision, executionId: binding.context.executionId };
     } catch (error) {
@@ -267,9 +282,15 @@ export class RuntimeMcpService {
       };
     }
   }
+
+  private requireBinding(bindingId: string) {
+    const binding = this.bindings.get(bindingId);
+    if (!binding) throw new RuntimeMcpResultError("BINDING_NOT_FOUND", `Runtime MCP binding not found: ${bindingId}`);
+    return binding;
+  }
 }
 
-interface RuntimeToolResponse {
+export interface RuntimeToolResponse {
   content: Array<{ type: "text"; text: string }>;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
@@ -311,8 +332,17 @@ function enabledTools(contract: AgentResultContract) {
 }
 
 function buildDeveloperInstructions(contract: AgentResultContract) {
-  const lines = ["An execution-scoped MCP server named any-harness-runtime is available."];
-  if (contract.submission === "required") lines.push("Before finishing, you must call submit_result with a valid outcome, concise summary, and schema-compliant output.");
+  const lines = [
+    "An execution-scoped MCP server named any-harness-runtime is available.",
+    "Runtime MCP is the authoritative channel for execution results; never represent a node result only in assistant text."
+  ];
+  if (contract.submission === "required") {
+    lines.push(
+      "PROTOCOL REQUIREMENT: before finishing every turn, call any-harness-runtime.submit_result exactly once with status, a concise summary, and a schema-compliant result.",
+      "A final assistant message is not a valid execution result until submit_result succeeds.",
+      `The result field must satisfy this JSON Schema: ${JSON.stringify(contract.outputSchema ?? {})}`
+    );
+  }
   else if (contract.submission === "optional") lines.push("Use submit_result when you have a structured business result to report.");
   if (contract.evidence.artifacts) lines.push("Use register_artifact for useful files created in the workspace.");
   if (contract.evidence.issues) lines.push("Use report_issue for blockers, risks, or important warnings.");

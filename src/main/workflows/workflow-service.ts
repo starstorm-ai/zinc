@@ -1,8 +1,9 @@
-import type { UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
+import type { NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import type { StorePort } from "../ports";
 import { validateWorkflowDslStrict } from "./workflow-validator";
+import { createDefaultNodeDefinitions, type NodeDefinitionPort } from "../nodes/core/node-definitions";
 
 export interface CreateWorkflowInput {
   name?: string;
@@ -10,8 +11,8 @@ export interface CreateWorkflowInput {
   graph?: UiWorkflowGraph;
 }
 
-export type WorkflowNodeDraft = Omit<WorkflowNode, "config"> & { config?: Record<string, unknown>; x?: number; y?: number };
-export type WorkflowEdgeDraft = Omit<WorkflowEdge, "id"> & { id?: string };
+export type WorkflowNodeDraft = Omit<WorkflowNode, "config" | "io"> & { config?: Record<string, unknown>; io?: NodeIoContract; x?: number; y?: number };
+export type WorkflowEdgeDraft = Omit<WorkflowEdge, "id" | "outlet"> & { id?: string; outlet?: string };
 
 export interface WorkflowExportFile {
   workflow: WorkflowRecord;
@@ -19,7 +20,7 @@ export interface WorkflowExportFile {
 }
 
 export class WorkflowService {
-  constructor(private readonly store: StorePort) {}
+  constructor(private readonly store: StorePort, private readonly definitions: NodeDefinitionPort = createDefaultNodeDefinitions()) {}
 
   async ensureSeed() {
     await this.store.mutate((data) => {
@@ -307,10 +308,10 @@ export class WorkflowService {
 export function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
   const normalized = normalizeUiGraph(graph);
   return {
-    schemaVersion: "0.2",
+    schemaVersion: "0.3",
     id: normalized.id,
     name: normalized.name,
-    inputs: normalized.inputs,
+    state: normalized.state,
     settings: normalized.settings,
     nodes: normalized.nodes.map(({ x: _x, y: _y, ...node }) => node),
     edges: normalized.edges
@@ -330,15 +331,17 @@ function normalizeWorkflowRecord(workflow: WorkflowRecord): WorkflowRecord {
 }
 
 function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {
-  const nodes = (graph.nodes ?? []).filter(isSupportedNodeDraft).map(normalizeUiNode);
+  const definitions = createDefaultNodeDefinitions();
+  const nodes = (graph.nodes ?? []).filter(isSupportedNodeDraft).map((node) => normalizeUiNode(node, definitions));
   if (!nodes.some((node) => node.type === "start")) {
-    nodes.unshift({ id: "start", type: "start", name: "Start", config: { mode: "manual" }, x: 80, y: 180 });
+    const start = createDefaultWorkflowGraph().nodes[0];
+    nodes.unshift(start);
   }
   const nodeIds = new Set(nodes.map((node) => node.id));
   return {
     id: String(graph.id || createId("wf")),
     name: String(graph.name || "Untitled workflow"),
-    inputs: graph.inputs ?? {},
+    state: graph.state,
     settings: {
       maxConcurrency: Number(graph.settings?.maxConcurrency ?? 2),
       defaultTimeoutSec: Number(graph.settings?.defaultTimeoutSec ?? 600),
@@ -349,50 +352,20 @@ function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {
   };
 }
 
-function normalizeUiNode(node: WorkflowNodeDraft): UiWorkflowGraph["nodes"][number] {
+function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPort = createDefaultNodeDefinitions()): UiWorkflowGraph["nodes"][number] {
   return {
+    ...definitions.normalize({
     id: String(node.id),
     type: node.type,
     name: String(node.name || labelForNodeType(node.type)),
-    config: normalizeNodeConfig(node.type, node.config ?? {}),
+    config: node.config ?? {},
+    io: node.io,
     timeoutSec: node.timeoutSec,
-    retry: node.retry,
+    retry: node.retry
+    }),
     x: Number(node.x ?? 0),
     y: Number(node.y ?? 0)
   };
-}
-
-function normalizeNodeConfig(type: WorkflowNode["type"], config: Record<string, unknown>) {
-  if (type === "agent") {
-    const prompt = typeof config.prompt === "string" ? { template: config.prompt } : ((config.prompt as Record<string, unknown> | undefined) ?? {});
-    const result = (config.result as Record<string, unknown> | undefined) ?? {};
-    const evidence = (result.evidence as Record<string, unknown> | undefined) ?? {};
-    return {
-      executionMode: config.executionMode ?? "oneshot",
-      ...config,
-      prompt,
-      result: {
-        submission: "optional",
-        maxBytes: 256000,
-        allowRevisions: true,
-        ...result,
-        evidence: { artifacts: true, metrics: true, issues: true, ...evidence }
-      }
-    };
-  }
-  if (type === "shell" || type === "verify") {
-    return {
-      shell: { kind: "bash", ...((config.shell as Record<string, unknown> | undefined) ?? {}) },
-      cwdStrategy: config.cwdStrategy ?? "workspaceRoot",
-      ...config
-    };
-  }
-  if (type === "if") return { expression: "true", ...config };
-  if (type === "loop") return { condition: "false", maxIterations: 1, onLimit: "fail", ...config };
-  if (type === "parallel") return { maxConcurrency: 2, failPolicy: "waitAll", ...config };
-  if (type === "join") return { waitFor: "all", ...config };
-  if (type === "approval") return { options: ["approved", "rejected"], ...config };
-  return config;
 }
 
 function normalizeEdge(edge: WorkflowEdgeDraft): WorkflowEdge {
@@ -400,7 +373,7 @@ function normalizeEdge(edge: WorkflowEdgeDraft): WorkflowEdge {
     id: String(edge.id || createId("edge")),
     from: String(edge.from),
     to: String(edge.to),
-    outlet: edge.outlet || "default"
+    outlet: String(edge.outlet || "default")
   };
 }
 

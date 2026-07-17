@@ -5,8 +5,9 @@ export class MockCodexTransport implements CodexAppServerTransport {
   private readonly messageListeners = new Set<(message: unknown) => void>();
   private readonly diagnosticListeners = new Set<(message: string) => void>();
   private readonly exitListeners = new Set<(error?: Error) => void>();
+  private turnCount = 0;
 
-  constructor(private readonly requestApproval = false) {}
+  constructor(private readonly requestApproval = false, private readonly requestRuntimeMcpApproval = false) {}
 
   async start(_options: CodexTransportStartOptions) {}
 
@@ -17,10 +18,17 @@ export class MockCodexTransport implements CodexAppServerTransport {
     if (method === "initialize") this.emit({ id: message.id, result: { userAgent: "codex-cli/0.134.0" } });
     if (method === "thread/start") this.emit({ id: message.id, result: { thread: { id: "thr_123", sessionId: "thr_123" }, model: "gpt-test" } });
     if (method === "turn/start") {
-      this.emit({ id: message.id, result: { turn: { id: "turn_456", status: "inProgress", items: [], error: null } } });
-      queueMicrotask(() => this.requestApproval ? this.emitApproval() : this.emitCompletedTurn());
+      this.turnCount += 1;
+      const currentTurnId = this.turnCount === 1 ? "turn_456" : `turn_recovery_${this.turnCount - 1}`;
+      this.emit({ id: message.id, result: { turn: { id: currentTurnId, status: "inProgress", items: [], error: null } } });
+      queueMicrotask(() => {
+        if (this.requestApproval && this.turnCount === 1) this.emitApproval();
+        else if (this.requestRuntimeMcpApproval && this.turnCount === 1) this.emitRuntimeMcpApproval();
+        else this.emitCompletedTurn(currentTurnId);
+      });
     }
-    if (message.id === 90 && Object.prototype.hasOwnProperty.call(message, "result")) queueMicrotask(() => this.emitCompletedTurn());
+    if (message.id === 90 && Object.prototype.hasOwnProperty.call(message, "result")) queueMicrotask(() => this.emitCompletedTurn("turn_456"));
+    if (message.id === 91 && Object.prototype.hasOwnProperty.call(message, "result")) queueMicrotask(() => this.emitCompletedTurn("turn_456"));
     if (method === "turn/interrupt") this.emit({ id: message.id, result: {} });
   }
 
@@ -53,12 +61,28 @@ export class MockCodexTransport implements CodexAppServerTransport {
     });
   }
 
-  private emitCompletedTurn() {
-    this.emit({ method: "item/started", params: { threadId: "thr_123", turnId: "turn_456", item: { type: "commandExecution", id: "cmd_1", command: "npm test", cwd: "/workspace/project", status: "inProgress", commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null } } });
-    this.emit({ method: "item/completed", params: { threadId: "thr_123", turnId: "turn_456", item: { type: "commandExecution", id: "cmd_1", command: "npm test", cwd: "/workspace/project", status: "completed", commandActions: [], aggregatedOutput: "passed", exitCode: 0, durationMs: 20 } } });
-    this.emit({ method: "item/started", params: { threadId: "thr_123", turnId: "turn_456", item: { type: "mcpToolCall", id: "mcp_1", server: "docs", tool: "search", status: "inProgress", arguments: { q: "app server" }, result: null, error: null, durationMs: null } } });
-    this.emit({ method: "item/completed", params: { threadId: "thr_123", turnId: "turn_456", item: { type: "mcpToolCall", id: "mcp_1", server: "docs", tool: "search", status: "completed", arguments: { q: "app server" }, result: { content: [] }, error: null, durationMs: 10 } } });
-    this.emit({ method: "item/completed", params: { threadId: "thr_123", turnId: "turn_456", item: { type: "agentMessage", id: "msg_1", text: "All tests pass.", phase: "final_answer" } } });
-    this.emit({ method: "turn/completed", params: { threadId: "thr_123", turn: { id: "turn_456", status: "completed", items: [], error: null } } });
+  private emitRuntimeMcpApproval() {
+    this.emit({
+      id: 91,
+      method: "mcpServer/elicitation/request",
+      params: {
+        threadId: "thr_123",
+        turnId: "turn_456",
+        serverName: "any-harness-runtime",
+        mode: "form",
+        message: "Allow submit_result?",
+        requestedSchema: { type: "object", properties: {} },
+        _meta: { codex_approval_kind: "mcp_tool_call", tool_title: "Submit execution result" }
+      }
+    });
+  }
+
+  private emitCompletedTurn(turnId: string) {
+    this.emit({ method: "item/started", params: { threadId: "thr_123", turnId, item: { type: "commandExecution", id: "cmd_1", command: "npm test", cwd: "/workspace/project", status: "inProgress", commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null } } });
+    this.emit({ method: "item/completed", params: { threadId: "thr_123", turnId, item: { type: "commandExecution", id: "cmd_1", command: "npm test", cwd: "/workspace/project", status: "completed", commandActions: [], aggregatedOutput: "passed", exitCode: 0, durationMs: 20 } } });
+    this.emit({ method: "item/started", params: { threadId: "thr_123", turnId, item: { type: "mcpToolCall", id: "mcp_1", server: "docs", tool: "search", status: "inProgress", arguments: { q: "app server" }, result: null, error: null, durationMs: null } } });
+    this.emit({ method: "item/completed", params: { threadId: "thr_123", turnId, item: { type: "mcpToolCall", id: "mcp_1", server: "docs", tool: "search", status: "completed", arguments: { q: "app server" }, result: { content: [] }, error: null, durationMs: 10 } } });
+    this.emit({ method: "item/completed", params: { threadId: "thr_123", turnId, item: { type: "agentMessage", id: "msg_1", text: "All tests pass.", phase: "final_answer" } } });
+    this.emit({ method: "turn/completed", params: { threadId: "thr_123", turn: { id: turnId, status: "completed", items: [], error: null } } });
   }
 }

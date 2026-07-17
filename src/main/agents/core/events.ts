@@ -79,9 +79,9 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
     status: z.enum(["accepted", "rejected", "finalized", "orphaned"]),
     submissionId: z.string(),
     revision: z.number(),
-    outcome: z.enum(["success", "partial", "blocked", "failed"]).optional(),
+    resultStatus: z.enum(["pass", "failure", "partial", "blocked"]).optional(),
     summary: z.string().optional(),
-    output: z.unknown().optional(),
+    result: z.unknown().optional(),
     error: z.unknown().optional(),
     executionId: z.string(),
     ts: z.string()
@@ -127,9 +127,11 @@ export const agentRuntimeResultSchema = z.object({
   structuredResult: z.object({
     submissionId: z.string(),
     revision: z.number(),
-    outcome: z.enum(["success", "partial", "blocked", "failed"]),
+    status: z.enum(["pass", "failure", "partial", "blocked"]),
     summary: z.string(),
-    output: z.unknown().optional(),
+    result: z.unknown().optional(),
+    error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean() }).optional(),
+    blocking: z.object({ reason: z.string(), requiredAction: z.string().optional() }).optional(),
     submittedAt: z.string()
   }).optional(),
   structuredResultDiagnostics: z.object({
