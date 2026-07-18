@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import type { BindingValue, FieldBinding, JsonSchema, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
+import type { BindingValue, FieldBinding, JsonSchema, RunGraphSnapshot, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
+import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "../shared/schema-types";
 
 type AgentDetection = { profile: { id: string; name: string }; installed: boolean; modes: string[] };
 const inspectorModeStorageKey = "any-harness.inspector-advanced";
@@ -7,12 +8,14 @@ const inspectorModeStorageKey = "any-harness.inspector-advanced";
 export function NodeInspectorV03({
   node,
   graph,
+  runGraph,
   agents,
   onPatch,
   onConfigPatch
 }: {
   node: UiWorkflowGraph["nodes"][number];
   graph: UiWorkflowGraph | null;
+  runGraph: RunGraphSnapshot | null;
   agents: AgentDetection[];
   onPatch: (patch: Partial<UiWorkflowGraph["nodes"][number]>) => void;
   onConfigPatch: (patch: Record<string, unknown>) => void;
@@ -27,7 +30,7 @@ export function NodeInspectorV03({
       : [...node.io.bindings, { target, value }];
     updateIo({ bindings });
   };
-  const dataSources = useMemo(() => buildDataSources(graph, node.id), [graph, node.id]);
+  const dataSources = useMemo(() => buildDataSources(graph, node.id, runGraph), [graph, node.id, runGraph]);
 
   return (
     <div className="inspectorBody v03Inspector">
@@ -45,7 +48,7 @@ export function NodeInspectorV03({
       </InspectorSection>
 
       {node.type === "start" && <StartEditor node={node} onConfigPatch={onConfigPatch} updateIo={updateIo} />}
-      {node.type === "agent" && <AgentEditor node={node} agents={agents} setBinding={setBinding} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+      {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {(node.type === "shell" || node.type === "verify") && <ShellEditor node={node} setBinding={setBinding} onConfigPatch={onConfigPatch} />}
       {node.type === "if" && <IfEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
@@ -53,18 +56,18 @@ export function NodeInspectorV03({
       {node.type === "loop" && <LoopEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
 
-      {node.type !== "start" && (
-        <InspectorSection title="Input data" description="Choose where this step receives each value.">
-          <BindingEditor bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
+      {node.type !== "start" && node.type !== "agent" && (
+        <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
+          <InputParameterEditor nodeType={node.type} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
         </InspectorSection>
       )}
 
       {advanced && (
         <>
-          <InspectorSection title="Input contract" description="The resolved input must match this schema before execution.">
+          <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
             <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: inputSchema as JsonSchema })} />
           </InspectorSection>
-          <InspectorSection title="Result contract" description="Every execution writes an immutable output packet using this schema.">
+          <InspectorSection title="Output parameters schema" description="Every execution writes output parameters using this schema.">
             <JsonEditor value={node.io.outputSchema} onChange={(outputSchema) => updateIo({ outputSchema: outputSchema as JsonSchema })} />
           </InspectorSection>
           <InspectorSection title="Shared data writes" description="Only explicit writes create a new shared data snapshot.">
@@ -88,25 +91,23 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
           <option value="manual">Run button</option><option value="api">API</option><option value="schedule">Schedule</option><option value="webhook">Webhook</option>
         </select></label>
       </InspectorSection>
-      <InspectorSection title="Run fields" description="These fields appear when a run starts.">
+      <InspectorSection title="Input parameters" description="These parameters appear when a run starts.">
         <SchemaFieldBuilder schema={node.io.inputSchema} onChange={(inputSchema) => {
           updateIo({ inputSchema, outputSchema: output.mode === "mapping" ? node.io.outputSchema : inputSchema });
           onConfigPatch({ inputSchema });
-        }} />
+        }} fixedTextParameters={["task", "folder"]} />
       </InspectorSection>
-      <InspectorSection title="Output">
-        <label>Share with the next step<select value={String(output.mode ?? "passthrough")} onChange={(event) => onConfigPatch({ output: { ...output, mode: event.target.value } })}>
-          <option value="passthrough">All run fields</option><option value="mapping">Selected fields</option>
+      <InspectorSection title="Output parameters">
+        <label>Pass to the next step<select value={String(output.mode ?? "passthrough")} onChange={(event) => onConfigPatch({ output: { ...output, mode: event.target.value } })}>
+          <option value="passthrough">All input parameters</option><option value="mapping">Selected parameters</option>
         </select></label>
       </InspectorSection>
     </>
   );
 }
 
-function AgentEditor({ node, agents, setBinding, updateIo, onConfigPatch }: EditorProps & { agents: AgentDetection[]; setBinding: (target: string, value: BindingValue) => void; updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
+function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorProps & { agents: AgentDetection[]; sources: DataSourceOption[]; updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
   const result = asRecord(node.config.result);
-  const policy = asRecord(result.statusPolicy);
-  const prompt = node.io.bindings.find((binding) => binding.target === "/prompt")?.value;
   return (
     <>
       <InspectorSection title="Agent">
@@ -115,21 +116,18 @@ function AgentEditor({ node, agents, setBinding, updateIo, onConfigPatch }: Edit
           {agents.map((agent) => <option key={agent.profile.id} value={agent.profile.id}>{agent.profile.name}{agent.installed ? "" : " (unavailable)"}</option>)}
         </select></label>
       </InspectorSection>
-      <InspectorSection title="Task" description="Use {{ source.output.field }} to insert data from the previous step.">
-        <textarea className="taskEditor" value={bindingText(prompt)} onChange={(event) => setBinding("/prompt", event.target.value.includes("{{") ? { kind: "template", source: event.target.value } : { kind: "literal", value: event.target.value })} />
+      <InspectorSection title="Input parameters" description="For each parameter, enter a value or choose data produced by an earlier step.">
+        <InputParameterEditor nodeType="agent" schema={node.io.inputSchema} bindings={node.io.bindings} sources={sources} onChange={(bindings) => updateIo({ bindings })} aliases={{ prompt: "task" }} />
       </InspectorSection>
-      <InspectorSection title="Completion result">
-        <label>Result format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => onConfigPatch({ result: { ...result, mode: event.target.value } })}>
+      <InspectorSection title="Output parameters">
+        <label>Response format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => onConfigPatch({ result: { ...result, mode: event.target.value } })}>
           <option value="structuredRequired">Structured result required</option><option value="structuredOptional">Structured when available</option><option value="textOnly">Text response only</option>
         </select></label>
         {result.mode !== "textOnly" && <SchemaFieldBuilder schema={(result.dataSchema as JsonSchema | undefined) ?? { type: "object", properties: {}, additionalProperties: false }} onChange={(dataSchema) => {
           onConfigPatch({ result: { ...result, dataSchema } });
           updateIo({ outputSchema: actionOutputSchema(dataSchema) });
         }} compact />}
-        <div className="fieldRow">
-          <label>Partial result<select value={String(policy.partial ?? "failure")} onChange={(event) => onConfigPatch({ result: { ...result, statusPolicy: { ...policy, partial: event.target.value } } })}><option value="failure">Failure path</option><option value="success">Success path</option></select></label>
-          <label>Blocked<select value={String(policy.blocked ?? "wait")} onChange={(event) => onConfigPatch({ result: { ...result, statusPolicy: { ...policy, blocked: event.target.value } } })}><option value="wait">Wait for action</option><option value="failure">Failure path</option></select></label>
-        </div>
+        <p className="parameterHint">Pass continues on Success. Failure or partial work continues on Failure. Blocked work waits for action.</p>
       </InspectorSection>
       <PathSummary labels={["Success", "Failure"]} />
     </>
@@ -152,7 +150,7 @@ function ShellEditor({ node, setBinding, onConfigPatch }: EditorProps & { setBin
         <label>Successful exit codes<input value={Array.isArray(success.exitCodes) ? success.exitCodes.join(", ") : "0"} onChange={(event) => onConfigPatch({ successPolicy: { ...success, exitCodes: event.target.value.split(",").map(Number).filter(Number.isFinite) } })} /></label>
         <label className="checkLine"><input type="checkbox" checked={Boolean(success.failOnStderr)} onChange={(event) => onConfigPatch({ successPolicy: { ...success, failOnStderr: event.target.checked } })} />Treat stderr as failure</label>
       </InspectorSection>
-      <InspectorSection title="Result">
+      <InspectorSection title="Output parameters">
         <label>Parse stdout<select value={String(output.parse ?? "text")} onChange={(event) => onConfigPatch({ output: { ...output, parse: event.target.value } })}><option value="text">Text</option><option value="json">JSON</option></select></label>
         <label className="checkLine"><input type="checkbox" checked={Boolean(permissions.requiresApproval)} onChange={(event) => onConfigPatch({ permissions: { ...permissions, requiresApproval: event.target.checked } })} />Ask before running</label>
       </InspectorSection>
@@ -192,17 +190,147 @@ function LoopEditor({ node, onConfigPatch }: EditorProps) {
 
 function ApprovalEditor({ node, onConfigPatch }: EditorProps) { return <InspectorSection title="Approval"><label>Message<textarea value={String(node.config.message ?? "")} onChange={(event) => onConfigPatch({ message: event.target.value })} /></label><PathSummary labels={["Approved", "Rejected"]} /></InspectorSection>; }
 
-function BindingEditor({ bindings, sources, onChange }: { bindings: FieldBinding[]; sources: Array<{ label: string; value: string }>; onChange: (bindings: FieldBinding[]) => void }) {
-  const update = (index: number, binding: FieldBinding) => onChange(bindings.map((item, itemIndex) => itemIndex === index ? binding : item));
-  return <div className="bindingList">{bindings.map((binding, index) => <div className="bindingRow" key={`${binding.target}-${index}`}><input className="mono bindingTarget" value={binding.target} onChange={(event) => update(index, { ...binding, target: event.target.value })} /><select value={binding.value.kind === "path" ? binding.value.source : "custom"} onChange={(event) => event.target.value !== "custom" && update(index, { ...binding, value: { kind: "path", source: event.target.value } })}><option value="custom">Custom value</option>{sources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}</select><input value={bindingText(binding.value)} onChange={(event) => update(index, { ...binding, value: { kind: "literal", value: event.target.value } })} /><button className="iconTextButton" title="Remove binding" onClick={() => onChange(bindings.filter((_, itemIndex) => itemIndex !== index))}>×</button></div>)}<button className="secondaryAction" onClick={() => onChange([...bindings, { target: "/field", value: { kind: "literal", value: "" } }])}>Add input</button></div>;
+type DataSourceOption = { label: string; value: string; types: SchemaValueType[] };
+type ParameterMode = "unset" | "value" | "source" | "expression" | "legacyTemplate";
+
+function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {}, onChange }: {
+  nodeType: WorkflowNodeType;
+  schema: JsonSchema;
+  bindings: FieldBinding[];
+  sources: DataSourceOption[];
+  aliases?: Record<string, string>;
+  onChange: (bindings: FieldBinding[]) => void;
+}) {
+  const properties = asRecord(schema.properties);
+  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
+  const schemaNames = Object.keys(properties);
+  const bindingNames = bindings.map((binding) => topLevelBindingName(binding.target)).filter((name): name is string => Boolean(name));
+  const names = [...new Set([...schemaNames, ...bindingNames])];
+
+  const update = (name: string, value?: BindingValue) => {
+    const target = parameterTarget(name);
+    const existing = bindings.findIndex((binding) => binding.target === target);
+    if (!value) {
+      if (existing >= 0) onChange(bindings.filter((_, index) => index !== existing));
+      return;
+    }
+    const next: FieldBinding = { target, value, optional: !required.has(name) };
+    onChange(existing >= 0 ? bindings.map((binding, index) => index === existing ? next : binding) : [...bindings, next]);
+  };
+
+  return (
+    <div className="inputParameterEditor">
+      {names.map((name) => {
+        const target = parameterTarget(name);
+        const binding = bindings.find((item) => item.target === target);
+        return <InputParameterRow
+          key={name}
+          name={aliases[name] ?? name}
+          definition={asRecord(properties[name])}
+          required={required.has(name)}
+          binding={binding}
+          sources={sources}
+          onChange={(value) => update(name, value)}
+        />;
+      })}
+      {names.length === 0 && <p className="parameterHint">No input parameters are defined for this node.</p>}
+      <ExpressionHelp nodeType={nodeType} />
+    </div>
+  );
 }
 
-function SchemaFieldBuilder({ schema, onChange, compact = false }: { schema: JsonSchema; onChange: (schema: JsonSchema) => void; compact?: boolean }) {
+function InputParameterRow({ name, definition, required, binding, sources, onChange }: {
+  name: string;
+  definition: Record<string, unknown>;
+  required: boolean;
+  binding?: FieldBinding;
+  sources: DataSourceOption[];
+  onChange: (value?: BindingValue) => void;
+}) {
+  const mode = parameterMode(binding?.value, required);
+  const targetTypes = schemaValueTypes(definition);
+  const compatibleSources = sources.filter((item) => schemaTypesCompatible(targetTypes, item.types));
+  const selectMode = (next: ParameterMode) => {
+    if (next === "unset") return onChange(undefined);
+    if (next === "value") return onChange({ kind: "literal", value: defaultLiteralValue(definition) });
+    if (next === "source" && compatibleSources[0]) return onChange({ kind: "path", source: compatibleSources[0].value });
+    if (next === "expression") return onChange({ kind: "expression", language: "javascript", source: "source.output" });
+  };
+  const source = binding?.value.kind === "path" ? binding.value.source : "";
+  const sourceOptions = source && !sources.some((item) => item.value === source)
+    ? [{ label: `Current source · ${source} · Unknown`, value: source, types: ["unknown" as const] }, ...sources]
+    : sources;
+  const selectedSource = sourceOptions.find((item) => item.value === source);
+  const sourceMismatch = mode === "source" && selectedSource && !schemaTypesCompatible(targetTypes, selectedSource.types);
+
+  return (
+    <div className="inputParameterCard">
+      <div className="inputParameterHead">
+        <strong>{name}</strong>
+        <span>{formatSchemaValueTypes(targetTypes)}{required ? " · Required" : ""}</span>
+      </div>
+      <div className="inputParameterControls">
+        <select aria-label={`${name} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
+          {!required && <option value="unset">Not set</option>}
+          <option value="value">Enter a value</option>
+          <option value="source" disabled={!compatibleSources.length && mode !== "source"}>Use earlier output</option>
+          <option value="expression">Use an expression</option>
+          {mode === "legacyTemplate" && <option value="legacyTemplate">Legacy text template</option>}
+        </select>
+        {mode === "value" && <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : defaultLiteralValue(definition)} onChange={(value) => onChange({ kind: "literal", value })} />}
+        {mode === "source" && <select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${name} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</select>}
+        {sourceMismatch && <small className="parameterTypeError">{name} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</small>}
+        {mode === "expression" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
+        {mode === "legacyTemplate" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
+      </div>
+    </div>
+  );
+}
+
+function LiteralParameterInput({ name, definition, value, onChange }: { name: string; definition: Record<string, unknown>; value: JsonValue; onChange: (value: JsonValue) => void }) {
+  const type = String(definition.type ?? "string");
+  if (type === "boolean") return <label className="checkLine parameterBoolean"><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />Enabled</label>;
+  if (type === "number" || type === "integer") return <input type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(Number(event.target.value))} />;
+  if (type === "object" || type === "array") return <JsonLiteralInput value={value} onChange={onChange} />;
+  if (name === "task" || name === "prompt") return <textarea rows={4} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
+  return <input value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
+}
+
+function JsonLiteralInput({ value, onChange }: { value: JsonValue; onChange: (value: JsonValue) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(value, null, 2));
+  const [invalid, setInvalid] = useState(false);
+  React.useEffect(() => setText(JSON.stringify(value, null, 2)), [value]);
+  return <div className={`parameterJson ${invalid ? "invalid" : ""}`}><textarea className="mono" rows={4} value={text} onChange={(event) => {
+    setText(event.target.value);
+    try {
+      const next = JSON.parse(event.target.value);
+      setInvalid(false);
+      onChange(next as JsonValue);
+    } catch { setInvalid(true); }
+  }} />{invalid && <small>Enter valid JSON.</small>}</div>;
+}
+
+function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
+  return (
+    <details className="expressionHelp">
+      <summary>Data source and expression help</summary>
+      <div>
+        <p><code>source.output</code> is the output from the step connected directly before this one.</p>
+        <p><code>steps["start"].output.task</code> reads a specific completed upstream step.</p>
+        <p><code>state.run</code> is shared run data. <code>runtime.workspaceRoot</code> is the current folder.</p>
+        <p>Expressions are read-only JavaScript, for example <code>source.output.count + 1</code>, <code>coalesce(source.output.task, "Fallback")</code>, or <code>len(source.output.items)</code>.</p>
+        {nodeType === "agent" && <p>For task text plus data, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
+      </div>
+    </details>
+  );
+}
+
+function SchemaFieldBuilder({ schema, onChange, compact = false, fixedTextParameters = [] }: { schema: JsonSchema; onChange: (schema: JsonSchema) => void; compact?: boolean; fixedTextParameters?: string[] }) {
   const properties = asRecord(schema.properties);
   const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
   const rows = Object.entries(properties);
   const rename = (oldName: string, name: string) => { const next = { ...properties }; const value = next[oldName]; delete next[oldName]; next[name] = value; const nextRequired = [...required].map((item) => item === oldName ? name : item); onChange({ ...schema, type: "object", properties: next, required: nextRequired }); };
-  return <div className={`schemaBuilder ${compact ? "compact" : ""}`}>{rows.map(([name, definition]) => { const field = asRecord(definition); return <div className="schemaField" key={name}><input value={name} onChange={(event) => rename(name, event.target.value)} /><select value={String(field.type ?? "string")} onChange={(event) => onChange({ ...schema, properties: { ...properties, [name]: { ...field, type: event.target.value } } })}><option value="string">Text</option><option value="number">Number</option><option value="integer">Whole number</option><option value="boolean">Yes / No</option><option value="object">Object</option><option value="array">List</option></select><label className="fieldRequired"><input type="checkbox" checked={required.has(name)} onChange={(event) => { const next = new Set(required); event.target.checked ? next.add(name) : next.delete(name); onChange({ ...schema, required: [...next] }); }} />Required</label><button className="iconTextButton" title="Remove field" onClick={() => { const next = { ...properties }; delete next[name]; onChange({ ...schema, properties: next, required: [...required].filter((item) => item !== name) }); }}>×</button></div>; })}<button className="secondaryAction" onClick={() => { let index = rows.length + 1; let name = `field${index}`; while (properties[name]) name = `field${++index}`; onChange({ ...schema, type: "object", properties: { ...properties, [name]: { type: "string" } }, required: [...required], additionalProperties: false }); }}>Add field</button></div>;
+  return <div className={`schemaBuilder ${compact ? "compact" : ""}`}>{rows.map(([name, definition]) => { const field = asRecord(definition); const fixedText = fixedTextParameters.includes(name); return <div className={`schemaField ${fixedText ? "fixedText" : ""}`} key={name}><input aria-label="Parameter name" value={name} onChange={(event) => rename(name, event.target.value)} />{!fixedText && <select aria-label={`${name} type`} value={String(field.type ?? "string")} onChange={(event) => onChange({ ...schema, properties: { ...properties, [name]: { ...field, type: event.target.value } } })}><option value="string">Text</option><option value="number">Number</option><option value="integer">Whole number</option><option value="boolean">Yes / No</option><option value="object">Object</option><option value="array">List</option></select>}<label className="fieldRequired"><input type="checkbox" checked={required.has(name)} onChange={(event) => { const next = new Set(required); event.target.checked ? next.add(name) : next.delete(name); onChange({ ...schema, required: [...next] }); }} />Required</label><button type="button" className="iconTextButton" title="Remove parameter" onClick={() => { const next = { ...properties }; delete next[name]; onChange({ ...schema, properties: next, required: [...required].filter((item) => item !== name) }); }}>×</button></div>; })}<button type="button" className="secondaryAction" onClick={() => { let index = 1; let name = `parameter${index}`; while (properties[name]) name = `parameter${++index}`; onChange({ ...schema, type: "object", properties: { ...properties, [name]: { type: "string" } }, required: [...required], additionalProperties: false }); }}>Add parameter</button></div>;
 }
 
 function JsonEditor({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
@@ -217,10 +345,116 @@ function PathSummary({ labels }: { labels: string[] }) { return <div className="
 
 type EditorProps = { node: UiWorkflowGraph["nodes"][number]; onConfigPatch: (patch: Record<string, unknown>) => void };
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
-function buildDataSources(graph: UiWorkflowGraph | null, nodeId: string) { const items = [{ label: "Previous step output", value: "source.output" }, { label: "Shared data", value: "state.run" }]; for (const node of graph?.nodes ?? []) if (node.id !== nodeId) items.push({ label: `${node.name} result`, value: `steps[${JSON.stringify(node.id)}].output` }); return items; }
+function buildDataSources(graph: UiWorkflowGraph | null, nodeId: string, runGraph: RunGraphSnapshot | null): DataSourceOption[] {
+  if (!graph) return [{ label: "Previous step · all output · Unknown", value: "source.output", types: ["unknown"] }];
+  const incomingIds = new Set(graph.edges.filter((edge) => edge.to === nodeId).map((edge) => edge.from));
+  const upstreamIds = collectUpstreamIds(graph, nodeId);
+  const items: DataSourceOption[] = [];
+
+  for (const upstream of graph.nodes.filter((node) => incomingIds.has(node.id))) {
+    items.push(...schemaSourceOptions(upstream.io.outputSchema, "source.output", `Previous step · ${upstream.name}`));
+    const preview = latestNodeOutput(runGraph?.run.workflowId === graph.id ? runGraph : null, upstream.id);
+    if (preview !== undefined) items.push(...valueSourceOptions(preview, "source.output", `Previous step · ${upstream.name}`));
+    const types = schemaValueTypes(upstream.io.outputSchema);
+    items.push({ label: `Previous step · ${upstream.name} · all output · ${formatSchemaValueTypes(types)}`, value: "source.output", types });
+  }
+  for (const upstream of graph.nodes.filter((node) => upstreamIds.has(node.id))) {
+    const base = `steps[${JSON.stringify(upstream.id)}].output`;
+    items.push(...schemaSourceOptions(upstream.io.outputSchema, base, upstream.name));
+    const preview = latestNodeOutput(runGraph?.run.workflowId === graph.id ? runGraph : null, upstream.id);
+    if (preview !== undefined) items.push(...valueSourceOptions(preview, base, upstream.name));
+    const types = schemaValueTypes(upstream.io.outputSchema);
+    items.push({ label: `${upstream.name} · all output · ${formatSchemaValueTypes(types)}`, value: base, types });
+  }
+  items.push(
+    { label: "Shared run data · Object", value: "state.run", types: ["object"] },
+    { label: "Shared scope data · Object", value: "state.scope", types: ["object"] },
+    { label: "Current folder · Text", value: "runtime.workspaceRoot", types: ["string"] }
+  );
+  const unique = new Map<string, DataSourceOption>();
+  for (const item of items) if (!unique.has(item.value)) unique.set(item.value, item);
+  return [...unique.values()];
+}
+
+function latestNodeOutput(runGraph: RunGraphSnapshot | null, nodeId: string): JsonValue | undefined {
+  if (!runGraph) return undefined;
+  const execution = runGraph.executions
+    .filter((item) => item.workflowNodeId === nodeId && item.outputPacketId)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+  return execution?.outputPacketId ? runGraph.packets.find((packet) => packet.id === execution.outputPacketId)?.valueJson : undefined;
+}
+
+function valueSourceOptions(value: JsonValue, base: string, label: string, depth = 0): DataSourceOption[] {
+  if (depth > 2 || !isRecord(value)) return [];
+  const options: DataSourceOption[] = [];
+  for (const [name, child] of Object.entries(value)) {
+    if (name === "runtime") continue;
+    const childPath = appendExpressionPath(base, name);
+    const childLabel = `${label} · ${name}`;
+    const types = schemaValueTypes({ enum: [child] });
+    options.push({ label: `${childLabel} · ${formatSchemaValueTypes(types)} · Last run`, value: childPath, types });
+    options.push(...valueSourceOptions(child, childPath, childLabel, depth + 1));
+  }
+  return options;
+}
+
+function collectUpstreamIds(graph: UiWorkflowGraph, nodeId: string) {
+  const result = new Set<string>();
+  const queue = graph.edges.filter((edge) => edge.to === nodeId).map((edge) => edge.from);
+  while (queue.length) {
+    const current = queue.shift()!;
+    if (result.has(current)) continue;
+    result.add(current);
+    queue.push(...graph.edges.filter((edge) => edge.to === current).map((edge) => edge.from));
+  }
+  return result;
+}
+
+function schemaSourceOptions(schema: JsonSchema, base: string, label: string, depth = 0): DataSourceOption[] {
+  if (depth > 2) return [];
+  const options: DataSourceOption[] = [];
+  for (const [name, definition] of Object.entries(asRecord(schema.properties))) {
+    const value = appendExpressionPath(base, name);
+    const fieldLabel = `${label} · ${name}`;
+    const types = schemaValueTypes(definition);
+    options.push({ label: `${fieldLabel} · ${formatSchemaValueTypes(types)}`, value, types });
+    options.push(...schemaSourceOptions(asRecord(definition), value, fieldLabel, depth + 1));
+  }
+  return options;
+}
+
+function appendExpressionPath(base: string, name: string) {
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? `${base}.${name}` : `${base}[${JSON.stringify(name)}]`;
+}
+
+function parameterMode(value: BindingValue | undefined, required: boolean): ParameterMode {
+  if (!value) return required ? "value" : "unset";
+  if (value.kind === "literal") return "value";
+  if (value.kind === "path") return "source";
+  if (value.kind === "expression") return "expression";
+  if (value.kind === "template") return "legacyTemplate";
+  return "unset";
+}
+
+function defaultLiteralValue(definition: Record<string, unknown>): JsonValue {
+  if (isJsonValue(definition.default)) return structuredClone(definition.default);
+  const type = String(definition.type ?? "string");
+  if (type === "boolean") return false;
+  if (type === "number" || type === "integer") return 0;
+  if (type === "array") return [];
+  if (type === "object") return {};
+  return "";
+}
+
+function parameterTarget(name: string) { return `/${name.replace(/~/g, "~0").replace(/\//g, "~1")}`; }
+function topLevelBindingName(target: string) {
+  if (!target.startsWith("/") || target.slice(1).includes("/")) return undefined;
+  return target.slice(1).replace(/~1/g, "/").replace(/~0/g, "~");
+}
 function bindingText(value?: BindingValue) { if (!value) return ""; if (value.kind === "literal") return typeof value.value === "string" ? value.value : JSON.stringify(value.value); if (value.kind === "path") return value.source; if (value.kind === "template" || value.kind === "expression") return value.source; return ""; }
 function bindingLiteral(value?: BindingValue) { return value?.kind === "literal" ? value.value : undefined; }
 function splitArgs(value: string) { return value.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((item) => item.replace(/^"|"$/g, "")) ?? []; }
 function actionOutputSchema(resultSchema: JsonSchema): JsonSchema { return { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: resultSchema, error: { type: "object" }, artifacts: { type: "array" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }; }
 function asRecord(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value && typeof value === "object" && !Array.isArray(value)); }
+function isJsonValue(value: unknown): value is JsonValue { return value === null || ["string", "number", "boolean"].includes(typeof value) || Array.isArray(value) && value.every(isJsonValue) || isRecord(value) && Object.values(value).every(isJsonValue); }

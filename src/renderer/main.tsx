@@ -68,7 +68,7 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     config: {
       agentProfileId: "codex-default",
       executionMode: "oneshot",
-      result: { mode: "structuredRequired", dataSchema: { type: "object", additionalProperties: true }, statusPolicy: { partial: "failure", blocked: "wait" } },
+      result: { mode: "structuredRequired", dataSchema: { type: "object", additionalProperties: true } },
       permissions: { network: false }
     }
   },
@@ -357,29 +357,39 @@ function App() {
   }
 
   function updateSelectedNode(patch: Partial<UiWorkflowGraph["nodes"][number]>) {
-    if (!graph || !selectedNode) return;
-    setGraph({ ...graph, nodes: graph.nodes.map((node) => (node.id === selectedNode.id ? { ...node, ...patch } : node)) });
+    if (!selectedNode) return;
+    const nodeId = selectedNode.id;
+    setGraph((current) => current
+      ? { ...current, nodes: current.nodes.map((node) => (node.id === nodeId ? { ...node, ...patch } : node)) }
+      : current);
   }
 
   function updateSelectedNodeConfig(patch: Record<string, unknown>) {
-    if (!selectedNode || !graph) return;
-    const previousBranches = Array.isArray(selectedNode.config.branches) ? selectedNode.config.branches.map(String) : [];
-    const nextBranches = Array.isArray(patch.branches) ? patch.branches.map(String) : undefined;
-    let nodes = graph.nodes.map((node) => node.id === selectedNode.id ? { ...node, config: { ...node.config, ...patch } } : node);
-    if (selectedNode.type === "parallel" && typeof patch.joinId === "string" && patch.joinId) {
-      nodes = nodes.map((node) => node.id === patch.joinId ? { ...node, config: { ...node.config, gatewayId: selectedNode.id } } : node);
-    }
-    if (selectedNode.type === "join" && typeof patch.gatewayId === "string" && patch.gatewayId) {
-      nodes = nodes.map((node) => node.id === patch.gatewayId ? { ...node, config: { ...node.config, joinId: selectedNode.id } } : node);
-    }
-    const edges = nextBranches
-      ? graph.edges.map((edge) => {
-          if (edge.from !== selectedNode.id) return edge;
-          const index = previousBranches.indexOf(edge.outlet);
-          return index >= 0 && nextBranches[index] ? { ...edge, outlet: nextBranches[index] } : edge;
-        })
-      : graph.edges;
-    setGraph({ ...graph, nodes, edges });
+    if (!selectedNode) return;
+    const nodeId = selectedNode.id;
+    const nodeType = selectedNode.type;
+    setGraph((current) => {
+      if (!current) return current;
+      const currentNode = current.nodes.find((node) => node.id === nodeId);
+      if (!currentNode) return current;
+      const previousBranches = Array.isArray(currentNode.config.branches) ? currentNode.config.branches.map(String) : [];
+      const nextBranches = Array.isArray(patch.branches) ? patch.branches.map(String) : undefined;
+      let nodes = current.nodes.map((node) => node.id === nodeId ? { ...node, config: { ...node.config, ...patch } } : node);
+      if (nodeType === "parallel" && typeof patch.joinId === "string" && patch.joinId) {
+        nodes = nodes.map((node) => node.id === patch.joinId ? { ...node, config: { ...node.config, gatewayId: nodeId } } : node);
+      }
+      if (nodeType === "join" && typeof patch.gatewayId === "string" && patch.gatewayId) {
+        nodes = nodes.map((node) => node.id === patch.gatewayId ? { ...node, config: { ...node.config, joinId: nodeId } } : node);
+      }
+      const edges = nextBranches
+        ? current.edges.map((edge) => {
+            if (edge.from !== nodeId) return edge;
+            const index = previousBranches.indexOf(edge.outlet);
+            return index >= 0 && nextBranches[index] ? { ...edge, outlet: nextBranches[index] } : edge;
+          })
+        : current.edges;
+      return { ...current, nodes, edges };
+    });
   }
 
   function updateSelectedEdgeOutlet(outlet: string) {
@@ -470,6 +480,7 @@ function App() {
             <NodeInspectorV03
               node={selectedNode}
               graph={graph}
+              runGraph={runGraph}
               agents={agents}
               onPatch={updateSelectedNode}
               onConfigPatch={updateSelectedNodeConfig}
@@ -1310,7 +1321,7 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
   const objectSchema = { type: "object", additionalProperties: true };
   if (type === "agent") return {
     inputSchema: { type: "object", properties: { prompt: { type: "string" }, data: objectSchema, workspace: { type: "object" } }, required: ["prompt"], additionalProperties: true },
-    bindings: [{ target: "/prompt", value: { kind: "template", source: "{{ coalesce(source.output.task, steps[\"start\"].output.task) }}" } }],
+    bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
     outputSchema: { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: objectSchema, error: { type: "object" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }
   };
   if (type === "shell" || type === "verify") return {

@@ -936,6 +936,118 @@ textarea {
   gap: 8px;
 }
 
+.inputParameterEditor {
+  display: grid;
+  gap: 10px;
+}
+
+.inputParameterCard {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.inputParameterHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inputParameterHead strong {
+  font-size: 12px;
+}
+
+.inputParameterHead span {
+  color: var(--text-subtlest);
+  font-size: 10px;
+}
+
+.inputParameterControls {
+  display: grid;
+  gap: 7px;
+}
+
+.inputParameterControls > input,
+.inputParameterControls > select,
+.inputParameterControls > textarea,
+.parameterJson textarea {
+  width: 100%;
+}
+
+.parameterExpression {
+  min-height: 54px;
+  font-size: 11px;
+}
+
+.inputParameterControls select.invalid {
+  border-color: #fd9891;
+  background: var(--red-bg);
+}
+
+.parameterTypeError {
+  color: var(--red);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.parameterBoolean {
+  min-height: 32px;
+}
+
+.parameterJson {
+  display: grid;
+  gap: 4px;
+}
+
+.parameterJson.invalid textarea {
+  border-color: #fd9891;
+  background: var(--red-bg);
+}
+
+.parameterJson small {
+  color: var(--red);
+}
+
+.parameterHint {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.expressionHelp {
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+
+.expressionHelp summary {
+  cursor: pointer;
+  color: var(--brand);
+}
+
+.expressionHelp > div {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 9px;
+  border-radius: 7px;
+  background: var(--bg-sunken);
+}
+
+.expressionHelp p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.expressionHelp code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .bindingRow {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr) 30px;
@@ -964,8 +1076,16 @@ textarea {
   align-items: center;
 }
 
+.schemaField.fixedText {
+  grid-template-columns: minmax(0, 1fr) 68px 30px;
+}
+
 .schemaBuilder.compact .schemaField {
   grid-template-columns: minmax(0, 1fr) 82px 62px 30px;
+}
+
+.schemaBuilder.compact .schemaField.fixedText {
+  grid-template-columns: minmax(0, 1fr) 62px 30px;
 }
 
 .fieldRequired {

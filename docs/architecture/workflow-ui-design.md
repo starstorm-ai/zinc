@@ -4,7 +4,7 @@
 
 状态：核心界面已实现，并与 Workflow DSL `0.3` 同步。
 
-关联架构：[`workflow-dataflow.md`](workflow-dataflow.md)。视觉规范：[`design.md`](../design.md)。本文只描述 Workflow `0.3` 的界面、交互和展示层，不重新定义运行时语义。
+关联架构：[`workflow-dataflow.md`](workflow-dataflow.md)。表达式 API：[`../expression-api.md`](../expression-api.md)。视觉规范：[`design.md`](../design.md)。本文只描述 Workflow `0.3` 的界面、交互和展示层，不重新定义运行时语义。
 
 ## 1. 产品目标
 
@@ -366,6 +366,8 @@ flowchart LR
 4. Loop / Branch：当前 iteration、item、branch metadata。
 
 每个字段显示自然语言名称、类型和示例值。Advanced 模式在次要位置显示技术路径。
+
+Picker 必须按目标 Input parameter 的 Schema 类型过滤来源。兼容来源可以选择；不兼容来源仍显示类型但必须禁用，例如 Text task 不能直接选择 `result · Object`。Object 按已声明的 Output Schema 展开子字段；最近一次同 Workflow 的运行样本可以补充未声明的动态子字段，并明确标记为 `Last run`，不能伪装成稳定契约。Advanced JSON 或导入绕过 Picker 时，publish validator 仍必须拒绝可静态证明的类型错误。
 
 若来源存在分支歧义，不允许用户选中并等到运行时报错；Picker 直接解释需要先 Join，或选择 Incoming step。
 

@@ -78,14 +78,14 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
     new BuiltinDefinition("agent", (config) => ({
       agentProfileId: "codex-default",
       executionMode: "oneshot",
-      result: { mode: "structuredRequired", statusPolicy: { partial: "failure", blocked: "wait" } },
+      result: { mode: "structuredRequired" },
       ...config
     }), (config) => {
       const inputConfig = (config.input as { dataSchema?: JsonSchema } | undefined) ?? {};
       const result = (config.result as { dataSchema?: JsonSchema } | undefined) ?? {};
       return {
         inputSchema: objectSchema({ prompt: { type: "string", minLength: 1 }, data: inputConfig.dataSchema ?? {}, workspace: { type: "object" }, metadata: { type: "object" } }, ["prompt"]),
-        bindings: [{ target: "/prompt", value: { kind: "template", source: "{{ coalesce(source.output.task, steps[\"start\"].output.task) }}" } }],
+        bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
         outputSchema: actionOutputSchema(result.dataSchema ?? {})
       };
     }, () => ["success", "failure"], (node) => node.config.agentProfileId ? [] : [`${node.id}: agentProfileId is required`]),

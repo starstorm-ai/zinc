@@ -43,12 +43,12 @@ export class RunService {
     const start = version.dslJson.nodes.find((node) => node.type === "start");
     if (!start) throw new Error("Published workflow has no Start node.");
     const startInput = validateJsonValue(start.io.inputSchema, input.payload, "START_INPUT_INVALID");
-    const repoPath = readRepoPath(startInput) || process.cwd();
+    const folder = readFolder(startInput) || process.cwd();
     const created = await this.store.mutate((data) => {
       const now = nowIso();
       const run: RunRecord = {
         id: createId("run"), workflowId: version.workflowId, workflowVersionId: version.id,
-        status: "created", startPayloadJson: input.payload, workspaceRoot: repoPath, createdAt: now
+        status: "created", startPayloadJson: input.payload, workspaceRoot: folder, createdAt: now
       };
       const rootScope: ControlScopeRecord = { id: createId("scope"), runId: run.id, kind: "root", status: "open", createdAt: now };
       const stateSnapshot = createInitialStateSnapshot(run.id, rootScope.id, version.dslJson, now);
@@ -76,7 +76,7 @@ export class RunService {
 
     try {
       const workspace = await this.git.prepareRunWorkspace({
-        runId: created.run.id, repoPath, mode: version.dslJson.settings.workspaceMode, allowDirty: true
+        runId: created.run.id, repoPath: folder, mode: version.dslJson.settings.workspaceMode, allowDirty: true
       });
       await this.store.mutate((data) => { requireRun(data, created.run.id).workspaceRoot = workspace.worktrees[0]?.path ?? workspace.rootPath; });
       await this.addEvent(created.run.id, undefined, "workspace.prepared", workspace);
@@ -1078,7 +1078,7 @@ function requireStateSnapshot(data: Pick<HarnessStoreShape, "stateSnapshots">, i
 function requireInputToken(data: HarnessStoreShape, execution: NodeExecutionRecord) { if (!execution.inputTokenId) throw new Error("Execution has no input token."); const value = data.flowTokens.find((item) => item.id === execution.inputTokenId); if (!value) throw new Error(`Token not found: ${execution.inputTokenId}`); return value; }
 function nextStateVersion(data: HarnessStoreShape, runId: string, scopeId: string) { return Math.max(0, ...data.stateSnapshots.filter((item) => item.runId === runId && item.scopeId === scopeId).map((item) => item.version)) + 1; }
 function executionContext(execution: NodeExecutionRecord) { return { executionId: execution.id, attempt: execution.attempt, scopeId: execution.scopeId, branchId: execution.branchId, iteration: execution.iteration, tokenId: execution.inputTokenId, inputPacketId: execution.inputPacketId, stateSnapshotId: execution.stateSnapshotId }; }
-function readRepoPath(value: JsonValue) { return value && typeof value === "object" && !Array.isArray(value) && typeof value.repoPath === "string" ? value.repoPath : undefined; }
+function readFolder(value: JsonValue) { return value && typeof value === "object" && !Array.isArray(value) && typeof value.folder === "string" ? value.folder : undefined; }
 function readExpressionSource(value: unknown) { if (typeof value === "string") return value; if (value && typeof value === "object") return typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : undefined; return undefined; }
 function toJson(value: unknown): JsonValue { return JSON.parse(JSON.stringify(value ?? null)) as JsonValue; }
 function asArray(value: JsonValue) { if (!Array.isArray(value)) throw new Error("STATE_REDUCER_EXPECTED_ARRAY"); return value; }

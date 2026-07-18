@@ -20,7 +20,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const agents = new AgentRuntimeService(store, [new FakeAgentServerConnector()], runtimeMcp);
     const executors = new NodeExecutorRegistry([new AgentNodeExecutor(agents), new ShellNodeExecutor(new ShellRunnerService())]);
     const runs = new RunService(store, workflows, fakeGit, executors);
-    const startSchema = { type: "object", properties: { task: { type: "string" }, repoPath: { type: "string" } }, required: ["task", "repoPath"], additionalProperties: false };
+    const startSchema = { type: "object", properties: { task: { type: "string" }, folder: { type: "string" } }, required: ["task", "folder"], additionalProperties: false };
     const graph = workflowGraph({
       nodes: [
         startNode(startSchema),
@@ -34,7 +34,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         },
         {
           id: "agent", type: "agent",
-          config: { agentProfileId: "fake-default", result: { mode: "structuredRequired", dataSchema: { type: "object" }, statusPolicy: { partial: "failure", blocked: "wait" } } },
+          config: { agentProfileId: "fake-default", result: { mode: "structuredRequired", dataSchema: { type: "object" } } },
           io: { bindings: [{ target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.result.stdout }}" } }] }
         }
       ],
@@ -45,7 +45,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       maxConcurrency: 1
     });
     const workflow = await workflows.createDraft({ graph });
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: { task: "Implement retry guard", repoPath: process.cwd() } });
+    const run = await runs.createAndStart({ workflowId: workflow.id, payload: { task: "Implement retry guard", folder: process.cwd() } });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);

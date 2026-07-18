@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { FieldBinding, WorkflowDsl, WorkflowNode, WorkflowValidationResult } from "../../shared/types";
+import type { FieldBinding, JsonSchema, WorkflowDsl, WorkflowNode, WorkflowValidationResult } from "../../shared/types";
+import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes } from "../../shared/schema-types";
 import { createDefaultNodeDefinitions } from "../nodes/core/node-definitions";
 import { assertValidSchema, validateJsonValue } from "../nodes/core/json-schema";
 
@@ -74,7 +75,7 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
     try { assertValidSchema(node.io.inputSchema); } catch (error) { errors.push(`${node.id}: invalid inputSchema: ${messageOf(error)}`); }
     try { assertValidSchema(node.io.outputSchema); } catch (error) { errors.push(`${node.id}: invalid outputSchema: ${messageOf(error)}`); }
     errors.push(...definitions.get(node.type).validate(node));
-    validateBindings(node, errors);
+    validateBindings(dsl, node, errors);
     validateStateWrites(dsl, node, errors);
   }
 
@@ -111,7 +112,7 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
   return { ok: errors.length === 0, errors, warnings };
 }
 
-function validateBindings(node: WorkflowNode, errors: string[]) {
+function validateBindings(dsl: WorkflowDsl, node: WorkflowNode, errors: string[]) {
   const targets = new Set<string>();
   for (const binding of node.io.bindings) {
     if (targets.has(binding.target)) errors.push(`${node.id}: duplicate binding target ${binding.target}`);
@@ -119,9 +120,73 @@ function validateBindings(node: WorkflowNode, errors: string[]) {
     if (binding.value.kind === "path" && !/^(source\.output|steps(?:\.|\[)|state\.(run|scope)|branch(?:\.|$)|loop(?:\.|$)|runtime(?:\.|$))/.test(binding.value.source)) {
       errors.push(`${node.id}: unsupported binding path ${binding.value.source}`);
     }
+    if (binding.value.kind === "path") validatePathBindingType(dsl, node, binding, errors);
     if (binding.value.kind === "template") validateTemplate(binding, node.id, errors);
   }
   validateRequiredInputBindings(node, errors);
+}
+
+function validatePathBindingType(dsl: WorkflowDsl, node: WorkflowNode, binding: FieldBinding, errors: string[]) {
+  if (binding.value.kind !== "path") return;
+  const targetSchema = schemaAtPointer(node.io.inputSchema, binding.target);
+  if (!targetSchema) return;
+  const targetTypes = schemaValueTypes(targetSchema);
+  if (targetTypes.includes("unknown")) return;
+  for (const source of sourceSchemasForPath(dsl, node, binding.value.source)) {
+    const sourceTypes = schemaValueTypes(source.schema);
+    if (sourceTypes.includes("unknown") || schemaTypesCompatible(targetTypes, sourceTypes)) continue;
+    errors.push(`${node.id}: binding ${binding.target} expects ${formatSchemaValueTypes(targetTypes)}, but ${binding.value.source} from ${source.nodeName} provides ${formatSchemaValueTypes(sourceTypes)}`);
+  }
+}
+
+function sourceSchemasForPath(dsl: WorkflowDsl, node: WorkflowNode, path: string): Array<{ schema: JsonSchema; nodeName: string }> {
+  if (path === "runtime.workspaceRoot") return [{ schema: { type: "string" }, nodeName: "runtime" }];
+  if (["runtime.runId", "runtime.nodeId", "runtime.executionId", "branch.id"].includes(path)) return [{ schema: { type: "string" }, nodeName: "runtime" }];
+  if (["runtime.attempt", "loop.iteration"].includes(path)) return [{ schema: { type: "integer" }, nodeName: "runtime" }];
+  if (path === "source.output" || path.startsWith("source.output.")) {
+    const dataPath = path === "source.output" ? [] : dataPathSegments(path.slice("source.output.".length));
+    return dsl.edges.filter((edge) => edge.to === node.id).flatMap((edge) => {
+      const sourceNode = dsl.nodes.find((item) => item.id === edge.from);
+      if (!sourceNode) return [];
+      const schema = schemaAtDataPath(sourceNode.io.outputSchema, dataPath);
+      return schema ? [{ schema, nodeName: sourceNode.name }] : [];
+    });
+  }
+  const stepsMatch = path.match(/^steps(?:\["([a-zA-Z0-9_-]+)"\]|\['([a-zA-Z0-9_-]+)'\]|\.([a-zA-Z0-9_-]+))\.output(?:\.(.*))?$/);
+  if (!stepsMatch) return [];
+  const sourceNode = dsl.nodes.find((item) => item.id === (stepsMatch[1] ?? stepsMatch[2] ?? stepsMatch[3]));
+  if (!sourceNode) return [];
+  const schema = schemaAtDataPath(sourceNode.io.outputSchema, dataPathSegments(stepsMatch[4] ?? ""));
+  return schema ? [{ schema, nodeName: sourceNode.name }] : [];
+}
+
+function schemaAtPointer(schema: JsonSchema, pointer: string): JsonSchema | undefined {
+  if (pointer === "") return schema;
+  if (!pointer.startsWith("/")) return undefined;
+  const segments = pointer.slice(1).split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+  return schemaAtDataPath(schema, segments);
+}
+
+function schemaAtDataPath(schema: JsonSchema, segments: string[]): JsonSchema | undefined {
+  let current: JsonSchema | undefined = schema;
+  for (const segment of segments) {
+    if (!current) return undefined;
+    if (/^\d+$/.test(segment) && current.items && typeof current.items === "object" && !Array.isArray(current.items)) {
+      current = current.items as JsonSchema;
+      continue;
+    }
+    const properties: Record<string, unknown> | undefined = current.properties && typeof current.properties === "object" && !Array.isArray(current.properties)
+      ? current.properties as Record<string, unknown>
+      : undefined;
+    const next: unknown = properties?.[segment];
+    current = next && typeof next === "object" && !Array.isArray(next) ? next as JsonSchema : undefined;
+  }
+  return current;
+}
+
+function dataPathSegments(path: string) {
+  if (!path) return [];
+  return path.replace(/\[['"]([^'"]+)['"]\]/g, ".$1").replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
 }
 
 function validateRequiredInputBindings(node: WorkflowNode, errors: string[]) {

@@ -5,9 +5,9 @@ export function createDefaultWorkflowGraph(): UiWorkflowGraph {
     type: "object",
     properties: {
       task: { type: "string", title: "Task" },
-      repoPath: { type: "string", title: "Project folder", default: process.cwd() }
+      folder: { type: "string", title: "Folder", default: process.cwd() }
     },
-    required: ["task", "repoPath"],
+    required: ["task", "folder"],
     additionalProperties: false
   };
   return {

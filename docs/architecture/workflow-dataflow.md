@@ -351,6 +351,8 @@ Binding 不存在 `workflow.input` source。启动数据必须先成为 Start Ou
 
 ## 10. 统一表达式空间
 
+面向 Workflow 作者的完整语法与 API 参考见 [`../expression-api.md`](../expression-api.md)。本节只定义架构契约。
+
 所有表达式使用同一 evaluator 和同一命名规则，但不同执行阶段开放不同只读 root：
 
 ```ts
@@ -600,10 +602,6 @@ interface AgentNodeConfig {
   result: {
     mode: "structuredRequired" | "structuredOptional" | "textOnly";
     dataSchema?: JsonSchema;
-    statusPolicy?: {
-      partial: "success" | "failure";
-      blocked: "wait" | "failure";
-    };
   };
   extensions?: Record<string, JsonValue>;
 }
@@ -678,7 +676,7 @@ Runtime MCP 为每个 Agent execution/turn 动态生成固定 envelope + custom 
 
 Agent Runtime 会将这项要求作为默认系统协议提示词注入 Codex thread，节点 Inspector 中的 Prompt 只表达业务任务。首轮完成但漏交结果时，Connector 在同一 thread 中自动追加一次补交 turn；补交仍失败才产生 `AGENT_RESULT_MISSING`。该补交不改变 workflow attempt 和 token 状态。
 
-`structuredRequired` 在 `status=pass` 或被接受的 `partial` 时要求 `result`；`failure/blocked` 可以缺失完整业务结果，但必须提供 `error` 或 `blocking`。普通业务 MCP tool call result 属于 message/tool-call trace，不自动成为 Agent Output。
+`structuredRequired` 在 `status=pass` 或 `partial` 时要求 `result`；`failure/blocked` 可以缺失完整业务结果，但必须提供 `error` 或 `blocking`。普通业务 MCP tool call result 属于 message/tool-call trace，不自动成为 Agent Output。
 
 Agent 报告状态与 Workflow route 的默认映射：
 
@@ -686,8 +684,10 @@ Agent 报告状态与 Workflow route 的默认映射：
 |---|---|---|
 | `pass` | `succeeded` | `success` |
 | `failure` | Retry 后最终 `failed` | `failure` |
-| `partial` | 由 `statusPolicy.partial` 决定 | `success` 或 `failure` |
-| `blocked` | 默认 `waiting` | 暂不产生 outlet |
+| `partial` | `failed` | `failure` |
+| `blocked` | `waiting` | 暂不产生 outlet |
+
+`partial` 只保留为 Agent 报告“工作未完整完成”的诊断状态，不再允许 Workflow 作者把它配置成成功。路由只保留清晰的 Success / Failure 语义；`blocked` 不是完成状态，因此固定等待外部处理。
 
 `turn/completed` 只说明 Codex turn 已结束，Runtime MCP report 才说明任务语义结果；Agent Handler 合并二者后生成 typed outcome。缺失合法 report 时使用 `AGENT_RESULT_MISSING` 失败，不从对话文本或 CLI report 猜测结果。
 
@@ -981,10 +981,6 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
         },
         "result": {
           "mode": "structuredRequired",
-          "statusPolicy": {
-            "partial": "failure",
-            "blocked": "wait"
-          },
           "dataSchema": {
             "type": "object",
             "properties": {

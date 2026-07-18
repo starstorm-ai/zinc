@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluateExpression, renderTemplate, resolveBindings, type EvaluationContext } from "./evaluator";
 
 const context: EvaluationContext = {
-  source: { executionId: "upstream-execution", nodeId: "start", output: { task: "Ship it", count: 2 } },
+  source: { executionId: "upstream-execution", nodeId: "start", output: { task: "Ship it", count: 2, items: ["a", "b"], metadata: { ready: true } } },
   steps: {},
   state: { run: { owner: "Ada" }, scope: { owner: "Ada" } },
   runtime: { runId: "run-1", nodeId: "agent", executionId: "execution-1", attempt: 1, workspaceRoot: "/workspace" }
@@ -22,6 +22,29 @@ describe("workflow evaluator", () => {
     expect(() => evaluateExpression("Date.now()", context)).toThrow();
     expect(() => evaluateExpression("Math.random()", context)).toThrow();
     expect(() => evaluateExpression("({}).constructor.constructor('return process')()", context)).toThrow();
+    expect(evaluateExpression("typeof fetch", context)).toBe("undefined");
+  });
+
+  it("provides the documented deterministic helper API", () => {
+    expect(evaluateExpression(`({
+      size: len(source.output.items),
+      ready: has(source.output.metadata, "ready"),
+      fallback: coalesce(null, source.output.task, "Fallback"),
+      matched: match(source.output.task, "^Ship"),
+      maximum: math.max(source.output.count, 5),
+      timestamp: time.parse("1970-01-01T00:00:00Z"),
+      serialized: json({ ok: true }),
+      message: \`Task: \${source.output.task}\`
+    })`, context)).toEqual({
+      size: 2,
+      ready: true,
+      fallback: "Ship it",
+      matched: true,
+      maximum: 5,
+      timestamp: 0,
+      serialized: '{"ok":true}',
+      message: "Task: Ship it"
+    });
   });
 
   it("terminates runaway expressions", () => {

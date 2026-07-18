@@ -90,19 +90,18 @@ export class AgentNodeExecutor implements NodeExecutor {
       artifacts: runtime.evidence?.artifactIds as JsonValue[] | undefined,
       runtime
     };
-    const policy = (resultConfig.statusPolicy as { partial?: "success" | "failure"; blocked?: "wait" | "failure" } | undefined) ?? {};
     await context.emit("agent.reported", { status: reportStatus, summary: output.summary, submissionId: report.submissionId });
-    if (reportStatus === "pass" || (reportStatus === "partial" && policy.partial === "success")) {
+    if (reportStatus === "pass") {
       return { status: "succeeded", output, selectedOutlets: ["success"] };
     }
-    if (reportStatus === "blocked" && policy.blocked !== "failure") {
+    if (reportStatus === "blocked") {
       return { status: "waiting", output, reason: "agent_blocked", details: output.blocking, selectedOutlets: [] };
     }
     return {
       status: "failed",
-      output: { ...output, error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary, retryable: reportStatus !== "blocked" } },
+      output: { ...output, error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary, retryable: true } },
       error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary },
-      retryable: reportStatus !== "blocked",
+      retryable: true,
       selectedOutlets: ["failure"]
     };
   }

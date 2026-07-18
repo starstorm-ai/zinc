@@ -1,4 +1,4 @@
-import type { NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
+import type { JsonSchema, NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import type { StorePort } from "../ports";
@@ -353,8 +353,7 @@ function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {
 }
 
 function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPort = createDefaultNodeDefinitions()): UiWorkflowGraph["nodes"][number] {
-  return {
-    ...definitions.normalize({
+  const normalized = definitions.normalize({
     id: String(node.id),
     type: node.type,
     name: String(node.name || labelForNodeType(node.type)),
@@ -362,10 +361,67 @@ function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPor
     io: node.io,
     timeoutSec: node.timeoutSec,
     retry: node.retry
-    }),
+  });
+  const migrated = normalized.type === "start"
+    ? migrateStartFolderParameter(normalized)
+    : normalized.type === "agent"
+      ? migrateAgentPromptBinding(normalized)
+      : normalized;
+  return {
+    ...migrated,
     x: Number(node.x ?? 0),
     y: Number(node.y ?? 0)
   };
+}
+
+function migrateAgentPromptBinding(node: WorkflowNode): WorkflowNode {
+  const legacySource = "{{ coalesce(source.output.task, steps[\"start\"].output.task) }}";
+  const result = isObject(node.config.result) ? { ...node.config.result } : node.config.result;
+  if (isObject(result)) delete result.statusPolicy;
+  return {
+    ...node,
+    config: { ...node.config, result },
+    io: {
+      ...node.io,
+      bindings: node.io.bindings.map((binding) => binding.target === "/prompt" && binding.value.kind === "template" && binding.value.source === legacySource
+        ? { ...binding, value: { kind: "path", source: "source.output.task" } }
+        : binding)
+    }
+  };
+}
+
+function migrateStartFolderParameter(node: WorkflowNode): WorkflowNode {
+  const configInputSchema = isObject(node.config.inputSchema) ? migrateRepoPathSchema(node.config.inputSchema) : node.config.inputSchema;
+  const output = isObject(node.config.output) && isObject(node.config.output.outputSchema)
+    ? { ...node.config.output, outputSchema: migrateRepoPathSchema(node.config.output.outputSchema) }
+    : node.config.output;
+  return {
+    ...node,
+    config: { ...node.config, inputSchema: configInputSchema, output },
+    io: {
+      ...node.io,
+      inputSchema: migrateRepoPathSchema(node.io.inputSchema),
+      outputSchema: migrateRepoPathSchema(node.io.outputSchema)
+    }
+  };
+}
+
+function migrateRepoPathSchema(schema: JsonSchema): JsonSchema {
+  if (!isObject(schema.properties) || !("repoPath" in schema.properties)) return schema;
+  const properties = { ...schema.properties };
+  const legacyDefinition = properties.repoPath;
+  if (!("folder" in properties)) {
+    properties.folder = isObject(legacyDefinition) ? { ...legacyDefinition, title: "Folder" } : legacyDefinition;
+  }
+  delete properties.repoPath;
+  const required = Array.isArray(schema.required)
+    ? [...new Set(schema.required.map((name) => name === "repoPath" ? "folder" : name))]
+    : schema.required;
+  return { ...schema, properties, required };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function normalizeEdge(edge: WorkflowEdgeDraft): WorkflowEdge {
