@@ -12,13 +12,15 @@ describe("WorkflowService DSL 0.3", () => {
     expect(properties).toHaveProperty("folder");
     expect(properties).not.toHaveProperty("repoPath");
     expect(start.io.inputSchema.required).toContain("folder");
+    expect(properties.task).not.toHaveProperty("title");
+    expect(properties.folder).not.toHaveProperty("title");
   });
 
-  it("renames a stored Start repoPath parameter to folder when loading", async () => {
+  it("rejects repoPath without migrating it to folder", async () => {
     const service = new WorkflowService(createMemoryStore());
     const legacySchema = {
       type: "object",
-      properties: { task: { type: "string" }, repoPath: { type: "string", title: "Project folder" } },
+      properties: { task: { type: "string" }, repoPath: { type: "string" } },
       required: ["task", "repoPath"],
       additionalProperties: false
     };
@@ -26,13 +28,41 @@ describe("WorkflowService DSL 0.3", () => {
     const loaded = await service.getWorkflow(draft.id);
     const start = loaded.draftGraphJson.nodes.find((node) => node.type === "start")!;
     const inputProperties = start.io.inputSchema.properties as Record<string, unknown>;
-    const outputProperties = start.io.outputSchema.properties as Record<string, unknown>;
+    const validation = await service.validateDraft(draft.id);
 
-    expect(inputProperties).toHaveProperty("folder");
-    expect(inputProperties).not.toHaveProperty("repoPath");
-    expect(outputProperties).toHaveProperty("folder");
-    expect(start.io.inputSchema.required).toEqual(["task", "folder"]);
-    expect((start.config.inputSchema as JsonSchema).properties).toEqual(inputProperties);
+    expect(inputProperties).toHaveProperty("repoPath");
+    expect(inputProperties).not.toHaveProperty("folder");
+    expect(validation.errors).toContain("start: Start input repoPath is not supported; use folder");
+  });
+
+  it("rejects Schema titles without rewriting them", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const schema = {
+      title: "Start input",
+      type: "object",
+      properties: {
+        task: { title: "Task", type: "string" },
+        metadata: {
+          title: "Metadata",
+          type: "object",
+          properties: { label: { title: "Label", type: "string" } },
+          default: { title: "Keep this business value" }
+        }
+      },
+      required: ["task"],
+      additionalProperties: false
+    };
+    const draft = await service.createDraft({ graph: workflowGraph({ nodes: [startNode(schema)], edges: [] }) });
+    const start = draft.draftGraphJson.nodes.find((node) => node.type === "start")!;
+    const properties = start.io.inputSchema.properties as Record<string, JsonSchema>;
+
+    const validation = await service.validateDraft(draft.id);
+    expect(start.io.inputSchema).toHaveProperty("title", "Start input");
+    expect(properties.task).toHaveProperty("title", "Task");
+    expect(properties.metadata).toHaveProperty("title", "Metadata");
+    expect((properties.metadata.properties as Record<string, JsonSchema>).label).toHaveProperty("title", "Label");
+    expect(properties.metadata.default).toEqual({ title: "Keep this business value" });
+    expect(validation.errors).toContain("start.io.inputSchema.properties.task.title: title is not supported; the UI displays property keys");
   });
 
   it("publishes immutable 0.3 definitions without top-level workflow input", async () => {
@@ -47,6 +77,59 @@ describe("WorkflowService DSL 0.3", () => {
     expect(version.dslJson.schemaVersion).toBe("0.3");
     expect(version.dslJson).not.toHaveProperty("inputs");
     expect(version.dslJson.nodes.every((node) => node.io.inputSchema && node.io.outputSchema)).toBe(true);
+  });
+
+  it("rejects legacy config Schema fields instead of normalizing them", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [
+        { ...startNode(), config: { trigger: "manual", inputSchema: { type: "object" }, output: { mode: "passthrough", outputSchema: { type: "object" } } } },
+        { id: "agent", type: "agent", config: { result: { mode: "structuredRequired", dataSchema: { type: "object" } } } }
+      ],
+      edges: [{ from: "start", to: "agent", outlet: "default" }]
+    });
+    const validation = await service.validateGraph(graph);
+
+    expect(validation.errors).toContain("start.config.inputSchema: field is not supported; use io.inputSchema");
+    expect(validation.errors).toContain("start.config.output.outputSchema: field is not supported; use io.outputSchema");
+    expect(validation.errors).toContain("agent.config.result.dataSchema: field is not supported; use io.outputSchema.properties.result");
+  });
+
+  it("keeps resolved schemas only in io when compiling the execution DSL", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const resultSchema = { type: "object", properties: { plan: { type: "string" } }, required: ["plan"], additionalProperties: false };
+    const graph = workflowGraph({
+      nodes: [
+        startNode(),
+        {
+          id: "agent",
+          type: "agent",
+          config: { result: { mode: "structuredRequired" } },
+          io: {
+            outputSchema: {
+              type: "object",
+              properties: {
+                status: { enum: ["pass", "failure", "partial", "blocked"] },
+                summary: { type: "string" },
+                result: resultSchema
+              },
+              required: ["status", "summary"],
+              additionalProperties: true
+            }
+          }
+        }
+      ],
+      edges: [{ from: "start", to: "agent", outlet: "default" }]
+    });
+
+    const draft = await service.createDraft({ graph });
+    const version = await service.publish(draft.id);
+    const start = version.dslJson.nodes.find((node) => node.type === "start")!;
+    const agent = version.dslJson.nodes.find((node) => node.type === "agent")!;
+
+    expect(start.config).not.toHaveProperty("inputSchema");
+    expect(agent.config.result).toEqual({ mode: "structuredRequired" });
+    expect(((agent.io.outputSchema.properties as Record<string, JsonSchema>).result)).toEqual(resultSchema);
   });
 
   it("validates action routes and rejects invalid outlets", async () => {

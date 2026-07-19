@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import type { BindingValue, FieldBinding, JsonSchema, RunGraphSnapshot, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
+import { schemaProperty } from "../shared/workflow-dsl";
 import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "../shared/schema-types";
 
 type AgentDetection = { profile: { id: string; name: string }; installed: boolean; modes: string[] };
@@ -94,7 +95,6 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
       <InspectorSection title="Input parameters" description="These parameters appear when a run starts.">
         <SchemaFieldBuilder schema={node.io.inputSchema} onChange={(inputSchema) => {
           updateIo({ inputSchema, outputSchema: output.mode === "mapping" ? node.io.outputSchema : inputSchema });
-          onConfigPatch({ inputSchema });
         }} fixedTextParameters={["task", "folder"]} />
       </InspectorSection>
       <InspectorSection title="Output parameters">
@@ -108,6 +108,7 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
 
 function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorProps & { agents: AgentDetection[]; sources: DataSourceOption[]; updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
   const result = asRecord(node.config.result);
+  const resultSchema = schemaProperty(node.io.outputSchema, "result") ?? { type: "object", properties: {}, additionalProperties: false };
   return (
     <>
       <InspectorSection title="Agent">
@@ -123,8 +124,7 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
         <label>Response format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => onConfigPatch({ result: { ...result, mode: event.target.value } })}>
           <option value="structuredRequired">Structured result required</option><option value="structuredOptional">Structured when available</option><option value="textOnly">Text response only</option>
         </select></label>
-        {result.mode !== "textOnly" && <SchemaFieldBuilder schema={(result.dataSchema as JsonSchema | undefined) ?? { type: "object", properties: {}, additionalProperties: false }} onChange={(dataSchema) => {
-          onConfigPatch({ result: { ...result, dataSchema } });
+        {result.mode !== "textOnly" && <SchemaFieldBuilder schema={resultSchema} onChange={(dataSchema) => {
           updateIo({ outputSchema: actionOutputSchema(dataSchema) });
         }} compact />}
         <p className="parameterHint">Pass continues on Success. Failure or partial work continues on Failure. Blocked work waits for action.</p>

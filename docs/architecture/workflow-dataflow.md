@@ -234,7 +234,7 @@ flowchart LR
     CONNECTOR -.-> FUTURE["Future CLI Server Connector"]
 ```
 
-发布时保存 resolved Input/Output Schema 和 hash。历史 Workflow Version 不因插件升级而重新推导。
+发布时保存 Input/Output Schema 和 hash。`io` 是 Draft 与 Published DSL 中唯一的数据契约；`config.inputSchema`、`config.input.dataSchema` 和 `config.result.dataSchema` 均为非法字段，Validator 直接拒绝，不做归一化或迁移。历史 Workflow Version 不因插件升级而重新推导。
 
 ## 7. Schema 策略
 
@@ -243,6 +243,7 @@ flowchart LR
 - JSON Schema 用于 Workflow DSL、Inspector 表单、MCP structured result 和版本持久化。
 - AJV 编译用户定义的 JSON Schema，执行输入输出校验。
 - Zod 校验系统内部 DSL、IPC 和数据库边界，并提供 TypeScript 类型推导。
+- Schema `title` 不属于 Workflow DSL 支持子集；UI 直接显示 property key。
 - 禁止远程 `$ref`、function、symbol、undefined、循环引用和进程内对象进入数据面。
 - Date 使用 RFC 3339 string；二进制和大对象使用 Artifact Reference。
 - 每个发布版本保存 canonical schema、`schemaHash` 和 evaluator hash。
@@ -591,17 +592,12 @@ interface AgentNodeConfig {
   agentProfileId: string;
   connector?: string;
   model?: string;
-  input?: {
-    dataSchema?: JsonSchema;
-    metadataSchema?: JsonSchema;
-  };
   permissions?: AgentPermissions;
   timeoutSec?: number;
   mcp?: McpConfig[];
   skills?: SkillConfig[];
   result: {
     mode: "structuredRequired" | "structuredOptional" | "textOnly";
-    dataSchema?: JsonSchema;
   };
   extensions?: Record<string, JsonValue>;
 }
@@ -632,7 +628,7 @@ interface AgentNodeInput<TData = Record<string, JsonValue>> {
 ```
 
 - `prompt` 是必填的最终 resolved prompt。Inspector 可以用 literal、path、template 或 expression 绑定它。
-- `data` 是用户自定义的 typed object，由 `config.input.dataSchema` 组合进节点实例 Input Schema。
+- `data` 是用户自定义的 typed object，其契约直接位于 `io.inputSchema.properties.data`。
 - `conversation` 用于显式延续会话，不能从隐藏全局变量推断。
 - `workspace` 可以从 Start Output 或上游 Setup Output 绑定。
 - `metadata` 是业务 metadata，不用于 connector 私有配置。
@@ -665,7 +661,7 @@ interface ActionNodeOutput<TResult = JsonValue> {
 type AgentNodeOutput<TResult = JsonValue> = ActionNodeOutput<TResult>;
 ```
 
-`TResult` 由 `config.result.dataSchema` 定义，同时用于：
+`TResult` 由 `io.outputSchema.properties.result` 定义，同时用于：
 
 - Runtime MCP `submit_result.result` Schema。
 - Agent Output 的 `result` 字段校验。
@@ -976,23 +972,8 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
       "config": {
         "agentProfileId": "codex-default",
         "connector": "codex-app-server",
-        "input": {
-          "dataSchema": { "type": "object" }
-        },
         "result": {
-          "mode": "structuredRequired",
-          "dataSchema": {
-            "type": "object",
-            "properties": {
-              "risk": { "type": "number" },
-              "findings": {
-                "type": "array",
-                "items": { "type": "object" }
-              }
-            },
-            "required": ["risk", "findings"],
-            "additionalProperties": false
-          }
+          "mode": "structuredRequired"
         }
       },
       "io": {

@@ -4,8 +4,8 @@ export function createDefaultWorkflowGraph(): UiWorkflowGraph {
   const startSchema = {
     type: "object",
     properties: {
-      task: { type: "string", title: "Task" },
-      folder: { type: "string", title: "Folder", default: process.cwd() }
+      task: { type: "string" },
+      folder: { type: "string", default: process.cwd() }
     },
     required: ["task", "folder"],
     additionalProperties: false
@@ -22,7 +22,7 @@ export function createDefaultWorkflowGraph(): UiWorkflowGraph {
       id: "start",
       type: "start",
       name: "Start",
-      config: { trigger: "manual", inputSchema: startSchema, output: { mode: "passthrough" } },
+      config: { trigger: "manual", output: { mode: "passthrough" } },
       io: { inputSchema: startSchema, bindings: [], outputSchema: startSchema },
       x: 80,
       y: 180

@@ -1,4 +1,5 @@
-import type { AgentResultContract, JsonSchema, JsonValue } from "../../../shared/types";
+import type { AgentResultContract, JsonValue } from "../../../shared/types";
+import { schemaProperty } from "../../../shared/workflow-dsl";
 import type { AgentServicePort } from "../../ports";
 import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
 
@@ -38,7 +39,7 @@ export class AgentNodeExecutor implements NodeExecutor {
     const mode = String(resultConfig.mode ?? "structuredRequired");
     const resultContract: AgentResultContract = {
       submission: mode === "textOnly" ? "disabled" : mode === "structuredOptional" ? "optional" : "required",
-      outputSchema: resultConfig.dataSchema as JsonSchema | undefined,
+      outputSchema: schemaProperty(context.node.io.outputSchema, "result"),
       maxBytes: 256_000,
       allowRevisions: true,
       evidence: { artifacts: true, metrics: true, issues: true }

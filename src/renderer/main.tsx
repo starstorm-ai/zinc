@@ -33,6 +33,7 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
+import { compileWorkflowGraph } from "../shared/workflow-dsl";
 import { buildAgentDialogue, buildAgentInputDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
 import "./styles.css";
@@ -68,7 +69,7 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     config: {
       agentProfileId: "codex-default",
       executionMode: "oneshot",
-      result: { mode: "structuredRequired", dataSchema: { type: "object", additionalProperties: true } },
+      result: { mode: "structuredRequired" },
       permissions: { network: false }
     }
   },
@@ -302,7 +303,7 @@ function App() {
 
   function exportDraftDsl() {
     if (!graph) return;
-    const dsl = buildDraftDsl(graph);
+    const dsl = compileWorkflowGraph(graph);
     setDslText(JSON.stringify(dsl, null, 2));
   }
 
@@ -1208,7 +1209,7 @@ function RunFormField({
   onSelectDirectory: (currentPath: string) => Promise<string>;
 }) {
   const type = String(definition.type ?? "string");
-  const label = String(definition.title ?? humanizeFieldName(name));
+  const label = name;
   const description = typeof definition.description === "string" ? definition.description : "";
   const pathLike = type === "string" && /(path|directory|folder|workspace|repository|repo|cwd)/i.test(name);
   const choices = Array.isArray(definition.enum) ? definition.enum.filter(isJsonValue) : [];
@@ -1303,18 +1304,6 @@ function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnap
       <td className="mono">{event.sequence}</td>
     </tr>
   );
-}
-
-function buildDraftDsl(graph: UiWorkflowGraph) {
-  return {
-    schemaVersion: "0.3",
-    id: graph.id,
-    name: graph.name,
-    state: graph.state,
-    settings: graph.settings,
-    nodes: graph.nodes.map(({ x: _x, y: _y, ...node }) => node),
-    edges: graph.edges
-  };
 }
 
 function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number]["io"] {

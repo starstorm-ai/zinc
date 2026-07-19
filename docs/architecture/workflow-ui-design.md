@@ -454,7 +454,7 @@ Agent Runtime 只收到 resolved prompt；Run Trace 保存原始 Template、最�
 | File / Folder | `string` + UI metadata |
 | Date / Time | `string` + format |
 
-Field Builder 每行包含：名称、类型、Required、Default 和删除按钮。Description、validation、nested fields 在展开行中编辑。
+Field Builder 每行包含：名称、类型、Required、Default 和删除按钮。property key 同时是稳定字段标识和 UI 显示文本，不支持用 `title` 设置第二套名称。Description、validation、nested fields 在展开行中编辑。
 
 Advanced 提供 `Fields / JSON Schema` 两个 Tab。切换到 JSON Schema 时实时校验；非法 Schema 保留编辑草稿，但不能 Publish。
 
@@ -462,7 +462,6 @@ UI metadata 使用扩展字段，不改变业务 Schema：
 
 ```json
 {
-  "title": "Project folder",
   "description": "Folder used by the agent",
   "type": "string",
   "x-ui-control": "directoryPicker",
@@ -512,7 +511,7 @@ Agent 默认只展示完成一次运行所需的内容。
 #### Input data
 
 - Custom `data` fields。
-- Project folder，使用目录选择或 Previous step Binding。
+- `folder`，使用目录选择或 Previous step Binding。
 - Attachments。
 
 #### Result format
@@ -707,7 +706,7 @@ flowchart LR
 
 Run Form：
 
-- 使用 field title 作为 label，description 作为辅助文案或 Tooltip。
+- 直接使用 property key 作为 label，description 作为辅助文案或 Tooltip。
 - File/Folder 使用图标按钮打开系统 Picker。
 - Required、default、enum 和 format 自动生成对应控件。
 - Advanced 提供 `Form / JSON` Tab，普通用户默认永远在 Form。
@@ -779,7 +778,7 @@ flowchart LR
 
 | 技术错误 | UI 文案 |
 |---|---|
-| `INPUT_BINDING_REQUIRED` | Choose where “Project folder” gets its value. |
+| `INPUT_BINDING_REQUIRED` | Choose where “folder” gets its value. |
 | `DATA_REFERENCE_BRANCH_AMBIGUOUS` | This value can come from more than one branch. Add a Join first. |
 | `OUTPUT_SCHEMA_INVALID` | The result fields contain an invalid definition. |
 | `ACTION_OUTLET_INVALID` | Reconnect this path from Success or Failure. |

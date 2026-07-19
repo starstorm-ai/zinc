@@ -70,23 +70,21 @@ export class NodeDefinitionRegistry implements NodeDefinitionPort {
 
 export function createDefaultNodeDefinitions(): NodeDefinitionPort {
   return new NodeDefinitionRegistry([
-    new BuiltinDefinition("start", (config) => ({ trigger: "manual", inputSchema: objectSchema(), output: { mode: "passthrough" }, ...config }), (config) => ({
-      inputSchema: (config.inputSchema as JsonSchema | undefined) ?? objectSchema(),
+    new BuiltinDefinition("start", (config) => ({ trigger: "manual", output: { mode: "passthrough" }, ...config }), () => ({
+      inputSchema: objectSchema(),
       bindings: [],
-      outputSchema: ((config.output as { outputSchema?: JsonSchema } | undefined)?.outputSchema) ?? (config.inputSchema as JsonSchema | undefined) ?? objectSchema()
+      outputSchema: objectSchema()
     }), () => ["default"]),
     new BuiltinDefinition("agent", (config) => ({
       agentProfileId: "codex-default",
       executionMode: "oneshot",
       result: { mode: "structuredRequired" },
       ...config
-    }), (config) => {
-      const inputConfig = (config.input as { dataSchema?: JsonSchema } | undefined) ?? {};
-      const result = (config.result as { dataSchema?: JsonSchema } | undefined) ?? {};
+    }), () => {
       return {
-        inputSchema: objectSchema({ prompt: { type: "string", minLength: 1 }, data: inputConfig.dataSchema ?? {}, workspace: { type: "object" }, metadata: { type: "object" } }, ["prompt"]),
+        inputSchema: objectSchema({ prompt: { type: "string", minLength: 1 }, data: {}, workspace: { type: "object" }, metadata: { type: "object" } }, ["prompt"]),
         bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
-        outputSchema: actionOutputSchema(result.dataSchema ?? {})
+        outputSchema: actionOutputSchema()
       };
     }, () => ["success", "failure"], (node) => node.config.agentProfileId ? [] : [`${node.id}: agentProfileId is required`]),
     new BuiltinDefinition("shell", (config) => ({ successPolicy: { exitCodes: [0], failOnStderr: false }, output: { parse: "text" }, ...config }), () => ({

@@ -427,7 +427,7 @@ flowchart TD
   "version": "0.1",
   "inputs": {
     "task": { "type": "string", "required": true },
-    "repoPath": { "type": "string", "required": true }
+    "folder": { "type": "string", "required": true }
   },
   "nodes": [
     {

@@ -74,9 +74,16 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
     nodeIds.add(node.id);
     try { assertValidSchema(node.io.inputSchema); } catch (error) { errors.push(`${node.id}: invalid inputSchema: ${messageOf(error)}`); }
     try { assertValidSchema(node.io.outputSchema); } catch (error) { errors.push(`${node.id}: invalid outputSchema: ${messageOf(error)}`); }
+    validateCurrentNodeContract(node, errors);
+    for (const path of findSchemaTitles(node.io.inputSchema, `${node.id}.io.inputSchema`)) errors.push(`${path}: title is not supported; the UI displays property keys`);
+    for (const path of findSchemaTitles(node.io.outputSchema, `${node.id}.io.outputSchema`)) errors.push(`${path}: title is not supported; the UI displays property keys`);
     errors.push(...definitions.get(node.type).validate(node));
     validateBindings(dsl, node, errors);
     validateStateWrites(dsl, node, errors);
+  }
+
+  for (const [name, channel] of Object.entries(dsl.state?.channels ?? {})) {
+    for (const path of findSchemaTitles(channel.schema, `state.channels.${name}.schema`)) errors.push(`${path}: title is not supported; the UI displays property keys`);
   }
 
   const startNodes = dsl.nodes.filter((node) => node.type === "start");
@@ -96,6 +103,9 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
   }
 
   const start = startNodes[0];
+  if (start && schemaHasProperty(start.io.inputSchema, "repoPath")) {
+    errors.push(`${start.id}: Start input repoPath is not supported; use folder`);
+  }
   if (start && dsl.edges.some((edge) => edge.to === start.id)) errors.push(`${start.id}: Start cannot have incoming edges`);
   if (start) {
     const reachable = collectReachable(dsl, start.id);
@@ -165,6 +175,61 @@ function schemaAtPointer(schema: JsonSchema, pointer: string): JsonSchema | unde
   if (!pointer.startsWith("/")) return undefined;
   const segments = pointer.slice(1).split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
   return schemaAtDataPath(schema, segments);
+}
+
+function schemaHasProperty(schema: JsonSchema, property: string) {
+  return Boolean(schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties) && property in schema.properties);
+}
+
+function validateCurrentNodeContract(node: WorkflowNode, errors: string[]) {
+  if ("harness" in node.config) errors.push(`${node.id}.config.harness: field is not supported`);
+  if (node.type === "start") {
+    if ("inputSchema" in node.config) errors.push(`${node.id}.config.inputSchema: field is not supported; use io.inputSchema`);
+    const output = recordValue(node.config.output);
+    if (output && "outputSchema" in output) errors.push(`${node.id}.config.output.outputSchema: field is not supported; use io.outputSchema`);
+  }
+  if (node.type === "agent") {
+    const input = recordValue(node.config.input);
+    const result = recordValue(node.config.result);
+    if (input && "dataSchema" in input) errors.push(`${node.id}.config.input.dataSchema: field is not supported; use io.inputSchema`);
+    if (result && "dataSchema" in result) errors.push(`${node.id}.config.result.dataSchema: field is not supported; use io.outputSchema.properties.result`);
+    if (result && "statusPolicy" in result) errors.push(`${node.id}.config.result.statusPolicy: field is not supported`);
+  }
+}
+
+function findSchemaTitles(schema: JsonSchema, path: string): string[] {
+  const paths = "title" in schema ? [`${path}.title`] : [];
+  for (const keyword of ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"] as const) {
+    const children = recordValue(schema[keyword]);
+    if (!children) continue;
+    for (const [name, child] of Object.entries(children)) {
+      if (recordValue(child)) paths.push(...findSchemaTitles(child as JsonSchema, `${path}.${keyword}.${name}`));
+    }
+  }
+  for (const keyword of ["additionalProperties", "unevaluatedProperties", "unevaluatedItems", "contains", "propertyNames", "not", "if", "then", "else", "contentSchema"] as const) {
+    const child = recordValue(schema[keyword]);
+    if (child) paths.push(...findSchemaTitles(child, `${path}.${keyword}`));
+  }
+  for (const keyword of ["allOf", "anyOf", "oneOf", "prefixItems"] as const) {
+    const children = schema[keyword];
+    if (!Array.isArray(children)) continue;
+    children.forEach((child, index) => {
+      if (recordValue(child)) paths.push(...findSchemaTitles(child as JsonSchema, `${path}.${keyword}.${index}`));
+    });
+  }
+  if (Array.isArray(schema.items)) {
+    schema.items.forEach((child, index) => {
+      if (recordValue(child)) paths.push(...findSchemaTitles(child as JsonSchema, `${path}.items.${index}`));
+    });
+  } else {
+    const itemSchema = recordValue(schema.items);
+    if (itemSchema) paths.push(...findSchemaTitles(itemSchema, `${path}.items`));
+  }
+  return paths;
+}
+
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 function schemaAtDataPath(schema: JsonSchema, segments: string[]): JsonSchema | undefined {

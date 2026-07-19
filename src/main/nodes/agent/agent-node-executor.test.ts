@@ -36,7 +36,7 @@ describe("AgentNodeExecutor", () => {
       name: "Agent",
       config: {
         agentProfileId: fakeProfile.id,
-        result: { mode: "structuredRequired", statusPolicy: { partial: "success" } }
+        result: { mode: "structuredRequired" }
       }
     });
     const snapshot = {

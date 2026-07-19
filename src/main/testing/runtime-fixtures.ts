@@ -54,7 +54,7 @@ export function workflowGraph(input: {
 export function startNode(inputSchema: JsonSchema = { type: "object", additionalProperties: true }) {
   return {
     id: "start", type: "start" as const, name: "Start",
-    config: { trigger: "manual", inputSchema, output: { mode: "passthrough" } },
+    config: { trigger: "manual", output: { mode: "passthrough" } },
     io: { inputSchema, bindings: [], outputSchema: inputSchema }
   };
 }

@@ -381,7 +381,7 @@ export class JsonStore {
   private applyBreakingSchemaVersion() {
     const db = this.requireDb();
     const current = db.exec("SELECT value FROM app_meta WHERE key = 'runtime_schema_version'")[0]?.values[0]?.[0];
-    if (String(current ?? "") === "3") return;
+    if (String(current ?? "") === "4") return;
     db.run(`
       DELETE FROM workflow_versions;
       DELETE FROM workflows;
@@ -406,7 +406,7 @@ export class JsonStore {
       DELETE FROM agent_result_metrics;
       DELETE FROM agent_result_issues;
       DELETE FROM agent_result_artifacts;
-      INSERT OR REPLACE INTO app_meta (key, value) VALUES ('runtime_schema_version', '3');
+      INSERT OR REPLACE INTO app_meta (key, value) VALUES ('runtime_schema_version', '4');
     `);
   }
 

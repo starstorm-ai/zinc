@@ -34,7 +34,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         },
         {
           id: "agent", type: "agent",
-          config: { agentProfileId: "fake-default", result: { mode: "structuredRequired", dataSchema: { type: "object" } } },
+          config: { agentProfileId: "fake-default", result: { mode: "structuredRequired" } },
           io: { bindings: [{ target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.result.stdout }}" } }] }
         }
       ],
