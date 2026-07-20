@@ -161,8 +161,13 @@ sequenceDiagram
 ```ts
 interface WorkflowDslV03 {
   schemaVersion: "0.3";
+  version: number;
   id: string;
   name: string;
+  description: string;
+  status: "draft" | "published" | "archived";
+  createdAt: string;
+  updatedAt: string;
   state?: WorkflowStateContract;
   nodes: WorkflowNodeV03[];
   edges: WorkflowEdgeV03[];
@@ -177,6 +182,8 @@ interface WorkflowNodeV03 {
   io: NodeIoContract;
   timeoutSec?: number;
   retry?: RetryPolicy;
+  x: number;
+  y: number;
 }
 
 interface NodeIoContract {
@@ -195,6 +202,10 @@ interface WorkflowEdgeV03 {
 ```
 
 顶层没有 Input Schema。Start Node 是一个普通但受系统约束的节点，它拥有自己的 Input 和 Output Schema。
+
+Workflow DSL 是可提交到项目仓库的唯一 Workflow 文件格式，同时包含运行契约、画布坐标和 Workflow 元信息。导入时保留 `id`、`version`、时间戳和节点坐标，不生成新的身份。DSL 不嵌入历史版本、Run 或数据库记录包装层。
+
+App 不保存仓库文件路径。用户更新仓库 DSL 后需要重新 Import；同 ID 的导入内容与数据库不一致时返回 `WORKFLOW_DSL_VERSION_CONFLICT`，不自动覆盖或迁移。运行前比较数据库中的当前 DSL 与已发布快照，版本或内容不一致时同样拒绝运行。用户可以显式 Publish 当前 DSL，或删除数据库中的 Workflow 后重新导入。
 
 ## 6. Node Definition 与依赖倒置
 

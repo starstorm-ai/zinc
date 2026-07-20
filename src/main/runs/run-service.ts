@@ -39,7 +39,7 @@ export class RunService {
   ) {}
 
   async createAndStart(input: { workflowId: string; payload: JsonValue }) {
-    const version = await this.workflows.publish(input.workflowId);
+    const version = await this.workflows.getRunnableVersion(input.workflowId);
     const start = version.dslJson.nodes.find((node) => node.type === "start");
     if (!start) throw new Error("Published workflow has no Start node.");
     const startInput = validateJsonValue(start.io.inputSchema, input.payload, "START_INPUT_INVALID");

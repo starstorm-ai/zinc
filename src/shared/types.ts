@@ -104,10 +104,15 @@ export interface WorkflowEdge {
 
 export interface WorkflowDsl {
   schemaVersion: "0.3";
+  version: number;
   id: string;
   name: string;
+  description: string;
+  status: WorkflowStatus;
+  createdAt: string;
+  updatedAt: string;
   state?: WorkflowStateContract;
-  nodes: WorkflowNode[];
+  nodes: Array<WorkflowNode & { x: number; y: number }>;
   edges: WorkflowEdge[];
   settings: {
     maxConcurrency: number;
@@ -129,6 +134,7 @@ export type WorkflowStatus = "draft" | "published" | "archived";
 
 export interface WorkflowRecord {
   id: string;
+  dslVersion: number;
   name: string;
   description?: string;
   status: WorkflowStatus;
@@ -141,7 +147,6 @@ export interface WorkflowVersionRecord {
   id: string;
   workflowId: string;
   version: number;
-  graphJson: UiWorkflowGraph;
   dslJson: WorkflowDsl;
   validationJson: WorkflowValidationResult;
   createdAt: string;

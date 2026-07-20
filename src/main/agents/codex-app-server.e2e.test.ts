@@ -43,6 +43,7 @@ describe("Codex App Server real E2E", () => {
         maxConcurrency: 1
       });
       const workflow = await workflows.createDraft({ graph });
+      await workflows.publish(workflow.id);
       const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
       await waitFor(async () => ["succeeded", "failed", "canceled"].includes((await store.load()).runs.find((item) => item.id === run.id)?.status ?? ""), 110_000);
       const snapshot = await runs.getRunGraph(run.id);

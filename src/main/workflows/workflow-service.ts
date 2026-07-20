@@ -1,5 +1,5 @@
 import type { NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
-import { compileWorkflowGraph } from "../../shared/workflow-dsl";
+import { compileWorkflowDsl, graphFromWorkflowDsl } from "../../shared/workflow-dsl";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import type { StorePort } from "../ports";
@@ -15,19 +15,10 @@ export interface CreateWorkflowInput {
 export type WorkflowNodeDraft = Omit<WorkflowNode, "config" | "io"> & { config?: Record<string, unknown>; io?: NodeIoContract; x?: number; y?: number };
 export type WorkflowEdgeDraft = Omit<WorkflowEdge, "id" | "outlet"> & { id?: string; outlet?: string };
 
-export interface WorkflowExportFile {
-  workflow: WorkflowRecord;
-  versions: WorkflowVersionRecord[];
-}
-
 export class WorkflowService {
   constructor(private readonly store: StorePort, private readonly definitions: NodeDefinitionPort = createDefaultNodeDefinitions()) {}
 
-  async ensureSeed() {
-    await this.store.mutate((data) => {
-      data.workflows = data.workflows.map(normalizeWorkflowRecord);
-    });
-  }
+  async ensureSeed() {}
 
   async createDraft(input: CreateWorkflowInput = {}) {
     return this.store.mutate((data) => {
@@ -37,6 +28,7 @@ export class WorkflowService {
       graph.name = input.name?.trim() || graph.name || "Untitled workflow";
       const workflow: WorkflowRecord = {
         id: graph.id,
+        dslVersion: 1,
         name: graph.name,
         description: input.description?.trim() || "Draft workflow",
         status: "draft",
@@ -66,9 +58,11 @@ export class WorkflowService {
       const workflow = data.workflows.find((item) => item.id === id);
       if (!workflow) throw new Error(`Workflow not found: ${id}`);
       const normalizedGraph = normalizeUiGraph({ ...graph, id });
+      if (stableJson(workflow.draftGraphJson) === stableJson(normalizedGraph)) return normalizeWorkflowRecord(workflow);
       workflow.name = normalizedGraph.name;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
       workflow.draftGraphJson = normalizedGraph;
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return normalizeWorkflowRecord(workflow);
     });
@@ -83,6 +77,7 @@ export class WorkflowService {
       graph.nodes.push(node);
       workflow.draftGraphJson = graph;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return node;
     });
@@ -104,6 +99,7 @@ export class WorkflowService {
       graph.nodes[index] = normalizeUiNode({ ...graph.nodes[index], ...patch });
       workflow.draftGraphJson = graph;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return graph.nodes[index];
     });
@@ -120,6 +116,7 @@ export class WorkflowService {
       graph.edges = graph.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
       workflow.draftGraphJson = graph;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return normalizeWorkflowRecord(workflow);
     });
@@ -136,6 +133,7 @@ export class WorkflowService {
       graph.edges.push(edge);
       workflow.draftGraphJson = graph;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return edge;
     });
@@ -154,6 +152,7 @@ export class WorkflowService {
       graph.edges[index] = edge;
       workflow.draftGraphJson = graph;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return edge;
     });
@@ -168,6 +167,7 @@ export class WorkflowService {
       graph.edges = graph.edges.filter((edge) => edge.id !== edgeId);
       workflow.draftGraphJson = graph;
       workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return normalizeWorkflowRecord(workflow);
     });
@@ -182,6 +182,8 @@ export class WorkflowService {
         workflow.draftGraphJson.name = workflow.name;
       }
       if (input.description !== undefined) workflow.description = input.description.trim();
+      workflow.status = workflow.status === "archived" ? "archived" : "draft";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return normalizeWorkflowRecord(workflow);
     });
@@ -197,6 +199,7 @@ export class WorkflowService {
       graph.name = `${workflow.name} Copy`;
       const copy: WorkflowRecord = {
         id: graph.id,
+        dslVersion: 1,
         name: graph.name,
         description: workflow.description,
         status: "draft",
@@ -214,6 +217,7 @@ export class WorkflowService {
       const workflow = data.workflows.find((item) => item.id === id);
       if (!workflow) throw new Error(`Workflow not found: ${id}`);
       workflow.status = "archived";
+      workflow.dslVersion += 1;
       workflow.updatedAt = nowIso();
       return normalizeWorkflowRecord(workflow);
     });
@@ -234,34 +238,51 @@ export class WorkflowService {
   }
 
   async validateGraph(graph: UiWorkflowGraph): Promise<WorkflowValidationResult> {
-    return validateWorkflowDsl(compileUiGraphToDsl(graph));
+    const now = nowIso();
+    return validateWorkflowDsl(compileWorkflowDsl({
+      id: graph.id,
+      dslVersion: 1,
+      name: graph.name,
+      description: "",
+      status: "draft",
+      draftGraphJson: normalizeUiGraph(graph),
+      createdAt: now,
+      updatedAt: now
+    }));
   }
 
   async validateDraft(id: string): Promise<WorkflowValidationResult> {
     const workflow = await this.getWorkflow(id);
-    return this.validateGraph(workflow.draftGraphJson);
+    return validateWorkflowDsl(compileWorkflowDsl(workflow));
   }
 
   async publish(id: string): Promise<WorkflowVersionRecord> {
     return this.store.mutate((data) => {
       const workflow = data.workflows.find((item) => item.id === id);
       if (!workflow) throw new Error(`Workflow not found: ${id}`);
-      const dsl = compileUiGraphToDsl(workflow.draftGraphJson);
+      const latest = data.versions.filter((item) => item.workflowId === id).sort((a, b) => b.version - a.version)[0];
+      const currentDsl = compileWorkflowDsl(normalizeWorkflowRecord(workflow));
+      if (latest && stableJson(latest.dslJson) === stableJson(currentDsl)) return latest;
+      const publishedAt = nowIso();
+      const published: WorkflowRecord = {
+        ...normalizeWorkflowRecord(workflow),
+        status: "published",
+        dslVersion: workflow.dslVersion + 1,
+        updatedAt: publishedAt
+      };
+      const dsl = compileWorkflowDsl(published);
       const validation = validateWorkflowDsl(dsl);
       if (!validation.ok) throw new Error(validation.errors.join("\n"));
-      const versionCount = data.versions.filter((item) => item.workflowId === id).length;
       const version: WorkflowVersionRecord = {
         id: createId("wfv"),
         workflowId: id,
-        version: versionCount + 1,
-        graphJson: workflow.draftGraphJson,
+        version: dsl.version,
         dslJson: dsl,
         validationJson: validation,
-        createdAt: nowIso()
+        createdAt: publishedAt
       };
       data.versions.push(version);
-      workflow.status = "published";
-      workflow.updatedAt = nowIso();
+      Object.assign(workflow, published);
       return version;
     });
   }
@@ -278,36 +299,58 @@ export class WorkflowService {
     return version;
   }
 
-  async exportWorkflow(id: string): Promise<WorkflowExportFile> {
+  async getRunnableVersion(id: string) {
     const workflow = await this.getWorkflow(id);
     const versions = await this.listVersions(id);
-    return { workflow, versions };
+    const latest = versions[0];
+    if (!latest) throw new Error("WORKFLOW_DSL_NOT_PUBLISHED: Publish or import a published DSL before running.");
+    const currentDsl = compileWorkflowDsl(workflow);
+    if (latest.version !== currentDsl.version || stableJson(latest.dslJson) !== stableJson(currentDsl)) {
+      throw new Error(`WORKFLOW_DSL_VERSION_CONFLICT: database version ${latest.version} does not match DSL version ${currentDsl.version}. Publish the current DSL or delete the database workflow and import it again.`);
+    }
+    return latest;
   }
 
-  async importWorkflow(file: WorkflowExportFile | WorkflowRecord | UiWorkflowGraph) {
+  async exportDsl(id: string) {
+    return compileWorkflowDsl(await this.getWorkflow(id));
+  }
+
+  async importDsl(file: WorkflowDsl) {
     return this.store.mutate((data) => {
-      const source = "workflow" in file ? file.workflow : "draftGraphJson" in file ? file : undefined;
-      const graph = structuredClone(source?.draftGraphJson ?? (file as UiWorkflowGraph));
-      const now = nowIso();
-      graph.id = createId("wf");
-      graph.name = graph.name || source?.name || "Imported workflow";
+      const validation = validateWorkflowDsl(file);
+      if (!validation.ok) throw new Error(validation.errors.join("\n"));
+      const dsl = structuredClone(file);
+      const existing = data.workflows.find((item) => item.id === dsl.id);
+      if (existing) {
+        const databaseDsl = compileWorkflowDsl(normalizeWorkflowRecord(existing));
+        if (stableJson(databaseDsl) === stableJson(dsl)) return normalizeWorkflowRecord(existing);
+        throw new Error(`WORKFLOW_DSL_VERSION_CONFLICT: database version ${databaseDsl.version} does not match imported DSL version ${dsl.version}. Delete the existing workflow before importing this DSL.`);
+      }
+      const graph = structuredClone(graphFromWorkflowDsl(dsl));
       const workflow: WorkflowRecord = {
-        id: graph.id,
+        id: dsl.id,
+        dslVersion: dsl.version,
         name: graph.name,
-        description: source?.description ?? "Imported workflow",
-        status: "draft",
+        description: dsl.description,
+        status: dsl.status,
         draftGraphJson: graph,
-        createdAt: now,
-        updatedAt: now
+        createdAt: dsl.createdAt,
+        updatedAt: dsl.updatedAt
       };
       data.workflows.unshift(workflow);
+      if (dsl.status === "published") {
+        data.versions.push({
+          id: createId("wfv"),
+          workflowId: dsl.id,
+          version: dsl.version,
+          dslJson: dsl,
+          validationJson: validation,
+          createdAt: dsl.updatedAt
+        });
+      }
       return workflow;
     });
   }
-}
-
-export function compileUiGraphToDsl(graph: UiWorkflowGraph): WorkflowDsl {
-  return compileWorkflowGraph(normalizeUiGraph(graph));
 }
 
 export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult {
@@ -315,11 +358,16 @@ export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult 
 }
 
 function normalizeWorkflowRecord(workflow: WorkflowRecord): WorkflowRecord {
-  return {
-    ...workflow,
-    status: workflow.status ?? "draft",
-    draftGraphJson: normalizeUiGraph(workflow.draftGraphJson)
-  };
+  return workflow;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).filter((key) => record[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {

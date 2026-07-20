@@ -657,14 +657,14 @@ Canvas 显示 Repeat/Done。Advanced 才显示 accumulator mapping、scope state
 
 ### Advanced
 
-- Published versions。
+- 当前 DSL version。
 - Workspace strategy。
 - Expression limits。
-- Raw compiled DSL，只读。
-- Import/Export。
+- Repository DSL 只读预览。
+- DSL 文件导入/导出；不提供普通 JSON 导出。
 - Recovery policy。
 
-Draft DSL 不再作为默认大文本框常驻 Inspector，应放入 Advanced SideSheet，避免普通用户误改生成内容。
+DSL 预览不允许直接编辑。Export 将单一 DSL 文件写入项目仓库；Import 从仓库文件恢复元信息、稳定 ID、版本和画布坐标。
 
 ## 16. Shared Data UI
 

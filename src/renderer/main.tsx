@@ -33,7 +33,6 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
-import { compileWorkflowGraph } from "../shared/workflow-dsl";
 import { buildAgentDialogue, buildAgentInputDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
 import "./styles.css";
@@ -109,7 +108,6 @@ function App() {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
-  const [versions, setVersions] = useState<WorkflowVersionRecord[]>([]);
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [selectedRunId, setSelectedRunId] = useState("");
   const [runGraph, setRunGraph] = useState<RunGraphSnapshot | null>(null);
@@ -117,7 +115,6 @@ function App() {
   const [runDialogOpen, setRunDialogOpen] = useState(false);
   const [runPayload, setRunPayload] = useState<Record<string, JsonValue>>({});
   const [runError, setRunError] = useState("");
-  const [exportText, setExportText] = useState("");
   const [dslText, setDslText] = useState("");
   const [traceHeight, setTraceHeight] = useState(readStoredTraceHeight);
   const inspectorRef = useRef<HTMLElement>(null);
@@ -206,7 +203,6 @@ function App() {
     setSelectedNodeIds([]);
     setSelectedEdgeId("");
     setValidation(null);
-    setVersions((await window.anyHarness.listWorkflowVersions(fresh.id)) as WorkflowVersionRecord[]);
   }
 
   async function loadRuns() {
@@ -247,7 +243,6 @@ function App() {
     await saveDraft();
     const version = (await window.anyHarness.publishWorkflow(graph.id)) as WorkflowVersionRecord;
     setValidation(version.validationJson);
-    setVersions((await window.anyHarness.listWorkflowVersions(graph.id)) as WorkflowVersionRecord[]);
     await loadWorkflows(graph.id);
   }
 
@@ -295,23 +290,21 @@ function App() {
     await refreshRunState(selectedRunId);
   }
 
-  async function exportWorkflow() {
-    if (!selectedWorkflowId) return;
-    const file = await window.anyHarness.exportWorkflow(selectedWorkflowId);
-    setExportText(JSON.stringify(file, null, 2));
+  async function exportDraftDsl() {
+    if (!graph || !selectedWorkflowId) return;
+    await window.anyHarness.updateWorkflowDraft(selectedWorkflowId, graph);
+    const saved = await window.anyHarness.saveWorkflowDslFile(selectedWorkflowId) as { dsl: unknown } | undefined;
+    if (saved) {
+      setDslText(JSON.stringify(saved.dsl, null, 2));
+      await loadWorkflows(selectedWorkflowId);
+    }
   }
 
-  function exportDraftDsl() {
-    if (!graph) return;
-    const dsl = compileWorkflowGraph(graph);
-    setDslText(JSON.stringify(dsl, null, 2));
-  }
-
-  async function importWorkflow() {
-    if (!exportText.trim()) return;
-    const imported = (await window.anyHarness.importWorkflow(JSON.parse(exportText))) as WorkflowRecord;
-    setExportText("");
-    await loadWorkflows(imported.id);
+  async function importWorkflowDsl() {
+    const opened = await window.anyHarness.openWorkflowDslFile() as { dsl: unknown; workflow: WorkflowRecord } | undefined;
+    if (!opened) return;
+    setDslText(JSON.stringify(opened.dsl, null, 2));
+    await loadWorkflows(opened.workflow.id);
   }
 
   function updateWorkflowMeta(patch: { name?: string; description?: string }) {
@@ -503,19 +496,14 @@ function App() {
             <WorkflowInspector
               workflow={selectedWorkflow}
               graph={graph}
-              versions={versions}
               validation={validation}
-              exportText={exportText}
               dslText={dslText}
               onMeta={updateWorkflowMeta}
               onSave={saveDraft}
               onValidate={validateDraft}
               onPublish={publishDraft}
-              onExport={exportWorkflow}
               onExportDsl={exportDraftDsl}
-              onImport={importWorkflow}
-              onExportText={setExportText}
-              onDslText={setDslText}
+              onImportDsl={importWorkflowDsl}
             />
           )}
         </aside>
@@ -528,7 +516,6 @@ function App() {
           runNodes={runNodes}
           height={traceHeight}
           onHeightChange={setTraceHeight}
-          onExport={() => setExportText(JSON.stringify(runGraph ?? {}, null, 2))}
         />
       </section>
       {runDialogOpen && graph && (
@@ -554,8 +541,7 @@ function RunTracePanel({
   traceRows,
   runNodes,
   height,
-  onHeightChange,
-  onExport
+  onHeightChange
 }: {
   selectedNode?: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
@@ -564,7 +550,6 @@ function RunTracePanel({
   runNodes: RunGraphSnapshot["nodes"];
   height: number;
   onHeightChange: (height: number) => void;
-  onExport: () => void;
 }) {
   const isAgent = selectedNode?.type === "agent";
   const isShell = selectedNode?.type === "shell" || selectedNode?.type === "verify";
@@ -583,9 +568,6 @@ function RunTracePanel({
           {isShell && <Tag size="small" color="teal" type="light">{selectedNode?.type === "verify" ? "Verify" : "Shell"}</Tag>}
           {selectedRunId ? <span className="chip mono">{selectedRunId}</span> : <span className="chip">No run selected</span>}
           {runNode && <span className={`status ${statusClass(runNode.status)}`}>{runNode.status}</span>}
-        </div>
-        <div className="toolbarGroup">
-          <button onClick={onExport}>Export JSON</button>
         </div>
       </div>
 
@@ -1036,35 +1018,25 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
 function WorkflowInspector({
   workflow,
   graph,
-  versions,
   validation,
-  exportText,
   dslText,
   onMeta,
   onSave,
   onValidate,
   onPublish,
-  onExport,
   onExportDsl,
-  onImport,
-  onExportText,
-  onDslText
+  onImportDsl
 }: {
   workflow: WorkflowRecord | undefined;
   graph: UiWorkflowGraph | null;
-  versions: WorkflowVersionRecord[];
   validation: WorkflowValidationResult | null;
-  exportText: string;
   dslText: string;
   onMeta: (patch: { name?: string; description?: string }) => void;
   onSave: () => void;
   onValidate: () => void;
   onPublish: () => void;
-  onExport: () => void;
   onExportDsl: () => void;
-  onImport: () => void;
-  onExportText: (value: string) => void;
-  onDslText: (value: string) => void;
+  onImportDsl: () => void;
 }) {
   return (
     <>
@@ -1093,14 +1065,13 @@ function WorkflowInspector({
           <b>{graph?.edges.length ?? 0}</b>
         </div>
         <div className="kv">
-          <span>Published versions</span>
-          <b>{versions.length}</b>
+          <span>DSL version</span>
+          <b>{workflow?.dslVersion ?? 1}</b>
         </div>
         {validation?.errors[0] && <p className="errorText">{validation.errors[0]}</p>}
         <div className="buttonGrid">
           <button onClick={onSave}>Save draft</button>
           <button onClick={onValidate}>Validate</button>
-          <button onClick={onExportDsl}>Export DSL</button>
           <button className="primary" onClick={onPublish}>
             Publish
           </button>
@@ -1109,24 +1080,16 @@ function WorkflowInspector({
 
       <div className="panel">
         <div className="panelTitle">
-          <strong>Draft DSL</strong>
-          <span className="chip">executable</span>
-        </div>
-        <textarea className="jsonBox" value={dslText} onChange={(event) => onDslText(event.target.value)} placeholder="Click Export DSL to view the executable draft without canvas position fields." />
-      </div>
-
-      <div className="panel">
-        <div className="panelTitle">
-          <strong>Import / export</strong>
-          <span className="chip">SQLite</span>
+          <strong>Workflow DSL</strong>
+          <span className="chip">repository source</span>
         </div>
         <div className="buttonGrid">
-          <button onClick={onExport}>Export JSON</button>
-          <button onClick={onImport} disabled={!exportText.trim()}>
-            Import JSON
+          <button onClick={onExportDsl}>Export DSL</button>
+          <button onClick={onImportDsl}>
+            Import DSL
           </button>
         </div>
-        <textarea className="jsonBox" value={exportText} onChange={(event) => onExportText(event.target.value)} placeholder="Exported workflow JSON appears here. Paste JSON here to import." />
+        <textarea className="jsonBox" value={dslText} readOnly placeholder="Export or import a repository DSL to preview its workflow metadata, version, and canvas layout." />
       </div>
     </>
   );

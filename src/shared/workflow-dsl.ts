@@ -1,15 +1,32 @@
-import type { JsonSchema, UiWorkflowGraph, WorkflowDsl } from "./types";
+import type { JsonSchema, WorkflowDsl, WorkflowRecord } from "./types";
 
 /** Compile the editable graph into the canonical execution contract. */
-export function compileWorkflowGraph(graph: UiWorkflowGraph): WorkflowDsl {
+export function compileWorkflowDsl(workflow: WorkflowRecord): WorkflowDsl {
+  const graph = workflow.draftGraphJson;
   return {
     schemaVersion: "0.3",
+    version: workflow.dslVersion,
     id: graph.id,
     name: graph.name,
-    state: graph.state,
+    description: workflow.description ?? "",
+    status: workflow.status,
+    createdAt: workflow.createdAt,
+    updatedAt: workflow.updatedAt,
+    ...(graph.state ? { state: graph.state } : {}),
     settings: graph.settings,
-    nodes: graph.nodes.map(({ x: _x, y: _y, ...node }) => node),
+    nodes: graph.nodes,
     edges: graph.edges
+  };
+}
+
+export function graphFromWorkflowDsl(dsl: WorkflowDsl) {
+  return {
+    id: dsl.id,
+    name: dsl.name,
+    state: dsl.state,
+    settings: dsl.settings,
+    nodes: dsl.nodes,
+    edges: dsl.edges
   };
 }
 

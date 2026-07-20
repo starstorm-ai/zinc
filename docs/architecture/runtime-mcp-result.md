@@ -567,4 +567,4 @@ Runtime MCP 实现位于 `agents/runtime-mcp`，因为它绑定 Agent session �
 9. Scheduler 原子应用 typed outcome 和 token propagation。
 10. 删除旧 CLI 文档、测试、package script 和打包入口。
 
-SQLite runtime schema version `4` 会在首次启动时清理旧 workflow、version、run、execution 与 agent runtime history。含旧字段的数据不做归一化或兼容，必须按当前 DSL `0.3` 契约重新创建并发布。
+SQLite runtime schema version `5` 会在首次启动时清理旧 workflow、version、run、execution 与 agent runtime history。含旧字段的数据不做归一化或兼容，必须按当前 DSL `0.3` 契约重新创建并发布。

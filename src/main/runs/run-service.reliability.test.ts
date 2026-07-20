@@ -28,6 +28,7 @@ describe("RunService reliability", () => {
       ]
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
@@ -47,6 +48,7 @@ describe("RunService reliability", () => {
       edges: [{ from: "start", to: "work", outlet: "default" }]
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await first.createAndStart({ workflowId: workflow.id, payload: {} });
     await waitFor(async () => (await store.load()).nodeExecutions.some((item) => item.workflowNodeId === "work" && item.status === "running"));
 
@@ -75,6 +77,7 @@ describe("RunService reliability", () => {
       ]
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "failed");
 

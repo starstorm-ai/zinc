@@ -45,6 +45,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       maxConcurrency: 1
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await runs.createAndStart({ workflowId: workflow.id, payload: { task: "Implement retry guard", folder: process.cwd() } });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
@@ -86,6 +87,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       ]
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
@@ -133,6 +135,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       ]
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await runs.createAndStart({ workflowId: workflow.id, payload: { enabled: true } });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
@@ -164,6 +167,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       ]
     });
     const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
     const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "waiting");
 

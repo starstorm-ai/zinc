@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { JsonStore } from "./store/json-store";
 import { WorkflowService } from "./workflows/workflow-service";
@@ -125,8 +126,41 @@ ipcMain.handle("workflows:validate", safeHandle(z.tuple([z.unknown()]), ([graph]
 ipcMain.handle("workflows:validateDraft", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.validateDraft(workflowId)));
 ipcMain.handle("workflows:publish", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.publish(workflowId)));
 ipcMain.handle("workflows:listVersions", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.listVersions(workflowId)));
-ipcMain.handle("workflows:export", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.exportWorkflow(workflowId)));
-ipcMain.handle("workflows:import", safeHandle(z.tuple([z.unknown()]), ([file]) => workflowService.importWorkflow(file as Parameters<typeof workflowService.importWorkflow>[0])));
+ipcMain.handle("workflows:exportDsl", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.exportDsl(workflowId)));
+ipcMain.handle("workflows:importDsl", safeHandle(z.tuple([z.unknown()]), ([file]) => workflowService.importDsl(file as Parameters<typeof workflowService.importDsl>[0])));
+ipcMain.handle(
+  "workflows:saveDslFile",
+  safeHandle(z.tuple([z.string()]), async ([workflowId]) => {
+    const dsl = await workflowService.exportDsl(workflowId);
+    const defaultName = `${dsl.name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "workflow"}.workflow.json`;
+    const options: Electron.SaveDialogOptions = {
+      title: "Save workflow DSL",
+      defaultPath: path.join(process.cwd(), defaultName),
+      filters: [{ name: "Workflow DSL", extensions: ["json"] }]
+    };
+    const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return undefined;
+    await fsp.writeFile(result.filePath, `${JSON.stringify(dsl, null, 2)}\n`, "utf8");
+    return { dsl };
+  })
+);
+ipcMain.handle(
+  "workflows:openDslFile",
+  safeHandle(z.tuple([]), async () => {
+    const options: Electron.OpenDialogOptions = {
+      title: "Open workflow DSL",
+      defaultPath: process.cwd(),
+      properties: ["openFile"],
+      filters: [{ name: "Workflow DSL", extensions: ["json"] }]
+    };
+    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return undefined;
+    const sourcePath = result.filePaths[0];
+    const dsl = JSON.parse(await fsp.readFile(sourcePath, "utf8"));
+    const workflow = await workflowService.importDsl(dsl);
+    return { dsl, workflow };
+  })
+);
 ipcMain.handle(
   "runs:createAndStart",
   safeHandle(z.tuple([z.object({ workflowId: z.string(), payload: z.unknown() })]), ([input]) => runService.createAndStart({ workflowId: input.workflowId, payload: input.payload as import("../shared/types").JsonValue }))

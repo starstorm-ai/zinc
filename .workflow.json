@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "0.3",
+  "version": 2,
+  "id": "wf_mrsr0lg4_8b9vfi",
+  "name": "New workflow",
+  "description": "Draft workflow",
+  "status": "draft",
+  "createdAt": "2026-07-20T04:52:43.540Z",
+  "updatedAt": "2026-07-20T04:53:09.653Z",
+  "settings": {
+    "maxConcurrency": 2,
+    "defaultTimeoutSec": 60,
+    "workspaceMode": "isolatedPerRun"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "name": "Start",
+      "config": {
+        "trigger": "manual",
+        "output": {
+          "mode": "passthrough"
+        }
+      },
+      "io": {
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string",
+              "default": "/Users/haotian.jin/Desktop/project/any-harness"
+            }
+          },
+          "required": [
+            "task",
+            "folder"
+          ],
+          "additionalProperties": false
+        },
+        "bindings": [],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string",
+              "default": "/Users/haotian.jin/Desktop/project/any-harness"
+            }
+          },
+          "required": [
+            "task",
+            "folder"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "x": -82,
+      "y": 178
+    },
+    {
+      "id": "agent_mrsr0myq",
+      "type": "agent",
+      "name": "Agent node",
+      "config": {
+        "agentProfileId": "codex-default",
+        "executionMode": "oneshot",
+        "result": {
+          "mode": "structuredRequired"
+        },
+        "permissions": {
+          "network": false
+        }
+      },
+      "io": {
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "prompt": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "workspace": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "additionalProperties": true
+        },
+        "bindings": [
+          {
+            "target": "/prompt",
+            "value": {
+              "kind": "path",
+              "source": "source.output.task"
+            }
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "pass",
+                "failure",
+                "partial",
+                "blocked"
+              ]
+            },
+            "summary": {
+              "type": "string"
+            },
+            "result": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "error": {
+              "type": "object"
+            },
+            "blocking": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "status",
+            "summary"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "x": 364,
+      "y": 108
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start_agent_mrsr0myq_mrsr0o7z",
+      "from": "start",
+      "to": "agent_mrsr0myq",
+      "outlet": "default"
+    }
+  ]
+}

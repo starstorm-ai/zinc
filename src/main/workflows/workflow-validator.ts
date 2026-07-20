@@ -30,6 +30,8 @@ const nodeSchema = z.object({
   id: z.string().min(1).regex(/^[a-zA-Z0-9_-]+$/),
   type: z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]),
   name: z.string().min(1),
+  x: z.number().finite(),
+  y: z.number().finite(),
   config: z.record(z.unknown()),
   io: z.object({
     inputSchema: z.record(z.unknown()),
@@ -48,8 +50,13 @@ const nodeSchema = z.object({
 
 const workflowSchema = z.object({
   schemaVersion: z.literal("0.3"),
+  version: z.number().int().min(1),
   id: z.string().min(1),
   name: z.string().min(1),
+  description: z.string(),
+  status: z.enum(["draft", "published", "archived"]),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
   state: z.object({ channels: z.record(z.unknown()) }).optional(),
   nodes: z.array(nodeSchema).min(1),
   edges: z.array(z.object({ id: z.string().min(1), from: z.string().min(1), to: z.string().min(1), outlet: z.string().min(1) })),

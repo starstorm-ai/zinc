@@ -6,6 +6,7 @@ import type {
   RunNodeRecord,
   RunRecord,
   WorkflowRecord,
+  WorkflowDsl,
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
@@ -38,10 +39,11 @@ export interface WorkflowServicePort {
   validateGraph(graph: unknown): Promise<WorkflowValidationResult>;
   validateDraft(id: string): Promise<WorkflowValidationResult>;
   publish(id: string): Promise<WorkflowVersionRecord>;
+  getRunnableVersion(id: string): Promise<WorkflowVersionRecord>;
   listVersions(workflowId: string): Promise<WorkflowVersionRecord[]>;
   getVersion(versionId: string): Promise<WorkflowVersionRecord>;
-  exportWorkflow(id: string): Promise<{ workflow: WorkflowRecord; versions: WorkflowVersionRecord[] }>;
-  importWorkflow(file: unknown): Promise<WorkflowRecord>;
+  exportDsl(id: string): Promise<WorkflowDsl>;
+  importDsl(file: unknown): Promise<WorkflowRecord>;
 }
 
 export interface AgentServicePort {
