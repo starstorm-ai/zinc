@@ -82,9 +82,9 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
       ...config
     }), () => {
       return {
-        inputSchema: objectSchema({ prompt: { type: "string", minLength: 1 }, data: {}, workspace: { type: "object" }, metadata: { type: "object" } }, ["prompt"]),
+        inputSchema: { ...objectSchema({ prompt: { type: "string", minLength: 1 }, cwd: { type: "string", minLength: 1 }, metadata: { type: "object" } }, ["prompt", "cwd"]), additionalProperties: false },
         bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
-        outputSchema: actionOutputSchema()
+        outputSchema: {}
       };
     }, () => ["success", "failure"], (node) => node.config.agentProfileId ? [] : [`${node.id}: agentProfileId is required`]),
     new BuiltinDefinition("shell", (config) => ({ successPolicy: { exitCodes: [0], failOnStderr: false }, output: { parse: "text" }, ...config }), () => ({

@@ -111,7 +111,10 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
 
   const start = startNodes[0];
   if (start && schemaHasProperty(start.io.inputSchema, "repoPath")) {
-    errors.push(`${start.id}: Start input repoPath is not supported; use folder`);
+    errors.push(`${start.id}: Start input repoPath is not supported; configure cwd on each Agent node`);
+  }
+  if (start && schemaHasProperty(start.io.inputSchema, "folder")) {
+    errors.push(`${start.id}: Start input folder is not supported; configure cwd on each Agent node`);
   }
   if (start && dsl.edges.some((edge) => edge.to === start.id)) errors.push(`${start.id}: Start cannot have incoming edges`);
   if (start) {
@@ -123,8 +126,8 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
   validateActionRoutes(dsl, warnings);
   const cycle = findIllegalCycle(dsl);
   if (cycle) errors.push(`Illegal cycle detected: ${cycle.join(" -> ")}. Use a Loop body region.`);
-  if (dsl.settings.workspaceMode === "shared" && dsl.nodes.some((node) => node.type === "parallel" || node.type === "agent")) {
-    warnings.push("Agent or Parallel workflows should use an isolated workspace.");
+  if (dsl.settings.workspaceMode === "shared" && dsl.nodes.some((node) => node.type === "parallel")) {
+    warnings.push("Parallel workflows should use an isolated workspace.");
   }
   return { ok: errors.length === 0, errors, warnings };
 }
@@ -199,9 +202,30 @@ function validateCurrentNodeContract(node: WorkflowNode, errors: string[]) {
     const input = recordValue(node.config.input);
     const result = recordValue(node.config.result);
     if (input && "dataSchema" in input) errors.push(`${node.id}.config.input.dataSchema: field is not supported; use io.inputSchema`);
-    if (result && "dataSchema" in result) errors.push(`${node.id}.config.result.dataSchema: field is not supported; use io.outputSchema.properties.result`);
+    if (result && "dataSchema" in result) errors.push(`${node.id}.config.result.dataSchema: field is not supported; use io.outputSchema`);
     if (result && "statusPolicy" in result) errors.push(`${node.id}.config.result.statusPolicy: field is not supported`);
+    if (isLegacyAgentOutputEnvelope(node.io.outputSchema)) errors.push(`${node.id}: Agent outputSchema must describe business output directly; Runtime MCP protocol fields are internal`);
+    if (schemaHasProperty(node.io.inputSchema, "data")) errors.push(`${node.id}: Agent input data is not supported`);
+    if (schemaHasProperty(node.io.inputSchema, "workspace")) errors.push(`${node.id}: Agent input workspace is not supported; use cwd`);
+    if (node.io.inputSchema.additionalProperties !== false) errors.push(`${node.id}: Agent input schema must set additionalProperties to false`);
+    if (node.io.bindings.some((binding) => binding.target === "/data" || binding.target.startsWith("/data/") || binding.target === "/workspace" || binding.target.startsWith("/workspace/"))) {
+      errors.push(`${node.id}: Agent bindings cannot target removed data or workspace inputs`);
+    }
+    const cwdSchema = schemaAtPointer(node.io.inputSchema, "/cwd");
+    if (!cwdSchema) errors.push(`${node.id}: Agent input schema must define cwd`);
+    else if (!schemaValueTypes(cwdSchema).includes("string")) errors.push(`${node.id}: Agent input cwd must be Text`);
+    const required = Array.isArray(node.io.inputSchema.required) ? node.io.inputSchema.required.map(String) : [];
+    if (!required.includes("cwd")) errors.push(`${node.id}: Agent input cwd must be required`);
+    const cwdBinding = node.io.bindings.find((binding) => binding.target === "/cwd");
+    if (cwdBinding && cwdBinding.value.kind !== "literal") errors.push(`${node.id}: Agent input cwd must be a selected directory literal`);
   }
+}
+
+function isLegacyAgentOutputEnvelope(schema: JsonSchema) {
+  const properties = schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)
+    ? schema.properties as Record<string, unknown>
+    : undefined;
+  return Boolean(properties && "status" in properties && "summary" in properties && "result" in properties && ("error" in properties || "blocking" in properties));
 }
 
 function findSchemaTitles(schema: JsonSchema, path: string): string[] {

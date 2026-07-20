@@ -1,4 +1,4 @@
-import type { NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
+import type { JsonSchema, NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
 import { compileWorkflowDsl, graphFromWorkflowDsl } from "../../shared/workflow-dsl";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
@@ -18,12 +18,20 @@ export type WorkflowEdgeDraft = Omit<WorkflowEdge, "id" | "outlet"> & { id?: str
 export class WorkflowService {
   constructor(private readonly store: StorePort, private readonly definitions: NodeDefinitionPort = createDefaultNodeDefinitions()) {}
 
-  async ensureSeed() {}
+  async ensureSeed() {
+    await this.store.mutate((data) => {
+      for (const workflow of data.workflows) workflow.draftGraphJson = normalizeGraphContracts(workflow.draftGraphJson);
+      for (const version of data.versions) {
+        version.dslJson = normalizeDslContracts(version.dslJson);
+        version.validationJson = validateWorkflowDsl(version.dslJson);
+      }
+    });
+  }
 
   async createDraft(input: CreateWorkflowInput = {}) {
     return this.store.mutate((data) => {
       const now = nowIso();
-      const graph = structuredClone(input.graph ?? createDefaultWorkflowGraph());
+      const graph = normalizeUiGraph(input.graph ?? createDefaultWorkflowGraph());
       graph.id = createId("wf");
       graph.name = input.name?.trim() || graph.name || "Untitled workflow";
       const workflow: WorkflowRecord = {
@@ -289,14 +297,14 @@ export class WorkflowService {
 
   async listVersions(workflowId: string) {
     const data = await this.store.load();
-    return data.versions.filter((item) => item.workflowId === workflowId).sort((a, b) => b.version - a.version);
+    return data.versions.filter((item) => item.workflowId === workflowId).map(normalizeWorkflowVersion).sort((a, b) => b.version - a.version);
   }
 
   async getVersion(id: string) {
     const data = await this.store.load();
     const version = data.versions.find((item) => item.id === id);
     if (!version) throw new Error(`Workflow version not found: ${id}`);
-    return version;
+    return normalizeWorkflowVersion(version);
   }
 
   async getRunnableVersion(id: string) {
@@ -358,7 +366,47 @@ export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult 
 }
 
 function normalizeWorkflowRecord(workflow: WorkflowRecord): WorkflowRecord {
-  return workflow;
+  return { ...workflow, draftGraphJson: normalizeGraphContracts(workflow.draftGraphJson) };
+}
+
+function normalizeWorkflowVersion(version: WorkflowVersionRecord): WorkflowVersionRecord {
+  const dslJson = normalizeDslContracts(version.dslJson);
+  return { ...version, dslJson, validationJson: validateWorkflowDsl(dslJson) };
+}
+
+function normalizeDslContracts(dsl: WorkflowDsl): WorkflowDsl {
+  const graph = normalizeGraphContracts(graphFromWorkflowDsl(dsl));
+  return { ...dsl, nodes: graph.nodes, edges: graph.edges };
+}
+
+function normalizeGraphContracts(graph: UiWorkflowGraph): UiWorkflowGraph {
+  const next = structuredClone(graph);
+  for (const node of next.nodes ?? []) {
+    if (node.type === "start") {
+      node.io.inputSchema = stripSchemaProperty(node.io.inputSchema, "folder");
+      node.io.outputSchema = stripSchemaProperty(node.io.outputSchema, "folder");
+      node.io.bindings = node.io.bindings.filter((binding) => binding.target !== "/folder" && !binding.target.startsWith("/folder/"));
+    }
+    if (node.type === "agent") node.io.outputSchema = agentBusinessOutputSchema(node.io.outputSchema, node.config);
+  }
+  return next;
+}
+
+function stripSchemaProperty(schema: JsonSchema, property: string): JsonSchema {
+  const next = structuredClone(schema);
+  if (next.properties && typeof next.properties === "object" && !Array.isArray(next.properties)) delete (next.properties as Record<string, unknown>)[property];
+  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => name !== property);
+  return next;
+}
+
+function agentBusinessOutputSchema(schema: JsonSchema, config: Record<string, unknown>): JsonSchema {
+  if (String((config.result as Record<string, unknown> | undefined)?.mode ?? "structuredRequired") === "textOnly") return { type: "string" };
+  const properties = schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)
+    ? schema.properties as Record<string, unknown>
+    : undefined;
+  const result = properties?.result;
+  const legacyEnvelope = properties && "status" in properties && "summary" in properties && result && typeof result === "object" && !Array.isArray(result);
+  return legacyEnvelope ? structuredClone(result as JsonSchema) : schema;
 }
 
 function stableJson(value: unknown): string {
@@ -402,8 +450,18 @@ function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPor
     timeoutSec: node.timeoutSec,
     retry: node.retry
   });
+  const io = normalized.type === "start" ? {
+    ...normalized.io,
+    inputSchema: stripSchemaProperty(normalized.io.inputSchema, "folder"),
+    outputSchema: stripSchemaProperty(normalized.io.outputSchema, "folder"),
+    bindings: normalized.io.bindings.filter((binding) => binding.target !== "/folder" && !binding.target.startsWith("/folder/"))
+  } : normalized.type === "agent" ? {
+    ...normalized.io,
+    outputSchema: agentBusinessOutputSchema(normalized.io.outputSchema, normalized.config)
+  } : normalized.io;
   return {
     ...normalized,
+    io,
     x: Number(node.x ?? 0),
     y: Number(node.y ?? 0)
   };

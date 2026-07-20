@@ -1,23 +1,11 @@
 import type { AgentResultContract, JsonValue } from "../../../shared/types";
-import { schemaProperty } from "../../../shared/workflow-dsl";
 import type { AgentServicePort } from "../../ports";
 import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
 
 interface AgentNodeInput {
   prompt: string;
-  data?: JsonValue;
-  workspace?: { root?: string; mode?: "readOnly" | "workspaceWrite" };
+  cwd: string;
   metadata?: Record<string, JsonValue>;
-}
-
-interface AgentActionOutput {
-  status: "pass" | "failure" | "partial" | "blocked";
-  summary: string;
-  result?: JsonValue;
-  error?: { code: string; message: string; retryable: boolean };
-  blocking?: { reason: string; requiredAction?: string };
-  artifacts?: JsonValue[];
-  runtime?: unknown;
 }
 
 export class AgentNodeExecutor implements NodeExecutor {
@@ -25,12 +13,13 @@ export class AgentNodeExecutor implements NodeExecutor {
 
   constructor(private readonly agents: AgentServicePort) {}
 
-  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<AgentActionOutput>> {
+  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<JsonValue>> {
     const input = context.input as unknown as AgentNodeInput;
     const profileId = String(context.node.config.agentProfileId ?? "");
     const profile = (await this.agents.listProfiles()).find((item) => item.id === profileId);
     if (!profile) return failure("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`, false);
     if (!input.prompt?.trim()) return failure("AGENT_PROMPT_REQUIRED", "Resolved Agent input.prompt is required", false);
+    if (!input.cwd?.trim()) return failure("AGENT_CWD_REQUIRED", "Resolved Agent input.cwd is required", false);
 
     const executionMode = String(context.node.config.executionMode ?? "oneshot") as "oneshot" | "interactive";
     if (!profile.supportedModes.includes(executionMode)) return failure("AGENT_MODE_UNSUPPORTED", `Agent profile ${profile.id} does not support ${executionMode}`, false);
@@ -39,7 +28,7 @@ export class AgentNodeExecutor implements NodeExecutor {
     const mode = String(resultConfig.mode ?? "structuredRequired");
     const resultContract: AgentResultContract = {
       submission: mode === "textOnly" ? "disabled" : mode === "structuredOptional" ? "optional" : "required",
-      outputSchema: schemaProperty(context.node.io.outputSchema, "result"),
+      resultSchema: context.node.io.outputSchema,
       maxBytes: 256_000,
       allowRevisions: true,
       evidence: { artifacts: true, metrics: true, issues: true }
@@ -52,7 +41,7 @@ export class AgentNodeExecutor implements NodeExecutor {
       attempt: context.attempt,
       profile,
       prompt: input.prompt,
-      cwd: input.workspace?.root || context.snapshot.run.workspaceRoot,
+      cwd: input.cwd,
       timeoutSec: context.node.timeoutSec ?? context.snapshot.workflow.settings.defaultTimeoutSec,
       env: undefined,
       resultContract,
@@ -61,7 +50,11 @@ export class AgentNodeExecutor implements NodeExecutor {
     await eventWrites;
 
     if (runtime.processStatus === "canceled") {
-      return { status: "canceled", output: systemFailure("AGENT_CANCELED", runtime.errorText || "Agent canceled", false, runtime), selectedOutlets: [] };
+      return {
+        status: "canceled",
+        selectedOutlets: [],
+        agentReport: reportMetadata("failure", runtime.errorText || "Agent canceled", runtime.processStatus, false)
+      };
     }
     if (runtime.processStatus !== "completed") {
       const code = runtime.processStatus === "timed_out" ? "AGENT_TIMEOUT" : "AGENT_PROCESS_FAILED";
@@ -75,35 +68,30 @@ export class AgentNodeExecutor implements NodeExecutor {
     if (!runtime.structuredResult) {
       return {
         status: "succeeded",
-        output: { status: "pass", summary: runtime.outputText || "Agent completed.", result: runtime.outputText, runtime },
-        selectedOutlets: ["success"]
+        output: runtime.outputText,
+        selectedOutlets: ["success"],
+        agentReport: reportMetadata("unknown", runtime.outputText || "Agent completed.", runtime.processStatus, false)
       };
     }
 
     const report = runtime.structuredResult;
     const reportStatus = report.status;
-    const output: AgentActionOutput = {
-      status: reportStatus,
-      summary: report.summary,
-      result: report.result as JsonValue | undefined,
-      error: report.error,
-      blocking: report.blocking,
-      artifacts: runtime.evidence?.artifactIds as JsonValue[] | undefined,
-      runtime
-    };
-    await context.emit("agent.reported", { status: reportStatus, summary: output.summary, submissionId: report.submissionId });
+    const output = report.result as JsonValue | undefined;
+    const agentReport = reportMetadata(reportStatus, report.summary, runtime.processStatus, true);
+    await context.emit("agent.reported", { status: reportStatus, summary: report.summary, submissionId: report.submissionId });
     if (reportStatus === "pass") {
-      return { status: "succeeded", output, selectedOutlets: ["success"] };
+      return { status: "succeeded", output: output ?? null, selectedOutlets: ["success"], agentReport };
     }
     if (reportStatus === "blocked") {
-      return { status: "waiting", output, reason: "agent_blocked", details: output.blocking, selectedOutlets: [] };
+      return { status: "waiting", output, reason: "agent_blocked", details: report.blocking, selectedOutlets: [], agentReport };
     }
     return {
       status: "failed",
-      output: { ...output, error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary, retryable: true } },
+      output,
       error: { code: `AGENT_REPORTED_${reportStatus.toUpperCase()}`, message: report.summary },
       retryable: true,
-      selectedOutlets: ["failure"]
+      selectedOutlets: ["failure"],
+      agentReport
     };
   }
 
@@ -111,12 +99,21 @@ export class AgentNodeExecutor implements NodeExecutor {
   cancelRun(runId: string, reason?: string) { return this.agents.stopRun(runId, reason); }
 }
 
-function systemFailure(code: string, message: string, retryable: boolean, runtime?: unknown): AgentActionOutput {
-  return { status: "failure", summary: message, error: { code, message, retryable }, runtime };
+function failure(code: string, message: string, retryable: boolean, runtime?: unknown): NodeExecutionOutcome<JsonValue> {
+  const processStatus = runtime && typeof runtime === "object" && "processStatus" in runtime
+    ? String((runtime as { processStatus: unknown }).processStatus) as "completed" | "failed" | "canceled" | "timed_out"
+    : undefined;
+  return {
+    status: "failed",
+    error: { code, message },
+    retryable,
+    selectedOutlets: ["failure"],
+    agentReport: reportMetadata("failure", message, processStatus, false)
+  };
 }
 
-function failure(code: string, message: string, retryable: boolean, runtime?: unknown): NodeExecutionOutcome<AgentActionOutput> {
-  return { status: "failed", output: systemFailure(code, message, retryable, runtime), error: { code, message }, retryable, selectedOutlets: ["failure"] };
+function reportMetadata(status: "pass" | "failure" | "partial" | "blocked" | "unknown", summary: string, processStatus: "completed" | "failed" | "canceled" | "timed_out" | undefined, structured: boolean) {
+  return { status, summary, processStatus, structured };
 }
 
 function agentEventName(type: string) {

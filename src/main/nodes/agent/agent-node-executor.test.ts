@@ -7,23 +7,24 @@ import { AgentNodeExecutor } from "./agent-node-executor";
 
 describe("AgentNodeExecutor", () => {
   it("always routes a partial report to failure", async () => {
+    const runTurn = vi.fn(async () => {
+      return {
+        processStatus: "completed" as const,
+        outputText: "Partially complete",
+        structuredResult: {
+          submissionId: "submission-1",
+          revision: 1,
+          status: "partial" as const,
+          summary: "More work is required",
+          result: { completed: false },
+          submittedAt: new Date(0).toISOString()
+        }
+      };
+    });
     const agents: AgentServicePort = {
       async listProfiles() { return [fakeProfile]; },
       async detectAgents() { return []; },
-      async runTurn() {
-        return {
-          processStatus: "completed" as const,
-          outputText: "Partially complete",
-          structuredResult: {
-            submissionId: "submission-1",
-            revision: 1,
-            status: "partial" as const,
-            summary: "More work is required",
-            result: { completed: false },
-            submittedAt: new Date(0).toISOString()
-          }
-        };
-      },
+      runTurn,
       async sendInput() {},
       async resolveRequest() {},
       async stopRun() {},
@@ -39,6 +40,12 @@ describe("AgentNodeExecutor", () => {
         result: { mode: "structuredRequired" }
       }
     });
+    node.io.outputSchema = {
+      type: "object",
+      properties: { completed: { type: "boolean" } },
+      required: ["completed"],
+      additionalProperties: false
+    };
     const snapshot = {
       run: { workspaceRoot: "/workspace" },
       workflow: { settings: { defaultTimeoutSec: 60 } }
@@ -50,11 +57,21 @@ describe("AgentNodeExecutor", () => {
       attempt: 1,
       scopeId: "scope-1",
       node,
-      input: { prompt: "Do the work" },
+      input: { prompt: "Do the work", cwd: "/workspace/project" },
       snapshot,
       emit: vi.fn(async () => undefined)
     });
 
-    expect(outcome).toMatchObject({ status: "failed", selectedOutlets: ["failure"], retryable: true });
+    expect(outcome).toMatchObject({
+      status: "failed",
+      output: { completed: false },
+      selectedOutlets: ["failure"],
+      retryable: true,
+      agentReport: { status: "partial", summary: "More work is required", structured: true }
+    });
+    expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({
+      cwd: "/workspace/project",
+      resultContract: expect.objectContaining({ resultSchema: node.io.outputSchema })
+    }));
   });
 });

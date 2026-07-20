@@ -126,7 +126,7 @@ MVP 应优先做“真实可用的本地编排”，而不是一开始追求平�
 
 - 桌面 App：Windows 优先，后续 macOS/Linux。
 - Agent 管理：通过 Setup Service 配置和检查 Codex App Server、OpenCode server 等本地 agent runtime。
-- Runtime MCP structured result：为每个 Agent execution 注入系统 MCP，让 agent 以 schema-validated 方式提交 outcome、summary、output、metrics、issues 和 artifacts。
+- Runtime MCP structured result：为每个 Agent execution 注入系统 MCP，让 agent 通过固定的 `status/summary/result` 协议提交结果；其中 `result` 由 Agent `io.outputSchema` 校验并作为业务 Output 传给下游，其余字段进入 Execution/Trace。
 - 工作流画布：创建节点、连线、保存、运行、停止。
 - 节点类型：
   - Start

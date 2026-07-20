@@ -31,7 +31,7 @@ coalesce(source?.output?.task, steps["start"]?.output?.task, "No task")
 ```
 
 ```js
-({ task: source.output.task, folder: runtime.workspaceRoot })
+({ task: source.output.task, cwd: runtime.workspaceRoot })
 ```
 
 ## 2. 表达式语法
@@ -42,8 +42,8 @@ coalesce(source?.output?.task, steps["start"]?.output?.task, "No task")
 
 ```js
 // 属性与数组访问
-source.output.result.items[0]
-steps["security-agent"].output.result.risk
+source.output.items[0]
+steps["security-agent"].output.risk
 
 // 比较与逻辑运算
 input.score >= 80 && input.enabled === true
@@ -91,10 +91,12 @@ source?: {
 
 ```js
 source.output.task
-source.output.summary
-source.output.result.files
+source.output.risk
+source.output.files
 source.nodeId
 ```
+
+对于 Agent 节点，`source.output` 已经是 Runtime MCP `submit_result.result` 的值，并且已通过该 Agent 的 `io.outputSchema` 校验。不要再加一层 `.result`；`submit_result.status` 和 `submit_result.summary` 是 Execution/Trace 元数据，不在这里。
 
 适合读取直接相连的上一步。Start 节点或没有来源 Token 的执行中，`source` 可能不存在；不确定时使用可选链：
 
@@ -118,7 +120,7 @@ steps: Record<string, {
 
 ```js
 steps["start"].output.task
-steps["security-agent"].output.result.risk
+steps["security-agent"].output.risk
 steps["build"].status
 ```
 
@@ -171,8 +173,8 @@ Input Binding 阶段正在构造 `input`，因此该阶段不能依赖当前节�
 当前节点刚生成的输出。主要用于 State Writes：
 
 ```js
-output.status === "pass"
-output.result.summary
+output.risk >= 80
+output.findings
 ```
 
 Input Binding 和节点执行前不存在 `output`。
@@ -292,7 +294,7 @@ len(input.metadata)   // 顶层 key 数量
 判断对象是否包含指定 key。
 
 ```js
-has(source.output, "result")
+has(source.output, "findings")
 has(input.metadata, "owner")
 ```
 
@@ -302,7 +304,7 @@ has(input.metadata, "owner")
 
 ```js
 match(input.branch, "^(main|release/)")
-match(source.output.summary, "error|failed")
+match(source.output.severity, "error|critical")
 ```
 
 无效的正则表达式会使当前表达式失败。
@@ -312,8 +314,8 @@ match(source.output.summary, "error|failed")
 将 JSON 值转换成字符串。
 
 ```js
-json(source.output.result)
-`Result: ${json(source.output.result)}`
+json(source.output)
+`Result: ${json(source.output)}`
 ```
 
 ### 5.6 `math`
@@ -363,16 +365,18 @@ Use earlier output → Previous step · Start · task
 `Please review the following task:\n\n${source.output.task}`
 ```
 
-### 从 Start 读取参数
+### Agent 工作目录
 
 ```js
-steps["start"].output.folder
+"/Users/example/project"
 ```
+
+Agent 的 `cwd` 通常通过 Inspector 的目录选择弹窗设置，不从 Start 参数读取。
 
 ### 提供回退值
 
 ```js
-coalesce(source?.output?.result?.language, "TypeScript")
+coalesce(source?.output?.language, "TypeScript")
 ```
 
 ### 构造对象参数
@@ -380,7 +384,7 @@ coalesce(source?.output?.result?.language, "TypeScript")
 ```js
 ({
   task: steps["start"].output.task,
-  folder: runtime.workspaceRoot,
+  cwd: runtime.workspaceRoot,
   attempt: runtime.attempt
 })
 ```
@@ -408,7 +412,7 @@ arrivals
 ### State Write 条件
 
 ```js
-output.status === "pass" && has(output, "result")
+output.risk >= 80 && has(output, "findings")
 ```
 
 ## 7. Path、Expression 与 Template 的区别
@@ -487,7 +491,7 @@ fetch("https://example.com")
 当来源可能不存在时，优先使用可选链和回退值：
 
 ```js
-coalesce(steps["optional-step"]?.output?.result, null)
+coalesce(steps["optional-step"]?.output, null)
 ```
 
 ## 10. 速查表
@@ -506,4 +510,3 @@ coalesce(steps["optional-step"]?.output?.result, null)
 | 正则匹配 | `match(value, "pattern")` |
 | 构造对象 | `({ key: value })` |
 | Join 分支输出 | `arrivals.map(item => item.output)` |
-

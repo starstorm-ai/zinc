@@ -491,7 +491,7 @@ export type AgentReportedOutcome = "pass" | "failure" | "partial" | "blocked" | 
 
 export interface AgentResultContract {
   submission: "disabled" | "optional" | "required";
-  outputSchema?: Record<string, unknown>;
+  resultSchema?: Record<string, unknown>;
   maxBytes: number;
   allowRevisions: boolean;
   evidence: {

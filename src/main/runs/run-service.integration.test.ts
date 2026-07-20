@@ -20,7 +20,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const agents = new AgentRuntimeService(store, [new FakeAgentServerConnector()], runtimeMcp);
     const executors = new NodeExecutorRegistry([new AgentNodeExecutor(agents), new ShellNodeExecutor(new ShellRunnerService())]);
     const runs = new RunService(store, workflows, fakeGit, executors);
-    const startSchema = { type: "object", properties: { task: { type: "string" }, folder: { type: "string" } }, required: ["task", "folder"], additionalProperties: false };
+    const startSchema = { type: "object", properties: { task: { type: "string" } }, required: ["task"], additionalProperties: false };
     const graph = workflowGraph({
       nodes: [
         startNode(startSchema),
@@ -35,7 +35,10 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         {
           id: "agent", type: "agent",
           config: { agentProfileId: "fake-default", result: { mode: "structuredRequired" } },
-          io: { bindings: [{ target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.result.stdout }}" } }] }
+          io: { bindings: [
+            { target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.result.stdout }}" } },
+            { target: "/cwd", value: { kind: "literal", value: process.cwd() } }
+          ] }
         }
       ],
       edges: [
@@ -46,15 +49,16 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: { task: "Implement retry guard", folder: process.cwd() } });
+    const run = await runs.createAndStart({ workflowId: workflow.id, payload: { task: "Implement retry guard" } });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
     const agentExecution = snapshot.executions.find((item) => item.workflowNodeId === "agent")!;
     const agentInput = snapshot.packets.find((packet) => packet.id === agentExecution.inputPacketId)?.valueJson;
-    expect(agentInput).toEqual({ prompt: "Task: Implement retry guard. Shell: shell-ready" });
+    expect(agentInput).toEqual({ prompt: "Task: Implement retry guard. Shell: shell-ready", cwd: process.cwd() });
     expect(snapshot.packets.filter((packet) => packet.port === "nodeInput")).toHaveLength(3);
     expect(snapshot.packets.filter((packet) => packet.port === "nodeOutput")).toHaveLength(3);
+    expect(agentExecution.outputJson).toEqual({ ok: true });
     expect(snapshot.nodes.find((node) => node.workflowNodeId === "agent")).toMatchObject({ status: "succeeded", agentReportedOutcome: "success" });
     expect((await store.load()).agentResultSubmissions.at(-1)).toMatchObject({ resultStatus: "pass", status: "finalized" });
     expect(snapshot.events.map((event) => event.type)).toEqual(expect.arrayContaining(["agent.message", "agent.mcp.call", "agent.result.submission", "run.completed"]));

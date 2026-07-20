@@ -335,9 +335,9 @@ Binding 不存在 `workflow.input` source。启动数据必须先成为 Start Ou
     "type": "object",
     "properties": {
       "prompt": { "type": "string" },
-      "data": { "type": "object" }
+      "cwd": { "type": "string", "minLength": 1 }
     },
-    "required": ["prompt"],
+    "required": ["prompt", "cwd"],
     "additionalProperties": false
   },
   "bindings": [
@@ -349,10 +349,10 @@ Binding 不存在 `workflow.input` source。启动数据必须先成为 Start Ou
       }
     },
     {
-      "target": "/data",
+      "target": "/cwd",
       "value": {
-        "kind": "path",
-        "source": "source.output"
+        "kind": "literal",
+        "value": "/Users/example/project"
       }
     }
   ]
@@ -514,7 +514,7 @@ Approval 进入 `waiting` 时先追加一份 `status=blocked` 的不可变 Outpu
 
 Action Node 的两个 outlet 与 If 的 `true/false` 使用相同画布连接和 Token 路由机制。它们是控制连接点，不是数据 Input/Output 气泡。
 
-用户可以把 `success` 与 `failure` 分别连接到不同节点；同一个 outlet 连接多个节点时，为每条 Edge 各创建一个 Token。通用失败处理节点可读取 `source.output.summary`、`source.output.error`、optional `source.output.result` 和 `source.nodeId`。
+用户可以把 `success` 与 `failure` 分别连接到不同节点；同一个 outlet 连接多个节点时，为每条 Edge 各创建一个 Token。Agent 的 failure token 只携带可用的业务 partial output；Runtime MCP 的 summary/error 保存在 Execution 与 Trace 元数据中，不伪装成业务 Output Schema 字段。
 
 ```mermaid
 flowchart LR
@@ -614,14 +614,14 @@ interface AgentNodeConfig {
 }
 ```
 
-`extensions` 只保存 connector/provider 的静态扩展配置，并由对应 connector schema 校验。运行时业务扩展数据放在 Input 的 `data` 中。
+`extensions` 只保存 connector/provider 的静态扩展配置，并由对应 connector schema 校验。
 
 ### 14.2 Agent Input
 
 ```ts
-interface AgentNodeInput<TData = Record<string, JsonValue>> {
+interface AgentNodeInput {
   prompt: string;
-  data?: TData;
+  cwd: string;
   conversation?: {
     threadId?: string;
     messages?: Array<{
@@ -629,57 +629,45 @@ interface AgentNodeInput<TData = Record<string, JsonValue>> {
       content: string;
     }>;
   };
-  workspace?: {
-    root: string;
-    mode?: "readOnly" | "workspaceWrite";
-  };
   attachments?: ArtifactReference[];
   metadata?: Record<string, JsonValue>;
 }
 ```
 
 - `prompt` 是必填的最终 resolved prompt。Inspector 可以用 literal、path、template 或 expression 绑定它。
-- `data` 是用户自定义的 typed object，其契约直接位于 `io.inputSchema.properties.data`。
+- `cwd` 是必填的 Agent 工作目录，只接受由 Inspector 系统目录选择弹窗写入的 literal 路径。
 - `conversation` 用于显式延续会话，不能从隐藏全局变量推断。
-- `workspace` 可以从 Start Output 或上游 Setup Output 绑定。
 - `metadata` 是业务 metadata，不用于 connector 私有配置。
+
+Agent Input 不再支持 `data` 或 `workspace`。Start Input 也不承担工作目录配置；每个 Agent 节点独立声明自己的 `cwd`。
 
 Handler 收到的是统一 `AgentNodeInput`，不直接解析 Inspector 的 prompt source 模式。
 
 ### 14.3 Agent Output
 
 ```ts
-type ActionResultStatus = "pass" | "failure" | "partial" | "blocked";
-
-interface ActionNodeOutput<TResult = JsonValue> {
-  status: ActionResultStatus;
-  summary: string;
-  result?: TResult;
-  error?: {
-    code: string;
-    message: string;
-    retryable: boolean;
-  };
-  artifacts?: ArtifactReference[];
-  metricIds?: string[];
-  issueIds?: string[];
-  blocking?: {
-    reason: string;
-    requiredAction?: string;
-  };
-}
-
-type AgentNodeOutput<TResult = JsonValue> = ActionNodeOutput<TResult>;
+type AgentNodeOutput<TOutput = JsonValue> = TOutput;
 ```
 
-`TResult` 由 `io.outputSchema.properties.result` 定义，同时用于：
+`TOutput` 直接由 `io.outputSchema` 定义。Agent 的 Output Packet 只包含这份业务输出，不包含 Runtime MCP 协议字段。
 
-- Runtime MCP `submit_result.result` Schema。
-- Agent Output 的 `result` 字段校验。
+- 作为业务结构化输出 Schema 注入 Agent developer instructions。
+- Runtime MCP 在接受提交时，用它单独校验固定协议中的 `submit_result.result` 值。
 - 下游 Inspector 字段浏览器和自动完成。
 - publish 时的 Binding 类型检查。
 
-Runtime MCP 为每个 Agent execution/turn 动态生成固定 envelope + custom `result` 的 `submit_result` tool schema。每轮结束前 Agent 必须提交 `status`、`summary` 和模式要求的 `result`；Runtime MCP 保存合法 revision，`turn/completed` 时冻结最后一个合法 revision。
+Runtime MCP `submit_result` 使用不可编辑的固定协议 Schema：`status / summary / result / error / blocking`。这份协议 Schema 不属于 `io.outputSchema`，不出现在 Inspector，也不能通过 Add parameter 修改。每轮结束前 Agent 必须按协议提交；Runtime MCP 保存合法 revision，`turn/completed` 时冻结最后一个合法 revision。`status / summary / processStatus` 属于 Execution/Trace 元数据，不进入下游业务 Output Packet。
+
+以下映射是 Agent 数据流必须始终满足的不变量：
+
+```text
+submit_result.result
+  --[当前 Agent 的 io.outputSchema 校验]-->
+Node Output Packet
+  --> downstream source.output / steps[agentId].output
+```
+
+因此 `result` 是业务输出的传输槽位，`io.outputSchema` 是该槽位中数据的结构定义。下游直接读取 `source.output.risk`，不能读取 `source.output.result.risk`。协议中的 `status / summary / error / blocking` 以及 connector 的 `processStatus` 都不会因为同样来自 MCP 就成为业务 Output。
 
 Agent Runtime 会将这项要求作为默认系统协议提示词注入 Codex thread，节点 Inspector 中的 Prompt 只表达业务任务。首轮完成但漏交结果时，Connector 在同一 thread 中自动追加一次补交 turn；补交仍失败才产生 `AGENT_RESULT_MISSING`。该补交不改变 workflow attempt 和 token 状态。
 
@@ -699,17 +687,14 @@ Agent 报告状态与 Workflow route 的默认映射：
 `turn/completed` 只说明 Codex turn 已结束，Runtime MCP report 才说明任务语义结果；Agent Handler 合并二者后生成 typed outcome。缺失合法 report 时使用 `AGENT_RESULT_MISSING` 失败，不从对话文本或 CLI report 猜测结果。
 
 ```ts
-interface AgentTurnReportRecord {
+interface AgentResultSubmissionRecord {
   id: string;
-  runId: string;
   executionId: string;
-  turnId: string;
   revision: number;
-  reportJson: AgentNodeOutput;
-  schemaHash: string;
-  accepted: boolean;
-  frozenAt?: string;
-  createdAt: string;
+  resultStatus?: "pass" | "failure" | "partial" | "blocked";
+  summary?: string;
+  resultJson?: JsonValue;
+  status: "accepted" | "rejected" | "superseded" | "finalized" | "orphaned";
 }
 ```
 
@@ -722,7 +707,10 @@ flowchart LR
     CODEX --> MCP["MCP Tool Calls"]
     MCP --> TRACE["Message and Tool Call Trace"]
     CODEX --> SUBMIT["Runtime MCP submit_result"]
-    SUBMIT --> POLICY["Status Policy"]
+    SUBMIT --> VALIDATE["Validate result with io.outputSchema"]
+    VALIDATE --> OUTPUT["Business Output Packet"]
+    OUTPUT --> DOWNSTREAM["Downstream source.output"]
+    SUBMIT --> POLICY["Protocol status policy"]
     POLICY -->|"pass"| SUCCESS["success outlet"]
     POLICY -->|"failure after retry"| FAILURE["failure outlet"]
     POLICY -->|"blocked"| WAITING["waiting / no outlet"]
@@ -823,11 +811,11 @@ type NodeExecutionOutcome<TOutput> =
     };
 ```
 
-Agent 的 `turn/completed` 表示 connector turn 已结束；Runtime MCP structured result 提供业务 Output；Agent Handler 把两者合成为 `NodeExecutionOutcome`。Run Service 只依赖 typed outcome，不解析 CLI report。
+Agent 的 `turn/completed` 表示 connector turn 已结束；Runtime MCP `submit_result.result` 提供业务 Output；Agent Handler 把它与协议状态合成为 `NodeExecutionOutcome`。Run Service 只依赖 typed outcome，不解析 CLI report。
 
-当 connector timeout、崩溃或缺失 MCP report 时，Agent Handler 生成系统 failure envelope，保证失败 attempt 仍有统一的 `summary/error` Output 可供 Trace 和 failure branch 使用。
+当 connector timeout、崩溃或缺失 MCP report 时，Agent Handler 生成 execution failure 和 Trace 元数据，不生成伪装成业务 Output 的 `summary/error` envelope。
 
-失败 attempt 也保存 Output Packet，因此 failure 下游可以通过 `source.output.summary`、`source.output.error` 和 optional `source.output.result` 读取诊断信息。若还允许 Retry，该 attempt 不传播 Token；只有最终失败 attempt 才沿 `failure` edge 推进。
+失败 attempt 也保存 Output Packet；Agent 有 partial business result 时直接保存该结果，没有业务结果时保存无 schema 的空 packet。协议 summary/error 留在 Execution 与 Trace。若还允许 Retry，该 attempt 不传播 Token；只有最终失败 attempt 才沿 `failure` edge 推进。
 
 最终完成路径必须原子提交：
 
@@ -944,10 +932,9 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           "type": "object",
           "properties": {
             "message": { "type": "string" },
-            "projectPath": { "type": "string" },
             "riskThreshold": { "type": "number", "default": 80 }
           },
-          "required": ["message", "projectPath"],
+          "required": ["message"],
           "additionalProperties": false
         },
         "output": { "mode": "passthrough" }
@@ -957,10 +944,9 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           "type": "object",
           "properties": {
             "message": { "type": "string" },
-            "projectPath": { "type": "string" },
             "riskThreshold": { "type": "number" }
           },
-          "required": ["message", "projectPath", "riskThreshold"],
+          "required": ["message", "riskThreshold"],
           "additionalProperties": false
         },
         "bindings": [],
@@ -968,10 +954,9 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           "type": "object",
           "properties": {
             "message": { "type": "string" },
-            "projectPath": { "type": "string" },
             "riskThreshold": { "type": "number" }
           },
-          "required": ["message", "projectPath", "riskThreshold"],
+          "required": ["message", "riskThreshold"],
           "additionalProperties": false
         }
       }
@@ -992,15 +977,9 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           "type": "object",
           "properties": {
             "prompt": { "type": "string" },
-            "data": { "type": "object" },
-            "workspace": {
-              "type": "object",
-              "properties": { "root": { "type": "string" } },
-              "required": ["root"],
-              "additionalProperties": false
-            }
+            "cwd": { "type": "string", "minLength": 1 }
           },
-          "required": ["prompt", "workspace"],
+          "required": ["prompt", "cwd"],
           "additionalProperties": false
         },
         "bindings": [
@@ -1012,65 +991,21 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
             }
           },
           {
-            "target": "/data",
-            "value": { "kind": "path", "source": "source.output" }
-          },
-          {
-            "target": "/workspace/root",
-            "value": {
-              "kind": "path",
-              "source": "source.output.projectPath"
-            }
+            "target": "/cwd",
+            "value": { "kind": "literal", "value": "/Users/example/project" }
           }
         ],
         "outputSchema": {
           "type": "object",
           "properties": {
-            "status": {
-              "enum": ["pass", "failure", "partial", "blocked"]
-            },
-            "summary": { "type": "string" },
-            "result": {
-              "type": "object",
-              "properties": {
-                "risk": { "type": "number" },
-                "findings": {
-                  "type": "array",
-                  "items": { "type": "object" }
-                }
-              },
-              "required": ["risk", "findings"],
-              "additionalProperties": false
-            },
-            "error": {
-              "type": "object",
-              "properties": {
-                "code": { "type": "string" },
-                "message": { "type": "string" },
-                "retryable": { "type": "boolean" }
-              },
-              "required": ["code", "message", "retryable"],
-              "additionalProperties": false
+            "risk": { "type": "number" },
+            "findings": {
+              "type": "array",
+              "items": { "type": "object" }
             }
           },
-          "required": ["status", "summary"],
-          "additionalProperties": false,
-          "allOf": [
-            {
-              "if": {
-                "properties": { "status": { "const": "pass" } },
-                "required": ["status"]
-              },
-              "then": { "required": ["result"] }
-            },
-            {
-              "if": {
-                "properties": { "status": { "const": "failure" } },
-                "required": ["status"]
-              },
-              "then": { "required": ["error"] }
-            }
-          ]
+          "required": ["risk", "findings"],
+          "additionalProperties": false
         },
         "stateWrites": [
           {
@@ -1078,7 +1013,7 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
             "applyOn": ["success"],
             "value": {
               "kind": "path",
-              "source": "output.result.findings"
+              "source": "output.findings"
             }
           }
         ]
@@ -1113,7 +1048,7 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
             "target": "/risk",
             "value": {
               "kind": "path",
-              "source": "source.output.result.risk"
+              "source": "source.output.risk"
             }
           },
           {
@@ -1162,8 +1097,9 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           {
             "target": "/stdin",
             "value": {
-              "kind": "path",
-              "source": "source.output.summary"
+              "kind": "expression",
+              "language": "javascript",
+              "source": "json(source.output)"
             }
           }
         ],

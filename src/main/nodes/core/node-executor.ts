@@ -19,11 +19,19 @@ export interface NodeExecutionError {
   details?: unknown;
 }
 
-export type NodeExecutionOutcome<T = unknown> =
+export interface AgentExecutionReport {
+  status: "pass" | "failure" | "partial" | "blocked" | "unknown";
+  summary: string;
+  processStatus?: "completed" | "failed" | "canceled" | "timed_out";
+  structured: boolean;
+}
+
+export type NodeExecutionOutcome<T = unknown> = (
   | { status: "succeeded"; output: T; selectedOutlets: string[] }
-  | { status: "failed"; output: T; error: NodeExecutionError; retryable: boolean; selectedOutlets: ["failure"] }
+  | { status: "failed"; output?: T; error: NodeExecutionError; retryable: boolean; selectedOutlets: ["failure"] }
   | { status: "canceled"; output?: T; error?: NodeExecutionError; selectedOutlets: [] }
-  | { status: "waiting"; output?: T; reason: string; details?: unknown; selectedOutlets: [] };
+  | { status: "waiting"; output?: T; reason: string; details?: unknown; selectedOutlets: [] }
+) & { agentReport?: AgentExecutionReport };
 
 export interface NodeExecutor {
   readonly nodeTypes: readonly WorkflowNodeType[];

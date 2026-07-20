@@ -26,7 +26,10 @@ describe("Codex App Server real E2E", () => {
             id: "agent", type: "agent",
             timeoutSec: 90,
             config: { agentProfileId: codexProfile.id, executionMode: "oneshot", result: { mode: "textOnly" } },
-            io: { bindings: [{ target: "/prompt", value: { kind: "literal", value: "Reply with exactly: codex-app-server-ok" } }] }
+            io: { bindings: [
+              { target: "/prompt", value: { kind: "literal", value: "Reply with exactly: codex-app-server-ok" } },
+              { target: "/cwd", value: { kind: "literal", value: process.cwd() } }
+            ] }
           },
           {
             id: "downstream", type: "shell", config: { permissions: { destructiveCommands: "allow" } },

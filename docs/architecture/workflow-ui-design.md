@@ -38,7 +38,7 @@ Workflow UI 面向两类用户：
 | Previous step | Source Execution Output |
 | Shared data | State Snapshot channel |
 | Formula | JavaScript expression |
-| Result format | Output Schema / Runtime MCP result schema |
+| Result format | Agent business Output Schema |
 | Success path | `success` outlet |
 | Failure path | `failure` outlet |
 
@@ -345,7 +345,7 @@ Advanced 才显示 reducer、expression 和 `applyOn` 的真实值。
 
 ## 7. 数据来源选择器
 
-普通用户不直接书写 `source.output.result.risk`。点击数据来源后打开 Popover 或 SideSheet：
+普通用户不直接书写 `source.output.risk`。点击数据来源后打开 Popover 或 SideSheet：
 
 ```mermaid
 flowchart LR
@@ -489,7 +489,7 @@ Start 是唯一外部输入入口。
 - Start stateWrites。
 - Idempotency key source。
 
-Workflow Inspector 不再出现 Task Input 和 Repo Path；这些都由 Start Field Builder 定义。
+Workflow Inspector 不再出现 Task Input。Start Field Builder 只定义运行参数，不定义仓库或工作目录；Agent 的工作目录由各 Agent 节点自己的 `cwd` 配置。
 
 ## 11. Agent Node Inspector
 
@@ -508,17 +508,18 @@ Agent 默认只展示完成一次运行所需的内容。
 - Insert data。
 - Resolved preview。
 
-#### Input data
+#### Working directory
 
-- Custom `data` fields。
-- `folder`，使用目录选择或 Previous step Binding。
+- `cwd`，只使用目录选择弹窗，不显示输入模式下拉框，也不支持 Previous step 或表达式绑定。
+- Input parameters 直接复用 Output parameters 的 Field Builder 和 `Add parameter`，不维护第二套新增交互；Agent Inspector 不显示 Data source and expression help。
 - Attachments。
 
 #### Result format
 
 - `Text only / Structured data`。
-- Structured data 使用 Field Builder。
-- 固定的 Status、Summary、Artifacts 以只读摘要展示。
+- Structured data 使用 Field Builder，直接编辑 Agent `io.outputSchema` 的顶层业务字段。
+- Runtime MCP 的 Status、Summary、Result 容器、Error、Blocking 和 Artifacts 不在 Inspector 展示；它们只出现在 Run Trace。
+- Agent 提交的 `result` 通过 `io.outputSchema` 校验后会被解包为 Node Output；下游看到业务字段本身，不会看到外层 `result`。
 
 #### Paths
 
@@ -527,7 +528,7 @@ Agent 默认只展示完成一次运行所需的内容。
 
 ```mermaid
 flowchart TB
-    INPUT["Prompt + Data + Workspace"] --> AGENT["Agent Runtime"]
+    INPUT["Prompt + CWD"] --> AGENT["Agent Runtime"]
     AGENT --> REPORT["Runtime MCP completion result"]
     REPORT -->|"Pass"| SUCCESS["Success path"]
     REPORT -->|"Failure after retry"| FAILURE["Failure path"]
@@ -542,9 +543,6 @@ flowchart TB
 - Permissions。
 - Budget 和 limits。
 - Raw Input/Output Schema。
-- Partial policy：treat as Success 或 Failure。
-- Blocked policy：Wait 或 Failure。
-- Runtime MCP revision 与 evidence 设置。
 - Connector extensions。
 
 普通用户不需要开启 Runtime MCP；它是 Agent 节点固定的完成协议。UI 使用 `Completion result` 表达该概念。
@@ -778,7 +776,7 @@ flowchart LR
 
 | 技术错误 | UI 文案 |
 |---|---|
-| `INPUT_BINDING_REQUIRED` | Choose where “folder” gets its value. |
+| `INPUT_BINDING_REQUIRED` | Choose a working directory for “cwd”. |
 | `DATA_REFERENCE_BRANCH_AMBIGUOUS` | This value can come from more than one branch. Add a Join first. |
 | `OUTPUT_SCHEMA_INVALID` | The result fields contain an invalid definition. |
 | `ACTION_OUTLET_INVALID` | Reconnect this path from Success or Failure. |

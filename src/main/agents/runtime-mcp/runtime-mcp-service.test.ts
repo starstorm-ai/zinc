@@ -12,7 +12,7 @@ describe("RuntimeMcpService", () => {
       workspaceRoot: process.cwd(), timeoutSec: 5,
       contract: {
         submission: "required",
-        outputSchema: { type: "object", required: ["value"], properties: { value: { type: "string" } }, additionalProperties: false },
+        resultSchema: { type: "object", required: ["value"], properties: { value: { type: "string" } }, additionalProperties: false },
         maxBytes: 4096, allowRevisions: true, evidence: { artifacts: false, metrics: true, issues: true }
       },
       onEvent: () => undefined

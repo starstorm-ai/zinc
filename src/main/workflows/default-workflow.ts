@@ -4,10 +4,9 @@ export function createDefaultWorkflowGraph(): UiWorkflowGraph {
   const startSchema = {
     type: "object",
     properties: {
-      task: { type: "string" },
-      folder: { type: "string", default: process.cwd() }
+      task: { type: "string" }
     },
-    required: ["task", "folder"],
+    required: ["task"],
     additionalProperties: false
   };
   return {

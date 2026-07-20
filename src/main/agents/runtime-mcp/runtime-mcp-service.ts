@@ -69,9 +69,9 @@ export class RuntimeMcpService {
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + Math.max(1, input.timeoutSec) * 1000 + 30_000).toISOString();
     let validateOutput: ValidateFunction | undefined;
-    if (input.contract.outputSchema) {
+    if (input.contract.resultSchema) {
       try {
-        validateOutput = this.ajv.compile(input.contract.outputSchema);
+        validateOutput = this.ajv.compile(input.contract.resultSchema);
       } catch (error) {
         throw new RuntimeMcpResultError("AGENT_RESULT_SCHEMA_INVALID", error instanceof Error ? error.message : String(error));
       }
@@ -219,7 +219,7 @@ export class RuntimeMcpService {
       const outputBytes = Buffer.byteLength(JSON.stringify(input.result ?? null), "utf8");
       if (outputBytes > binding.contract.maxBytes) throw new RuntimeMcpResultError("AGENT_RESULT_TOO_LARGE", `Structured output exceeds ${binding.contract.maxBytes} bytes.`, { outputBytes });
       if (binding.validateOutput && input.result !== undefined && !binding.validateOutput(input.result)) {
-        throw new RuntimeMcpResultError("AGENT_RESULT_INVALID", "Structured output does not match result.outputSchema.", binding.validateOutput.errors);
+        throw new RuntimeMcpResultError("AGENT_RESULT_INVALID", "Structured result does not match the Agent business output schema.", binding.validateOutput.errors);
       }
       const record = await this.repository.acceptSubmission(binding.context, input, binding.contract.allowRevisions);
       binding.onEvent({
@@ -340,7 +340,7 @@ function buildDeveloperInstructions(contract: AgentResultContract) {
     lines.push(
       "PROTOCOL REQUIREMENT: before finishing every turn, call any-harness-runtime.submit_result exactly once with status, a concise summary, and a schema-compliant result.",
       "A final assistant message is not a valid execution result until submit_result succeeds.",
-      `The result field must satisfy this JSON Schema: ${JSON.stringify(contract.outputSchema ?? {})}`
+      `The result field must satisfy this business output JSON Schema: ${JSON.stringify(contract.resultSchema ?? {})}`
     );
   }
   else if (contract.submission === "optional") lines.push("Use submit_result when you have a structured business result to report.");

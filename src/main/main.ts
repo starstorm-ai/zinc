@@ -188,7 +188,7 @@ ipcMain.handle(
   "system:selectDirectory",
   safeHandle(z.tuple([z.string()]), async ([defaultPath]) => {
     const options: Electron.OpenDialogOptions = {
-      title: "Select project directory",
+      title: "Select working directory",
       defaultPath: defaultPath || undefined,
       properties: ["openDirectory", "createDirectory"]
     };

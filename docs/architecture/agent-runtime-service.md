@@ -140,6 +140,7 @@ Connector 为请求生成本地 `requestId`，Runtime Service 写入 `agent_serv
 - binding 由 `sessionId + executionId + attempt` 限定。
 - Agent 不在工具参数中传入可信的 run/node/execution identity。
 - `submit_result` 只保存 candidate structured result。
+- 固定 MCP 参数中的 `result` 由当前 Agent 的 `io.outputSchema` 单独校验；finalize 后只有这个值成为 Node Output Packet。`status / summary / processStatus` 只投影到 Execution/Trace。
 - `turn/completed` 后 Runtime Service 关闭 binding，读取最后一个 accepted revision，并随 `AgentRuntimeResult` 返回。
 - Connector 不支持动态 Runtime MCP binding 时，required result 节点在启动前 fail fast。
 - Runtime 自动向 `thread/start.developerInstructions` 注入默认协议提示词。启用 required structured result 时，提示词明确要求每个最终结果都调用 `any-harness-runtime.submit_result`，且单独的 assistant 文本不构成合法节点结果；用户在 Inspector 中只需填写业务 Prompt。

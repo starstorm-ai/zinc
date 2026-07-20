@@ -20,7 +20,7 @@ Codex turn/completed
   -> downstream Flow Token
 ```
 
-Runtime MCP structured result 是上述链路中的业务数据，不是完成信号。
+Runtime MCP structured result 是上述链路中的提交协议，不是完成信号。其中只有 `result` 是业务数据；`status / summary / error / blocking` 是执行报告字段。
 
 ## 2. 核心决策
 
@@ -37,7 +37,7 @@ Runtime MCP structured result 是上述链路中的业务数据，不是完成�
 
 ```ts
 type AgentProcessStatus = "completed" | "failed" | "canceled" | "timed_out";
-type AgentReportedOutcome = "success" | "partial" | "blocked" | "failed" | "unknown";
+type AgentReportedOutcome = "pass" | "failure" | "partial" | "blocked" | "unknown";
 type VerificationStatus = "passed" | "failed" | "skipped" | "unknown";
 ```
 
@@ -45,7 +45,7 @@ type VerificationStatus = "passed" | "failed" | "skipped" | "unknown";
 - `AgentReportedOutcome`：Agent 通过 Runtime MCP 提交的业务判断。
 - `VerificationStatus`：Shell/Verify/Reviewer 等外部证据。
 
-Execution State 只由 typed executor outcome 驱动。`AgentReportedOutcome` 不直接映射为 execution failed：Agent 可以正常完成 turn，并合法报告任务 `blocked` 或 `failed`，供后续 If/Approval/Verify 节点判断。
+Execution State 只由 typed executor outcome 驱动。`AgentProcessStatus` 与 `AgentReportedOutcome` 是两类事实：turn 可以正常 `completed`，同时 Agent 报告业务任务 `failure`、`partial` 或 `blocked`；AgentNodeExecutor 再把二者映射为 execution 的 succeeded/failed/waiting 状态。
 
 ## 4. 模块边界
 
@@ -165,9 +165,11 @@ any-harness-runtime.report_issue
 ```ts
 interface SubmitAgentResultInput {
   idempotencyKey: string;
-  outcome: "success" | "partial" | "blocked" | "failed";
+  status: "pass" | "failure" | "partial" | "blocked";
   summary: string;
-  output?: unknown;
+  result?: unknown;
+  error?: { code: string; message: string; retryable: boolean };
+  blocking?: { reason: string; requiredAction?: string };
 }
 
 interface SubmitAgentResultResponse {
@@ -181,11 +183,21 @@ interface SubmitAgentResultResponse {
 规则：
 
 - `summary` 必填并限制长度。
-- `output` 必须满足 Agent Node 配置的 JSON Schema 和 byte limit。
+- `status=pass/partial` 时必须提交 `result`；`failure` 必须提交 `error`；`blocked` 必须提交 `blocking`。
+- `result` 必须满足 Agent Node 的 `io.outputSchema` 和 byte limit。
 - 同一 binding 下允许多次提交；turn 结束时使用最后一个 accepted revision。
 - 相同 `idempotencyKey + payload hash` 重试返回已有记录。
 - 相同 `idempotencyKey` 携带不同 payload 返回 conflict，不覆盖原记录。
 - accepted 只表示候选结果已保存，不表示 node succeeded。
+
+固定 MCP 工具 Schema 与用户定义的业务 Schema 是两层不同的契约：
+
+```text
+固定 submit_result Schema
+  └─ result value --[Agent io.outputSchema 校验]--> accepted submission
+```
+
+用户在 Inspector 中只编辑 `io.outputSchema`，不能查看或修改 `status / summary / result / error / blocking` 这层协议结构。
 
 ### 6.2 register_artifact
 
@@ -232,48 +244,24 @@ Issue 不自动 fail execution。是否失败由 typed executor outcome、验证
 
 ## 7. Agent Node Result Contract
 
-Workflow DSL `0.3` 使用 `result`，删除旧 `harness` 配置：
+Workflow DSL `0.3` 的 Agent 配置只声明结果模式，删除旧 `harness` 配置：
 
 ```ts
 interface AgentResultConfig {
-  submission: "disabled" | "optional" | "required";
-  outputSchema?: JsonSchema;
-  maxBytes?: number;
-  allowRevisions?: boolean;
-  evidence?: {
-    artifacts?: boolean;
-    metrics?: boolean;
-    issues?: boolean;
-  };
-}
-```
-
-默认值：
-
-```json
-{
-  "submission": "optional",
-  "maxBytes": 65536,
-  "allowRevisions": true,
-  "evidence": {
-    "artifacts": true,
-    "metrics": true,
-    "issues": true
-  }
+  mode: "structuredRequired" | "structuredOptional" | "textOnly";
 }
 ```
 
 语义：
 
-- `disabled`：不注入 `submit_result`，节点只返回 runtime output。
-- `optional`：注入工具；未提交时 execution 仍可 succeeded，`agentReportedOutcome = unknown`。
-- `required`：必须存在合法 accepted submission；否则 executor 返回 typed failed。
-- `outputSchema` 只校验 `submit_result.output`，固定字段 outcome/summary 使用系统 schema。
-- `maxBytes` 对 canonical JSON UTF-8 bytes 生效。
-- `allowRevisions = false` 时首次 accepted submission 后拒绝不同 idempotency key 的后续提交。
-- `evidence` 控制是否暴露 artifact/metric/issue tools；它们仍不参与 execution 状态迁移。
+- `textOnly`：不要求 `submit_result`，节点 Output 是最终 assistant 文本。
+- `structuredOptional`：注入工具；未提交时 execution 仍可 succeeded，并以文本作为非结构化 Output。
+- `structuredRequired`：必须存在合法 accepted submission；否则 executor 返回 typed failed。
+- Agent 业务 `io.outputSchema` 与 MCP 工具 Schema 分离；Runtime 只用前者校验固定 `submit_result` 协议中的 `result` 值。
+- `submit_result` 的 status/summary/result/error/blocking Schema 固定且不可由 Inspector 编辑。
+- 内部 `AgentResultContract` 负责 max bytes、revision 与 evidence tools；这些不是业务 Output Schema 字段。
 
-当 submission 为 disabled 且 evidence tools 全部关闭时，不需要创建 Runtime MCP binding。Optional capability 不可用时，run preflight 必须记录明确 warning 和 resolved execution capability；required capability 不可用时必须 fail fast，不能在运行中静默降级。
+当模式为 `textOnly` 且 evidence tools 全部关闭时，不需要创建 Runtime MCP binding。Optional capability 不可用时，run preflight 必须记录明确 warning 和 resolved execution capability；required capability 不可用时必须 fail fast，不能在运行中静默降级。
 
 Runtime MCP 使用说明由 Agent Runtime 自动作为 system tool guidance 注入，不再通过 `appendHarnessInstructions` 修改业务 prompt。
 
@@ -285,9 +273,11 @@ Runtime MCP 使用说明由 Agent Runtime 自动作为 system tool guidance 注�
 interface AgentStructuredResult {
   submissionId: string;
   revision: number;
-  outcome: "success" | "partial" | "blocked" | "failed";
+  status: "pass" | "failure" | "partial" | "blocked";
   summary: string;
-  output?: unknown;
+  result?: unknown;
+  error?: { code: string; message: string; retryable: boolean };
+  blocking?: { reason: string; requiredAction?: string };
   submittedAt: string;
 }
 
@@ -314,7 +304,7 @@ Runtime Service 只有在收到 provider terminal event 后 resolve `runTurn()`�
 - fake：模拟同一 canonical terminal event。
 - 未来 connector：必须映射到相同 terminal result。
 
-`structuredResult` 是 terminal 时刻最后一个 accepted candidate 的 snapshot。被 schema 拒绝的调用不会进入该字段，只进入 diagnostics 和审计事件。Runtime Service 不根据 outcome 修改 `processStatus`。
+`structuredResult` 是 terminal 时刻最后一个 accepted candidate 的 snapshot。被 schema 拒绝的调用不会进入该字段，只进入 diagnostics 和审计事件。Runtime Service 不根据 `status` 修改 provider 的 `processStatus`。
 
 ### 8.2 Typed Node Execution Outcome
 
@@ -322,21 +312,20 @@ Runtime Service 只有在收到 provider terminal event 后 resolve `runTurn()`�
 
 ```ts
 type NodeExecutionOutcome<TOutput = unknown> =
-  | { status: "succeeded"; output: TOutput }
-  | { status: "failed"; error: ExecutionError; retryable: boolean; partialOutput?: TOutput }
-  | { status: "canceled"; reason?: string; partialOutput?: TOutput }
-  | { status: "waiting"; reason: WaitingReason; details?: unknown };
+  | { status: "succeeded"; output: TOutput; agentReport?: AgentExecutionReport }
+  | { status: "failed"; output?: TOutput; error: ExecutionError; retryable: boolean; agentReport?: AgentExecutionReport }
+  | { status: "canceled"; output?: TOutput; agentReport?: AgentExecutionReport }
+  | { status: "waiting"; output?: TOutput; reason: string; agentReport?: AgentExecutionReport };
 
-interface AgentNodeOutput {
-  runtime: AgentRuntimeResult;
-  agentReportedOutcome: AgentReportedOutcome;
-  summary?: string;
-  result?: unknown;
-  artifactIds: string[];
-  metricIds: string[];
-  issueIds: string[];
+interface AgentExecutionReport {
+  status: "pass" | "failure" | "partial" | "blocked" | "unknown";
+  summary: string;
+  processStatus?: "completed" | "failed" | "canceled" | "timed_out";
+  structured: boolean;
 }
 ```
+
+这里最重要的边界是：`outcome.output` 只等于 finalized `structuredResult.result`，而 `status / summary / processStatus` 放在 `agentReport` 中。Run Service 把前者保存为业务 Output Packet，把后者投影到 Execution/Trace；二者不会重新合成一个给下游使用的 envelope。
 
 Executor 对可预期结果返回 typed outcome。只有 bug、存储不可用等不可预期异常可以 throw；Registry boundary 必须将异常规范化为 `ExecutionError`。
 
@@ -344,18 +333,18 @@ Executor 对可预期结果返回 typed outcome。只有 bug、存储不可用�
 
 | processStatus | result policy | structured result | typed outcome |
 |---|---|---|---|
-| completed | disabled | 任意 | succeeded |
-| completed | optional | 缺失 | succeeded，outcome unknown |
-| completed | optional/required | 合法 | succeeded，保留 agent outcome |
-| completed | required | 缺失 | failed，`AGENT_RESULT_REQUIRED` |
-| completed | optional | 只有 rejected、没有 accepted | succeeded，outcome unknown，保留 diagnostics |
-| completed | required | 只有 rejected、没有 accepted | failed，`AGENT_RESULT_INVALID` |
-| completed | optional/required | finalized snapshot 二次校验失败 | failed，`AGENT_RESULT_INVALID` |
+| completed | textOnly | 任意 | succeeded，文本 Output |
+| completed | structuredOptional | 缺失 | succeeded，文本 Output，report unknown |
+| completed | structuredOptional/Required | 合法 `status=pass` | succeeded，`result` 成为业务 Output |
+| completed | structuredOptional/Required | 合法 `status=failure/partial` | failed，存在时 `result` 成为 partial business Output |
+| completed | structuredOptional/Required | 合法 `status=blocked` | waiting，存在时 `result` 成为 partial business Output |
+| completed | structuredRequired | 缺失 | failed，`AGENT_RESULT_MISSING` |
+| completed | structuredRequired | 只有 rejected、没有 accepted | failed，返回最后一个 rejection code |
 | failed | 任意 | 任意 | failed，按 runtime error 判断 retryable |
 | timed_out | 任意 | 任意 | failed，`AGENT_TIMEOUT` |
 | canceled | 任意 | 任意 | canceled |
 
-Agent 报告 `blocked` 或 `failed` 时仍可返回 execution `succeeded`，因为 Agent 已经正常执行并产出了合法业务结论。Workflow 应使用 If/Approval/Verify 对 `agentReportedOutcome` 做显式路由。
+Agent 报告 `failure/partial` 时进入 failure 语义，`blocked` 时进入 waiting；只有 `pass` 进入 success。`processStatus=completed` 只表示 provider turn 正常结束，并不覆盖 Agent 报告的任务语义。
 
 ## 9. 完整时序
 
@@ -397,7 +386,8 @@ sequenceDiagram
 成功事务必须同时：
 
 - execution `running -> succeeded`。
-- 保存 `AgentNodeOutput`。
+- 保存 `structuredResult.result` 对应的业务 Output Packet。
+- 把 `status / summary / processStatus` 保存为 Execution/Trace 元数据。
 - 写 `execution.completed` 和 UI projection `node.completed`。
 - consume input Flow Token。
 - create downstream Flow Token 或 Join arrival。
@@ -418,9 +408,11 @@ interface AgentResultSubmissionRecord {
   idempotencyKey: string;
   revision: number;
   status: "accepted" | "rejected" | "superseded" | "finalized" | "orphaned";
-  outcome: "success" | "partial" | "blocked" | "failed";
-  summary: string;
-  outputJson?: unknown;
+  resultStatus?: "pass" | "failure" | "partial" | "blocked";
+  summary?: string;
+  resultJson?: unknown;
+  resultErrorJson?: unknown;
+  blockingJson?: unknown;
   payloadHash: string;
   errorJson?: unknown;
   createdAt: string;
@@ -445,7 +437,7 @@ interface AgentResultSubmissionRecord {
 - turn 失败或取消时保留 submission 作为诊断证据并标记 orphaned，不作为下游 output。
 - 大 payload 和 artifact 内容进入 Artifact Store，关系表只保存 metadata/reference。
 
-Agent Runtime Store 与 Orchestration Store 不要求分布式事务：Runtime Store 先持久化 terminal result/finalized submission；Scheduler 事务再把 `submissionId + immutable result snapshot` 写入 `NodeExecutionRecord.outputJson`。若两步之间崩溃，恢复器根据 session/execution id 重建同一个 typed outcome；下游只能读取已经提交到 Orchestration Store 的 snapshot。
+Agent Runtime Store 与 Orchestration Store 不要求分布式事务：Runtime Store 先持久化 terminal result/finalized submission；Scheduler 事务再把 immutable `result` snapshot 写入业务 Output Packet，并把协议状态投影到 Execution/Trace。若两步之间崩溃，恢复器根据 session/execution id 重建同一个 typed outcome；下游只能读取已经提交到 Orchestration Store 的业务 Output Packet。
 
 ## 12. Events 与 UI
 
@@ -486,13 +478,13 @@ UI：
 ## 14. Security
 
 - MCP tool 参数使用 Zod/JSON Schema 双层校验。
-- summary、issue、metric 和 output 都有独立大小限制。
+- summary、issue、metric 和 result 都有独立大小限制。
 - artifact path canonicalize 后验证 workspace ownership。
 - 不允许提交 secret/token/env snapshot。
 - 结构化数据在进入 Event Store 前执行统一 redaction。
 - binding secret 只存在内存或受保护 credential store。
 - 工具调用审计记录 provider item id、session id、execution id 和 payload hash。
-- Agent 不能通过提交 `outcome=success` 绕过 Verify/Approval。
+- Agent 不能通过提交 `status=pass` 绕过 Verify/Approval。
 
 ## 15. Testing
 

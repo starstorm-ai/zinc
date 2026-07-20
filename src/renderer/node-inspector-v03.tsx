@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
+import { IconFolderOpen } from "@douyinfe/semi-icons";
 import type { BindingValue, FieldBinding, JsonSchema, RunGraphSnapshot, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
-import { schemaProperty } from "../shared/workflow-dsl";
 import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "../shared/schema-types";
 
 type AgentDetection = { profile: { id: string; name: string }; installed: boolean; modes: string[] };
@@ -66,10 +66,10 @@ export function NodeInspectorV03({
       {advanced && (
         <>
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
-            <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: inputSchema as JsonSchema })} />
+            <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: node.type === "start" ? withoutSchemaProperty(inputSchema as JsonSchema, "folder") : inputSchema as JsonSchema })} />
           </InspectorSection>
           <InspectorSection title="Output parameters schema" description="Every execution writes output parameters using this schema.">
-            <JsonEditor value={node.io.outputSchema} onChange={(outputSchema) => updateIo({ outputSchema: outputSchema as JsonSchema })} />
+            <JsonEditor value={node.io.outputSchema} onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })} />
           </InspectorSection>
           <InspectorSection title="Shared data writes" description="Only explicit writes create a new shared data snapshot.">
             <JsonEditor value={node.io.stateWrites ?? []} onChange={(stateWrites) => updateIo({ stateWrites: Array.isArray(stateWrites) ? stateWrites as typeof node.io.stateWrites : [] })} />
@@ -94,8 +94,9 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
       </InspectorSection>
       <InspectorSection title="Input parameters" description="These parameters appear when a run starts.">
         <SchemaFieldBuilder schema={node.io.inputSchema} onChange={(inputSchema) => {
-          updateIo({ inputSchema, outputSchema: output.mode === "mapping" ? node.io.outputSchema : inputSchema });
-        }} fixedTextParameters={["task", "folder"]} />
+          const nextSchema = withoutSchemaProperty(inputSchema, "folder");
+          updateIo({ inputSchema: nextSchema, outputSchema: output.mode === "mapping" ? node.io.outputSchema : nextSchema });
+        }} fixedTextParameters={["task"]} />
       </InspectorSection>
       <InspectorSection title="Output parameters">
         <label>Pass to the next step<select value={String(output.mode ?? "passthrough")} onChange={(event) => onConfigPatch({ output: { ...output, mode: event.target.value } })}>
@@ -108,7 +109,8 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
 
 function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorProps & { agents: AgentDetection[]; sources: DataSourceOption[]; updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
   const result = asRecord(node.config.result);
-  const resultSchema = schemaProperty(node.io.outputSchema, "result") ?? { type: "object", properties: {}, additionalProperties: false };
+  const resultSchema = node.io.outputSchema;
+  const customInputSchema = schemaWithoutProperties(node.io.inputSchema, ["prompt", "cwd"]);
   return (
     <>
       <InspectorSection title="Agent">
@@ -118,15 +120,27 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
         </select></label>
       </InspectorSection>
       <InspectorSection title="Input parameters" description="For each parameter, enter a value or choose data produced by an earlier step.">
-        <InputParameterEditor nodeType="agent" schema={node.io.inputSchema} bindings={node.io.bindings} sources={sources} onChange={(bindings) => updateIo({ bindings })} aliases={{ prompt: "task" }} />
+        <SchemaFieldBuilder schema={customInputSchema} onChange={(customSchema) => {
+          const inputSchema = mergeSchemaProperties(node.io.inputSchema, customSchema, ["prompt", "cwd"]);
+          const propertyNames = new Set(Object.keys(asRecord(inputSchema.properties)));
+          const bindings = node.io.bindings.filter((binding) => {
+            const name = topLevelBindingName(binding.target);
+            return !name || propertyNames.has(name);
+          });
+          updateIo({ inputSchema, bindings });
+        }} compact />
+        <InputParameterEditor nodeType="agent" schema={node.io.inputSchema} bindings={node.io.bindings} sources={sources} onChange={(bindings) => updateIo({ bindings })} aliases={{ prompt: "task" }} showHelp={false} />
       </InspectorSection>
       <InspectorSection title="Output parameters">
-        <label>Response format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => onConfigPatch({ result: { ...result, mode: event.target.value } })}>
+        <label>Response format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => {
+          const mode = event.target.value;
+          onConfigPatch({ result: { ...result, mode } });
+          if (mode === "textOnly") updateIo({ outputSchema: { type: "string" } });
+          else if (node.io.outputSchema.type === "string") updateIo({ outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false } });
+        }}>
           <option value="structuredRequired">Structured result required</option><option value="structuredOptional">Structured when available</option><option value="textOnly">Text response only</option>
         </select></label>
-        {result.mode !== "textOnly" && <SchemaFieldBuilder schema={resultSchema} onChange={(dataSchema) => {
-          updateIo({ outputSchema: actionOutputSchema(dataSchema) });
-        }} compact />}
+        {result.mode !== "textOnly" && <SchemaFieldBuilder schema={resultSchema} onChange={(outputSchema) => updateIo({ outputSchema })} compact />}
         <p className="parameterHint">Pass continues on Success. Failure or partial work continues on Failure. Blocked work waits for action.</p>
       </InspectorSection>
       <PathSummary labels={["Success", "Failure"]} />
@@ -193,12 +207,13 @@ function ApprovalEditor({ node, onConfigPatch }: EditorProps) { return <Inspecto
 type DataSourceOption = { label: string; value: string; types: SchemaValueType[] };
 type ParameterMode = "unset" | "value" | "source" | "expression" | "legacyTemplate";
 
-function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {}, onChange }: {
+function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {}, showHelp = true, onChange }: {
   nodeType: WorkflowNodeType;
   schema: JsonSchema;
   bindings: FieldBinding[];
   sources: DataSourceOption[];
   aliases?: Record<string, string>;
+  showHelp?: boolean;
   onChange: (bindings: FieldBinding[]) => void;
 }) {
   const properties = asRecord(schema.properties);
@@ -234,7 +249,7 @@ function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {
         />;
       })}
       {names.length === 0 && <p className="parameterHint">No input parameters are defined for this node.</p>}
-      <ExpressionHelp nodeType={nodeType} />
+      {showHelp && <ExpressionHelp nodeType={nodeType} />}
     </div>
   );
 }
@@ -270,18 +285,22 @@ function InputParameterRow({ name, definition, required, binding, sources, onCha
         <span>{formatSchemaValueTypes(targetTypes)}{required ? " · Required" : ""}</span>
       </div>
       <div className="inputParameterControls">
-        <select aria-label={`${name} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
-          {!required && <option value="unset">Not set</option>}
-          <option value="value">Enter a value</option>
-          <option value="source" disabled={!compatibleSources.length && mode !== "source"}>Use earlier output</option>
-          <option value="expression">Use an expression</option>
-          {mode === "legacyTemplate" && <option value="legacyTemplate">Legacy text template</option>}
-        </select>
-        {mode === "value" && <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : defaultLiteralValue(definition)} onChange={(value) => onChange({ kind: "literal", value })} />}
-        {mode === "source" && <select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${name} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</select>}
-        {sourceMismatch && <small className="parameterTypeError">{name} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</small>}
-        {mode === "expression" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
-        {mode === "legacyTemplate" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
+        {name === "cwd" ? (
+          <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : ""} onChange={(value) => onChange({ kind: "literal", value })} />
+        ) : <>
+          <select aria-label={`${name} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
+            {!required && <option value="unset">Not set</option>}
+            <option value="value">Enter a value</option>
+            <option value="source" disabled={!compatibleSources.length && mode !== "source"}>Use earlier output</option>
+            <option value="expression">Use an expression</option>
+            {mode === "legacyTemplate" && <option value="legacyTemplate">Legacy text template</option>}
+          </select>
+          {mode === "value" && <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : defaultLiteralValue(definition)} onChange={(value) => onChange({ kind: "literal", value })} />}
+          {mode === "source" && <select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${name} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</select>}
+          {sourceMismatch && <small className="parameterTypeError">{name} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</small>}
+          {mode === "expression" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
+          {mode === "legacyTemplate" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
+        </>}
       </div>
     </div>
   );
@@ -289,6 +308,19 @@ function InputParameterRow({ name, definition, required, binding, sources, onCha
 
 function LiteralParameterInput({ name, definition, value, onChange }: { name: string; definition: Record<string, unknown>; value: JsonValue; onChange: (value: JsonValue) => void }) {
   const type = String(definition.type ?? "string");
+  if (name === "cwd" && type === "string") {
+    const currentPath = typeof value === "string" ? value : "";
+    return <span className="pathPicker">
+      <input aria-label="cwd" readOnly placeholder="Select a working directory" value={currentPath} />
+      <button
+        type="button"
+        className="iconButton"
+        title="Select working directory"
+        aria-label="Select cwd"
+        onClick={() => void window.anyHarness.selectDirectory(currentPath).then((path) => path && onChange(path))}
+      ><IconFolderOpen /></button>
+    </span>;
+  }
   if (type === "boolean") return <label className="checkLine parameterBoolean"><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />Enabled</label>;
   if (type === "number" || type === "integer") return <input type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(Number(event.target.value))} />;
   if (type === "object" || type === "array") return <JsonLiteralInput value={value} onChange={onChange} />;
@@ -319,7 +351,7 @@ function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
         <p><code>steps["start"].output.task</code> reads a specific completed upstream step.</p>
         <p><code>state.run</code> is shared run data. <code>runtime.workspaceRoot</code> is the current folder.</p>
         <p>Expressions are read-only JavaScript, for example <code>source.output.count + 1</code>, <code>coalesce(source.output.task, "Fallback")</code>, or <code>len(source.output.items)</code>.</p>
-        {nodeType === "agent" && <p>For task text plus data, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
+        {nodeType === "agent" && <p>To include upstream values in the task, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
       </div>
     </details>
   );
@@ -369,7 +401,7 @@ function buildDataSources(graph: UiWorkflowGraph | null, nodeId: string, runGrap
   items.push(
     { label: "Shared run data · Object", value: "state.run", types: ["object"] },
     { label: "Shared scope data · Object", value: "state.scope", types: ["object"] },
-    { label: "Current folder · Text", value: "runtime.workspaceRoot", types: ["string"] }
+    { label: "Run runtime folder · Text", value: "runtime.workspaceRoot", types: ["string"] }
   );
   const unique = new Map<string, DataSourceOption>();
   for (const item of items) if (!unique.has(item.value)) unique.set(item.value, item);
@@ -454,7 +486,31 @@ function topLevelBindingName(target: string) {
 function bindingText(value?: BindingValue) { if (!value) return ""; if (value.kind === "literal") return typeof value.value === "string" ? value.value : JSON.stringify(value.value); if (value.kind === "path") return value.source; if (value.kind === "template" || value.kind === "expression") return value.source; return ""; }
 function bindingLiteral(value?: BindingValue) { return value?.kind === "literal" ? value.value : undefined; }
 function splitArgs(value: string) { return value.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((item) => item.replace(/^"|"$/g, "")) ?? []; }
-function actionOutputSchema(resultSchema: JsonSchema): JsonSchema { return { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: resultSchema, error: { type: "object" }, artifacts: { type: "array" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }; }
+function withoutSchemaProperty(schema: JsonSchema, property: string): JsonSchema {
+  const next = structuredClone(schema);
+  if (next.properties && typeof next.properties === "object" && !Array.isArray(next.properties)) delete (next.properties as Record<string, unknown>)[property];
+  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => name !== property);
+  return next;
+}
+function schemaWithoutProperties(schema: JsonSchema, excluded: string[]): JsonSchema {
+  const next = structuredClone(schema);
+  const properties = asRecord(next.properties);
+  next.properties = Object.fromEntries(Object.entries(properties).filter(([name]) => !excluded.includes(name)));
+  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => !excluded.includes(name));
+  return next;
+}
+function mergeSchemaProperties(base: JsonSchema, custom: JsonSchema, systemNames: string[]): JsonSchema {
+  const baseProperties = asRecord(base.properties);
+  const systemProperties = Object.fromEntries(Object.entries(baseProperties).filter(([name]) => systemNames.includes(name)));
+  const systemRequired = Array.isArray(base.required) ? base.required.map(String).filter((name) => systemNames.includes(name)) : [];
+  const customRequired = Array.isArray(custom.required) ? custom.required.map(String).filter((name) => !systemNames.includes(name)) : [];
+  return {
+    ...custom,
+    properties: { ...systemProperties, ...asRecord(custom.properties) },
+    required: [...new Set([...systemRequired, ...customRequired])],
+    additionalProperties: false
+  };
+}
 function asRecord(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value && typeof value === "object" && !Array.isArray(value)); }
 function isJsonValue(value: unknown): value is JsonValue { return value === null || ["string", "number", "boolean"].includes(typeof value) || Array.isArray(value) && value.every(isJsonValue) || isRecord(value) && Object.values(value).every(isJsonValue); }

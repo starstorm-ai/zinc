@@ -43,12 +43,12 @@ export class RunService {
     const start = version.dslJson.nodes.find((node) => node.type === "start");
     if (!start) throw new Error("Published workflow has no Start node.");
     const startInput = validateJsonValue(start.io.inputSchema, input.payload, "START_INPUT_INVALID");
-    const folder = readFolder(startInput) || process.cwd();
+    const runtimeRoot = process.cwd();
     const created = await this.store.mutate((data) => {
       const now = nowIso();
       const run: RunRecord = {
         id: createId("run"), workflowId: version.workflowId, workflowVersionId: version.id,
-        status: "created", startPayloadJson: input.payload, workspaceRoot: folder, createdAt: now
+        status: "created", startPayloadJson: input.payload, workspaceRoot: runtimeRoot, createdAt: now
       };
       const rootScope: ControlScopeRecord = { id: createId("scope"), runId: run.id, kind: "root", status: "open", createdAt: now };
       const stateSnapshot = createInitialStateSnapshot(run.id, rootScope.id, version.dslJson, now);
@@ -74,15 +74,6 @@ export class RunService {
     });
     this.publishEvents([created.event]);
 
-    try {
-      const workspace = await this.git.prepareRunWorkspace({
-        runId: created.run.id, repoPath: folder, mode: version.dslJson.settings.workspaceMode, allowDirty: true
-      });
-      await this.store.mutate((data) => { requireRun(data, created.run.id).workspaceRoot = workspace.worktrees[0]?.path ?? workspace.rootPath; });
-      await this.addEvent(created.run.id, undefined, "workspace.prepared", workspace);
-    } catch (error) {
-      await this.addEvent(created.run.id, undefined, "workspace.warning", { message: messageOf(error) });
-    }
     void this.startRun(created.run.id);
     return created.run;
   }
@@ -534,16 +525,23 @@ export class RunService {
       const node = requireWorkflowNode(workflow, execution.workflowNodeId);
       const input = requirePacket(data, execution.inputPacketId).valueJson;
       const output = toJson(outcome.output ?? {});
-      const packet = persistOutput(data, execution, node, output);
+      const resultMode = String((node.config.result as Record<string, unknown> | undefined)?.mode ?? "structuredRequired");
+      const unstructuredOptionalResult = node.type === "agent" && resultMode === "structuredOptional" && outcome.agentReport?.structured === false;
+      const packetSchema = outcome.output === undefined || unstructuredOptionalResult ? {} : node.io.outputSchema;
+      const packet = persistOutput(data, execution, node, output, packetSchema);
       execution.outputPacketId = packet.id;
       execution.outputJson = packet.valueJson;
       consumeInputToken(data, execution);
       const transitionEvents: RunEvent[] = [];
+      const agentPatch = outcome.agentReport ? {
+        agentReportedOutcome: reportedOutcome(outcome.agentReport.status),
+        processStatus: outcome.agentReport.processStatus
+      } : {};
 
       if (outcome.status === "waiting") {
         execution.status = "waiting";
         execution.selectedOutlets = [];
-        projectNode(data, execution, "waiting", { outputJson: packet.valueJson });
+        projectNode(data, execution, "waiting", { outputJson: packet.valueJson, ...agentPatch });
         run.status = "waiting";
         transitionEvents.push(appendEvent(data, run.id, node.id, "node.waiting", { executionId, reason: outcome.reason, details: outcome.details, outputJson: packet.valueJson }));
         return transitionEvents;
@@ -553,7 +551,7 @@ export class RunService {
         execution.selectedOutlets = [];
         execution.errorJson = outcome.error;
         execution.endedAt = nowIso();
-        projectNode(data, execution, "canceled", { outputJson: packet.valueJson, errorJson: outcome.error });
+        projectNode(data, execution, "canceled", { outputJson: packet.valueJson, errorJson: outcome.error, ...agentPatch });
         transitionEvents.push(appendEvent(data, run.id, node.id, "node.canceled", { executionId }));
         return transitionEvents;
       }
@@ -564,7 +562,7 @@ export class RunService {
         execution.endedAt = nowIso();
         if (shouldRetry(node, execution, outcome)) {
           createRetryExecution(data, execution, node);
-          projectNode(data, execution, "ready", { outputJson: packet.valueJson, errorJson: outcome.error });
+          projectNode(data, execution, "ready", { outputJson: packet.valueJson, errorJson: outcome.error, ...agentPatch });
           transitionEvents.push(appendEvent(data, run.id, node.id, "node.retry.scheduled", { executionId, attempt: execution.attempt + 1, error: outcome.error }));
           return transitionEvents;
         }
@@ -577,7 +575,7 @@ export class RunService {
           execution.failureDisposition = "unhandled";
           failRunState(data, run, outcome.error);
         }
-        projectNode(data, execution, "failed", { outputJson: packet.valueJson, errorJson: outcome.error });
+        projectNode(data, execution, "failed", { outputJson: packet.valueJson, errorJson: outcome.error, ...agentPatch });
         transitionEvents.push(appendEvent(data, run.id, node.id, "node.failed", { executionId, error: outcome.error, outputJson: packet.valueJson, failureDisposition: execution.failureDisposition }));
         return transitionEvents;
       }
@@ -588,7 +586,7 @@ export class RunService {
       execution.selectedOutlets = outcome.selectedOutlets;
       execution.endedAt = nowIso();
       routeEdges(data, run, workflow, execution, outcome.selectedOutlets, execution.scopeId, nextSnapshotId);
-      projectNode(data, execution, "succeeded", { outputJson: packet.valueJson, errorJson: undefined });
+      projectNode(data, execution, "succeeded", { outputJson: packet.valueJson, errorJson: undefined, ...agentPatch });
       transitionEvents.push(appendEvent(data, run.id, node.id, "node.completed", { executionId, outputJson: packet.valueJson, selectedOutlets: outcome.selectedOutlets }));
       return transitionEvents;
     });
@@ -664,9 +662,10 @@ export class RunService {
       const data = await this.store.load();
       const execution = requireExecution(data, executionId);
       const run = requireRun(data, execution.runId);
-      const checkpoint = await this.git.createCheckpoint({ runId: run.id, nodeId: execution.workflowNodeId, repoPath: run.workspaceRoot, label: `${execution.workflowNodeId}-${execution.id}` });
+      const workspaceRoot = executionCwd(data, execution) ?? run.workspaceRoot;
+      const checkpoint = await this.git.createCheckpoint({ runId: run.id, nodeId: execution.workflowNodeId, repoPath: workspaceRoot, label: `${execution.workflowNodeId}-${execution.id}` });
       await this.addEvent(run.id, execution.workflowNodeId, "checkpoint.created", { executionId, ...objectPayload(checkpoint) });
-      const diff = await this.git.getDiff(run.workspaceRoot);
+      const diff = await this.git.getDiff(workspaceRoot);
       if (diff.files.length) await this.addEvent(run.id, execution.workflowNodeId, "workspace.diff.created", { executionId, ...diff });
     } catch { /* Workspaces without Git do not produce checkpoints. */ }
   }
@@ -749,11 +748,11 @@ function failInline(data: HarnessStoreShape, run: RunRecord, execution: NodeExec
   failRunState(data, run, error);
 }
 
-function persistOutput(data: HarnessStoreShape, execution: NodeExecutionRecord, node: WorkflowNode, output: unknown) {
-  const value = validateJsonValue(node.io.outputSchema, toJson(output), "NODE_OUTPUT_INVALID");
+function persistOutput(data: HarnessStoreShape, execution: NodeExecutionRecord, node: WorkflowNode, output: unknown, outputSchema = node.io.outputSchema) {
+  const value = validateJsonValue(outputSchema, toJson(output), "NODE_OUTPUT_INVALID");
   const existing = data.dataPackets.find((item) => item.executionId === execution.id && item.port === "nodeOutput");
   if (existing && execution.status !== "waiting") return existing;
-  const packet = createPacket(execution.runId, execution.id, execution.scopeId, "nodeOutput", value, node.io.outputSchema, {
+  const packet = createPacket(execution.runId, execution.id, execution.scopeId, "nodeOutput", value, outputSchema, {
     attempt: execution.attempt,
     ...(existing ? { supersedesPacketId: existing.id } : {})
   });
@@ -1042,11 +1041,17 @@ function projectNode(data: HarnessStoreShape, execution: NodeExecutionRecord, st
   Object.assign(node, patch, {
     status, attempt: execution.attempt, latestExecutionId: execution.id,
     startedAt: execution.startedAt ?? node.startedAt, endedAt: execution.endedAt,
-    processStatus: runtime.processStatus ?? shell.processStatus ?? node.processStatus,
-    agentReportedOutcome: envelope.status === "pass" ? "success" : envelope.status === "failure" ? "failed" : envelope.status ?? node.agentReportedOutcome,
+    processStatus: patch.processStatus ?? runtime.processStatus ?? shell.processStatus ?? node.processStatus,
+    agentReportedOutcome: patch.agentReportedOutcome ?? (node.type === "agent" ? node.agentReportedOutcome : envelope.status === "pass" ? "success" : envelope.status === "failure" ? "failed" : envelope.status ?? node.agentReportedOutcome),
     verificationStatus: execution.workflowNodeId && node.type === "verify" ? (envelope.status === "pass" ? "passed" : "failed") : node.verificationStatus
   });
   node.qualityStatus = node.status === "failed" ? "failed" : node.verificationStatus === "passed" ? "passed" : node.agentReportedOutcome === "partial" || node.agentReportedOutcome === "blocked" ? "needs_review" : "unknown";
+}
+
+function reportedOutcome(status: "pass" | "failure" | "partial" | "blocked" | "unknown"): RunNodeRecord["agentReportedOutcome"] {
+  if (status === "pass") return "success";
+  if (status === "failure") return "failed";
+  return status;
 }
 
 function failRunState(data: HarnessStoreShape, run: RunRecord, error: unknown) {
@@ -1078,7 +1083,13 @@ function requireStateSnapshot(data: Pick<HarnessStoreShape, "stateSnapshots">, i
 function requireInputToken(data: HarnessStoreShape, execution: NodeExecutionRecord) { if (!execution.inputTokenId) throw new Error("Execution has no input token."); const value = data.flowTokens.find((item) => item.id === execution.inputTokenId); if (!value) throw new Error(`Token not found: ${execution.inputTokenId}`); return value; }
 function nextStateVersion(data: HarnessStoreShape, runId: string, scopeId: string) { return Math.max(0, ...data.stateSnapshots.filter((item) => item.runId === runId && item.scopeId === scopeId).map((item) => item.version)) + 1; }
 function executionContext(execution: NodeExecutionRecord) { return { executionId: execution.id, attempt: execution.attempt, scopeId: execution.scopeId, branchId: execution.branchId, iteration: execution.iteration, tokenId: execution.inputTokenId, inputPacketId: execution.inputPacketId, stateSnapshotId: execution.stateSnapshotId }; }
-function readFolder(value: JsonValue) { return value && typeof value === "object" && !Array.isArray(value) && typeof value.folder === "string" ? value.folder : undefined; }
+function executionCwd(data: HarnessStoreShape, execution: NodeExecutionRecord) {
+  if (!execution.inputPacketId) return undefined;
+  const input = data.dataPackets.find((packet) => packet.id === execution.inputPacketId)?.valueJson;
+  return input && typeof input === "object" && !Array.isArray(input) && typeof input.cwd === "string" && input.cwd.trim()
+    ? input.cwd
+    : undefined;
+}
 function readExpressionSource(value: unknown) { if (typeof value === "string") return value; if (value && typeof value === "object") return typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : undefined; return undefined; }
 function toJson(value: unknown): JsonValue { return JSON.parse(JSON.stringify(value ?? null)) as JsonValue; }
 function asArray(value: JsonValue) { if (!Array.isArray(value)) throw new Error("STATE_REDUCER_EXPECTED_ARRAY"); return value; }

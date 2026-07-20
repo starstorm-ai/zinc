@@ -1115,8 +1115,8 @@ function RunFormDialog({
   onSubmit: () => void;
 }) {
   const properties = asRecord(schema.properties);
-  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
-  const fields = Object.entries(properties);
+  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String).filter((name) => name !== "folder") : []);
+  const fields = Object.entries(properties).filter(([name]) => name !== "folder");
   const complete = [...required].every((name) => value[name] !== undefined && value[name] !== "");
   const update = (name: string, next: JsonValue | undefined) => {
     const payload = { ...value };
@@ -1272,9 +1272,9 @@ function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnap
 function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number]["io"] {
   const objectSchema = { type: "object", additionalProperties: true };
   if (type === "agent") return {
-    inputSchema: { type: "object", properties: { prompt: { type: "string" }, data: objectSchema, workspace: { type: "object" } }, required: ["prompt"], additionalProperties: true },
+    inputSchema: { type: "object", properties: { prompt: { type: "string" }, cwd: { type: "string", minLength: 1 } }, required: ["prompt", "cwd"], additionalProperties: false },
     bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
-    outputSchema: { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: objectSchema, error: { type: "object" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }
+    outputSchema: {}
   };
   if (type === "shell" || type === "verify") return {
     inputSchema: { type: "object", properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" }, data: objectSchema }, required: ["command"], additionalProperties: true },
@@ -1288,6 +1288,7 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
 function buildInitialRunPayload(schema: JsonSchema) {
   const result: Record<string, JsonValue> = {};
   for (const [name, definition] of Object.entries(asRecord(schema.properties))) {
+    if (name === "folder") continue;
     const field = asRecord(definition);
     if (isJsonValue(field.default)) result[name] = structuredClone(field.default);
     else if (field.type === "boolean") result[name] = false;
@@ -1410,12 +1411,12 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
     const skills = asRecord(config.skills);
     const skillCount = Array.isArray(skills.skills) ? skills.skills.length : 0;
     const mcp = asRecord(config.mcp);
-    const workspace = asRecord(config.workspace);
+    const cwd = node.io.bindings.find((binding) => binding.target === "/cwd")?.value;
     return [
       profile?.name ?? (profileId || "agent"),
       `${skillCount} skill${skillCount === 1 ? "" : "s"}`,
       mcp.enabled ? `${Array.isArray(mcp.servers) ? mcp.servers.length : 0} MCP` : "MCP off",
-      String(workspace.mode ?? "inherit")
+      cwd ? "cwd set" : "cwd required"
     ];
   }
   if (node.type === "shell" || node.type === "verify") {
