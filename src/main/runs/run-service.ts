@@ -16,7 +16,7 @@ import type {
   WorkflowDsl,
   WorkflowNode
 } from "../../shared/types";
-import type { GitServicePort, StorePort, WorkflowServicePort } from "../ports";
+import type { StorePort, WorkflowServicePort } from "../ports";
 import type { HarnessStoreShape } from "../store/json-store";
 import type { NodeExecutionOutcome, NodeExecutorPort } from "../nodes/core/node-executor";
 import { evaluateBinding, evaluateCondition, evaluateExpression, resolveBindings, type EvaluationContext } from "../nodes/core/evaluator";
@@ -34,7 +34,6 @@ export class RunService {
   constructor(
     private readonly store: StorePort,
     private readonly workflows: WorkflowServicePort,
-    private readonly git: GitServicePort,
     private readonly nodeExecutors: NodeExecutorPort
   ) {}
 
@@ -597,7 +596,6 @@ export class RunService {
     const run = (await this.store.load()).runs.find((item) => item.id === runId);
     if (run?.status === "failed") await this.nodeExecutors.cancelRun(runId, "run failed");
     this.schedulePump(runId);
-    if (outcome.status === "succeeded") void this.captureWorkspace(executionId);
   }
 
   private async reconcileRun(runId: string) {
@@ -657,19 +655,6 @@ export class RunService {
       return appendEvent(data, runId, undefined, "run.failed", { error });
     });
     this.publishEvents([event]);
-  }
-
-  private async captureWorkspace(executionId: string) {
-    try {
-      const data = await this.store.load();
-      const execution = requireExecution(data, executionId);
-      const run = requireRun(data, execution.runId);
-      const workspaceRoot = executionCwd(data, execution) ?? run.workspaceRoot;
-      const checkpoint = await this.git.createCheckpoint({ runId: run.id, nodeId: execution.workflowNodeId, repoPath: workspaceRoot, label: `${execution.workflowNodeId}-${execution.id}` });
-      await this.addEvent(run.id, execution.workflowNodeId, "checkpoint.created", { executionId, ...objectPayload(checkpoint) });
-      const diff = await this.git.getDiff(workspaceRoot);
-      if (diff.files.length) await this.addEvent(run.id, execution.workflowNodeId, "workspace.diff.created", { executionId, ...diff });
-    } catch { /* Workspaces without Git do not produce checkpoints. */ }
   }
 
   private async executionRunId(executionId: string) { return requireExecution(await this.store.load(), executionId).runId; }
@@ -1085,13 +1070,6 @@ function requireStateSnapshot(data: Pick<HarnessStoreShape, "stateSnapshots">, i
 function requireInputToken(data: HarnessStoreShape, execution: NodeExecutionRecord) { if (!execution.inputTokenId) throw new Error("Execution has no input token."); const value = data.flowTokens.find((item) => item.id === execution.inputTokenId); if (!value) throw new Error(`Token not found: ${execution.inputTokenId}`); return value; }
 function nextStateVersion(data: HarnessStoreShape, runId: string, scopeId: string) { return Math.max(0, ...data.stateSnapshots.filter((item) => item.runId === runId && item.scopeId === scopeId).map((item) => item.version)) + 1; }
 function executionContext(execution: NodeExecutionRecord) { return { executionId: execution.id, attempt: execution.attempt, scopeId: execution.scopeId, branchId: execution.branchId, iteration: execution.iteration, tokenId: execution.inputTokenId, inputPacketId: execution.inputPacketId, stateSnapshotId: execution.stateSnapshotId }; }
-function executionCwd(data: HarnessStoreShape, execution: NodeExecutionRecord) {
-  if (!execution.inputPacketId) return undefined;
-  const input = data.dataPackets.find((packet) => packet.id === execution.inputPacketId)?.valueJson;
-  return input && typeof input === "object" && !Array.isArray(input) && typeof input.cwd === "string" && input.cwd.trim()
-    ? input.cwd
-    : undefined;
-}
 function readExpressionSource(value: unknown) { if (typeof value === "string") return value; if (value && typeof value === "object") return typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : undefined; return undefined; }
 function toJson(value: unknown): JsonValue { return JSON.parse(JSON.stringify(value ?? null)) as JsonValue; }
 function asArray(value: JsonValue) { if (!Array.isArray(value)) throw new Error("STATE_REDUCER_EXPECTED_ARRAY"); return value; }

@@ -1,5 +1,4 @@
 import type { AgentProfile, JsonSchema, NodeIoContract, UiWorkflowGraph, WorkflowNodeType } from "../../shared/types";
-import type { GitServicePort } from "../ports";
 import { createDefaultNodeDefinitions } from "../nodes/core/node-definitions";
 import { createEmptyStoreShape, type HarnessStoreShape } from "../store/json-store";
 
@@ -10,16 +9,6 @@ export function createMemoryStore(agentProfiles: AgentProfile[] = []) {
     async mutate<T>(fn: (shape: HarnessStoreShape) => T | Promise<T>) { return fn(data); }
   };
 }
-
-export const fakeGit: GitServicePort = {
-  async inspectRepository(repoPath) { return { repoPath, gitRoot: repoPath, currentBranch: "test", headSha: "abc", isDirty: false }; },
-  async getDiff() { return { diffText: "", files: [] }; },
-  async prepareRunWorkspace(input) { return { runId: input.runId, mode: input.mode, baseRepoPath: input.repoPath, baseHeadSha: "abc", rootPath: input.repoPath, worktrees: [] }; },
-  async createCheckpoint() { return { ok: true }; },
-  async exportPatch() { return { ok: true }; },
-  async applyPatch() { return { ok: true }; },
-  async mergeWorktree() { return { ok: true }; }
-};
 
 export const fakeProfile: AgentProfile = {
   id: "fake-default", type: "fake", runtimeKind: "fake", name: "Fake Agent", commandPath: "fake",

@@ -1,6 +1,5 @@
 import type {
   AgentProfile,
-  RepositoryInfo,
   RunEvent,
   RunGraphSnapshot,
   RunNodeRecord,
@@ -54,28 +53,6 @@ export interface AgentServicePort {
   resolveRequest(requestId: string, response: unknown): Promise<void>;
   stopRun(runId: string, reason?: string): Promise<void>;
   stopExecution(executionId: string, reason?: string): Promise<void>;
-}
-
-export interface GitServicePort {
-  inspectRepository(repoPath: string): Promise<RepositoryInfo>;
-  getDiff(repoPath: string): Promise<{ diffText: string; files: Array<{ status: string; path: string }> }>;
-  prepareRunWorkspace(input: {
-    runId: string;
-    repoPath: string;
-    mode: "shared" | "isolatedPerRun" | "isolatedPerBranch";
-    allowDirty?: boolean;
-  }): Promise<{
-    runId: string;
-    mode: "shared" | "isolatedPerRun" | "isolatedPerBranch";
-    baseRepoPath: string;
-    baseHeadSha: string;
-    rootPath: string;
-    worktrees: Array<{ id: string; path: string; branchName: string; baseSha: string; owner: "run" | "branch" | "node" }>;
-  }>;
-  createCheckpoint(input: { runId: string; nodeId?: string; repoPath: string; label: string }): Promise<unknown>;
-  exportPatch(input: { repoPath: string; outputPath: string }): Promise<unknown>;
-  applyPatch(input: { repoPath: string; patchPath: string; check?: boolean }): Promise<unknown>;
-  mergeWorktree(input: { targetRepoPath: string; worktreePath: string; strategy?: "gitMerge" | "applyPatch" }): Promise<unknown>;
 }
 
 export interface ShellRunnerPort {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import path from "node:path";
 import type { ShellRunnerPort } from "../../ports";
 import type { NodeExecutionContext } from "../core/node-executor";
 import type { JsonValue } from "../../../shared/types";
@@ -39,6 +40,16 @@ describe("ShellNodeExecutor", () => {
     await executor.execute(shellContext);
 
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ shell: "git-bash" }));
+  });
+
+  it("uses its own cwd without constraining it to the Run workspace", async () => {
+    const run = vi.fn(async () => ({ sessionId: "shell", exitCode: 0, processStatus: "completed" as const, stdout: "ok", stderr: "" }));
+    const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);
+    const requestedCwd = path.resolve(process.cwd(), "..");
+
+    await executor.execute(context({ command: "node", cwd: requestedCwd }));
+
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ cwd: requestedCwd }));
   });
 });
 

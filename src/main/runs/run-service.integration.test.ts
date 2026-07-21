@@ -8,7 +8,7 @@ import type { NodeExecutor } from "../nodes/core/node-executor";
 import { NodeExecutorRegistry } from "../nodes/core/node-executor-registry";
 import { ShellNodeExecutor } from "../nodes/shell/shell-node-executor";
 import { ShellRunnerService } from "../shell/shell-runner-service";
-import { createMemoryStore, fakeGit, fakeProfile, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
+import { createMemoryStore, fakeProfile, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
 import { WorkflowService } from "../workflows/workflow-service";
 import { RunService } from "./run-service";
 
@@ -19,7 +19,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const runtimeMcp = new RuntimeMcpService(new AgentResultRepository(store), { listen: false });
     const agents = new AgentRuntimeService(store, [new FakeAgentServerConnector()], runtimeMcp);
     const executors = new NodeExecutorRegistry([new AgentNodeExecutor(agents), new ShellNodeExecutor(new ShellRunnerService())]);
-    const runs = new RunService(store, workflows, fakeGit, executors);
+    const runs = new RunService(store, workflows, executors);
     const startSchema = { type: "object", properties: { task: { type: "string" } }, required: ["task"], additionalProperties: false };
     const graph = workflowGraph({
       nodes: [
@@ -80,7 +80,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         };
       }
     };
-    const runs = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([failing]));
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([failing]));
     const graph = workflowGraph({
       state: { channels: { lastError: { schema: { type: "string" }, scope: "run", reducer: { kind: "replace" }, initial: "" } } },
       nodes: [
@@ -118,7 +118,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         };
       }
     };
-    const runs = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([action]));
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([action]));
     const graph = workflowGraph({
       state: { channels: { branchLog: { schema: { type: "array", items: { type: "string" } }, scope: "run", reducer: { kind: "append", input: "item" }, initial: ["base"] } } },
       nodes: [
@@ -159,7 +159,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
   it("routes a rejected Approval through its rejected outlet", async () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);
-    const runs = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([]));
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([]));
     const graph = workflowGraph({
       nodes: [
         startNode(),

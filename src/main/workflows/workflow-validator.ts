@@ -126,9 +126,6 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
   validateActionRoutes(dsl, warnings);
   const cycle = findIllegalCycle(dsl);
   if (cycle) errors.push(`Illegal cycle detected: ${cycle.join(" -> ")}. Use a Loop body region.`);
-  if (dsl.settings.workspaceMode === "shared" && dsl.nodes.some((node) => node.type === "parallel")) {
-    warnings.push("Parallel workflows should use an isolated workspace.");
-  }
   return { ok: errors.length === 0, errors, warnings };
 }
 

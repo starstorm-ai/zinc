@@ -4,7 +4,6 @@ import path from "node:path";
 import { JsonStore } from "./store/json-store";
 import { WorkflowService } from "./workflows/workflow-service";
 import { AgentRuntimeService } from "./agents/agent-runtime-service";
-import { GitService } from "./git/git-service";
 import { RunService } from "./runs/run-service";
 import { ShellRunnerService } from "./shell/shell-runner-service";
 import { NodeExecutorRegistry } from "./nodes/core/node-executor-registry";
@@ -18,13 +17,12 @@ let mainWindow: BrowserWindow | undefined;
 const store = new JsonStore();
 const workflowService = new WorkflowService(store);
 const agentService = new AgentRuntimeService(store);
-const gitService = new GitService();
 const shellService = new ShellRunnerService();
 const nodeExecutors = new NodeExecutorRegistry([
   new AgentNodeExecutor(agentService),
   new ShellNodeExecutor(shellService)
 ]);
-const runService = new RunService(store, workflowService, gitService, nodeExecutors);
+const runService = new RunService(store, workflowService, nodeExecutors);
 
 const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]);
 const workflowNodeDraftSchema = z.object({
@@ -198,13 +196,6 @@ ipcMain.handle(
     return result.canceled ? undefined : result.filePaths[0];
   })
 );
-ipcMain.handle("git:inspect", (_event, repoPath: string) => gitService.inspectRepository(repoPath));
-ipcMain.handle("git:exportPatch", (_event, input: { repoPath: string; outputPath: string }) => gitService.exportPatch(input));
-ipcMain.handle("git:applyPatch", (_event, input: { repoPath: string; patchPath: string; check?: boolean }) => gitService.applyPatch(input));
-ipcMain.handle("git:mergeWorktree", (_event, input: { targetRepoPath: string; worktreePath: string; strategy?: "gitMerge" | "applyPatch" }) =>
-  gitService.mergeWorktree(input)
-);
-
 runService.events.on("event", (event) => {
   mainWindow?.webContents.send("runs:event", event);
 });

@@ -27,7 +27,7 @@ export class ShellNodeExecutor implements NodeExecutor {
   async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<ShellOutput>> {
     const input = context.input as unknown as ShellNodeInput;
     if (!input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command is required", false, emptyOutput());
-    const cwd = resolveCwd(context, input.cwd);
+    const cwd = resolveCwd(input.cwd);
     const permission = evaluatePermission(context, [input.command, ...(input.args ?? [])].join(" "));
     await context.emit("command.prepared", { command: input.command, args: input.args ?? [], cwd, destructive: permission.destructive, policy: permission.policy });
     if (permission.decision === "deny") return failure("COMMAND_DENIED", `Command blocked by policy: ${input.command}`, false, emptyOutput());
@@ -85,13 +85,8 @@ function shellKind(value: unknown): ShellKind {
   return kind === "bash" || kind === "git-bash" || kind === "cmd" || kind === "powershell" ? kind : "direct";
 }
 
-function resolveCwd(context: NodeExecutionContext, requested?: string) {
-  const root = path.resolve(context.snapshot.run.workspaceRoot);
-  if (!requested) return root;
-  const resolved = path.resolve(root, requested);
-  const relative = path.relative(root, resolved);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Shell cwd must stay inside the run workspace");
-  return resolved;
+function resolveCwd(requested?: string) {
+  return path.resolve(requested?.trim() || process.cwd());
 }
 
 function evaluatePermission(context: NodeExecutionContext, commandLine: string) {

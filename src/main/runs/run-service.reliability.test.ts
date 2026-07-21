@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NodeExecutionOutcome, NodeExecutor } from "../nodes/core/node-executor";
 import { NodeExecutorRegistry } from "../nodes/core/node-executor-registry";
-import { createMemoryStore, fakeGit, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
+import { createMemoryStore, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
 import { WorkflowService } from "../workflows/workflow-service";
 import { RunService } from "./run-service";
 
@@ -18,7 +18,7 @@ describe("RunService reliability", () => {
         return passed("recovered");
       }
     };
-    const runs = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([executor]));
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
     const graph = workflowGraph({
       nodes: [startNode(), { id: "work", type: "shell", retry: { maxAttempts: 2 } }, { id: "done", type: "report" }, { id: "failure", type: "report" }],
       edges: [
@@ -42,7 +42,7 @@ describe("RunService reliability", () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);
     const blocked: NodeExecutor = { nodeTypes: ["shell"], execute: () => new Promise(() => undefined) };
-    const first = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([blocked]));
+    const first = new RunService(store, workflows, new NodeExecutorRegistry([blocked]));
     const graph = workflowGraph({
       nodes: [startNode(), { id: "work", type: "shell", retry: { maxAttempts: 2 }, io: { bindings: [{ target: "/command", value: { kind: "literal", value: "echo" } }] } }],
       edges: [{ from: "start", to: "work", outlet: "default" }]
@@ -53,7 +53,7 @@ describe("RunService reliability", () => {
     await waitFor(async () => (await store.load()).nodeExecutions.some((item) => item.workflowNodeId === "work" && item.status === "running"));
 
     const recovered: NodeExecutor = { nodeTypes: ["shell"], async execute() { return passed("recovered"); } };
-    const service = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([recovered]));
+    const service = new RunService(store, workflows, new NodeExecutorRegistry([recovered]));
     await service.recoverActiveRuns();
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
@@ -68,7 +68,7 @@ describe("RunService reliability", () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);
     const executor: NodeExecutor = { nodeTypes: ["shell"], async execute() { return failed("terminal", false); } };
-    const runs = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([executor]));
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
     const graph = workflowGraph({
       nodes: [startNode(), { id: "work", type: "shell" }, { id: "later", type: "report" }],
       edges: [

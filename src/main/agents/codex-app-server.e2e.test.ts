@@ -5,7 +5,7 @@ import { NodeExecutorRegistry } from "../nodes/core/node-executor-registry";
 import { ShellNodeExecutor } from "../nodes/shell/shell-node-executor";
 import { RunService } from "../runs/run-service";
 import { ShellRunnerService } from "../shell/shell-runner-service";
-import { createMemoryStore, fakeGit, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
+import { createMemoryStore, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
 import { WorkflowService } from "../workflows/workflow-service";
 import { AgentRuntimeService } from "./agent-runtime-service";
 import { CodexAppServerConnector } from "./connectors/codex/connector";
@@ -17,7 +17,7 @@ describe("Codex App Server real E2E", () => {
     const store = createMemoryStore([codexProfile]);
     const workflows = new WorkflowService(store);
     const agents = new AgentRuntimeService(store, [new CodexAppServerConnector()]);
-    const runs = new RunService(store, workflows, fakeGit, new NodeExecutorRegistry([new AgentNodeExecutor(agents), new ShellNodeExecutor(new ShellRunnerService())]));
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([new AgentNodeExecutor(agents), new ShellNodeExecutor(new ShellRunnerService())]));
     try {
       const graph = workflowGraph({
         nodes: [

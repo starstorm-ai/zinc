@@ -2,6 +2,8 @@
 
 日期：2026-07-12
 
+> 当前状态：实现保留，但暂未接入应用入口或 RunService。Workflow 运行不会创建 checkpoint、采集 Git diff、准备 worktree 或自动合并；`workspaceMode` 暂不产生 Git 行为。
+
 ## 1. 职责边界
 
 Git Service 负责所有仓库、工作区、worktree、diff、checkpoint、patch、merge 相关操作。

@@ -33,10 +33,6 @@ const api = {
   detectAgents: () => ipcRenderer.invoke("agents:detect"),
   resolveAgentRequest: (input: unknown) => ipcRenderer.invoke("agents:resolveRequest", input),
   selectDirectory: (defaultPath = "") => ipcRenderer.invoke("system:selectDirectory", defaultPath),
-  inspectGit: (repoPath: string) => ipcRenderer.invoke("git:inspect", repoPath),
-  exportPatch: (input: unknown) => ipcRenderer.invoke("git:exportPatch", input),
-  applyPatch: (input: unknown) => ipcRenderer.invoke("git:applyPatch", input),
-  mergeWorktree: (input: unknown) => ipcRenderer.invoke("git:mergeWorktree", input),
   onRunEvent: (callback: (event: unknown) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
     ipcRenderer.on("runs:event", listener);
