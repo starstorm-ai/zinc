@@ -1,4 +1,4 @@
-import type { AgentProfile } from "../../../shared/types";
+import type { AgentProfile, JsonValue } from "../../../shared/types";
 import type { AgentRuntimeEvent, AgentRuntimeResult } from "./events";
 import type { RuntimeMcpBindingDescriptor } from "../runtime-mcp/runtime-mcp-service";
 
@@ -8,10 +8,18 @@ export interface AgentSessionInput {
   nodeId: string;
   executionId: string;
   profile: AgentProfile;
+  systemPrompt?: string;
   prompt: string;
+  skills: AgentSkillInput[];
+  mcpServers: Record<string, JsonValue>;
   workspaceRoot: string;
   env: Record<string, string>;
   runtimeMcp?: RuntimeMcpBindingDescriptor;
+}
+
+export interface AgentSkillInput {
+  name: string;
+  path: string;
 }
 
 export interface AgentServerHealth {
@@ -23,6 +31,7 @@ export interface AgentServerHealth {
 export interface AgentRuntimeCapabilities {
   modes: Array<"oneshot" | "interactive">;
   supportsCancel: boolean;
+  supportsSkills: boolean;
   supportsMcp: boolean;
   supportsServerRequests: boolean;
   supportsRuntimeMcpBinding: boolean;

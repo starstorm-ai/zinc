@@ -1,7 +1,7 @@
-import type { AgentProfile, AgentResultContract } from "../../../shared/types";
+import type { AgentProfile, AgentResultContract, JsonValue } from "../../../shared/types";
 import type { AgentServicePort, StorePort } from "../../ports";
 import { createId } from "../../util/id";
-import { nowIso, type AgentServerConnector, type AgentServerSession } from "./connector";
+import { nowIso, type AgentServerConnector, type AgentServerSession, type AgentSkillInput } from "./connector";
 import { agentRuntimeEventSchema, type AgentRuntimeEvent, type AgentRuntimeResult } from "./events";
 import { AgentRuntimeRepository } from "./runtime-repository";
 import { AgentResultRepository } from "../runtime-mcp/result-repository";
@@ -13,7 +13,10 @@ export interface AgentTurnInput {
   executionId: string;
   attempt: number;
   profile: AgentProfile;
+  systemPrompt?: string;
   prompt: string;
+  skills?: AgentSkillInput[];
+  mcpServers?: Record<string, JsonValue>;
   cwd: string;
   timeoutSec: number;
   env?: Record<string, string>;
@@ -73,6 +76,8 @@ export class AgentRuntimeService implements AgentServicePort {
     });
     try {
       const capabilities = await connector.capabilities(input.profile);
+      if (input.skills?.length && !capabilities.supportsSkills) throw new Error(`Agent connector ${connector.kind} does not support skills.`);
+      if (Object.keys(input.mcpServers ?? {}).length && !capabilities.supportsMcp) throw new Error(`Agent connector ${connector.kind} does not support MCP servers.`);
       const needsRequiredMcp = input.resultContract.submission === "required";
       if (needsRequiredMcp && !capabilities.supportsRuntimeMcpBinding) {
         throw new Error(`Agent connector ${connector.kind} does not support required Runtime MCP binding.`);
@@ -97,7 +102,10 @@ export class AgentRuntimeService implements AgentServicePort {
         nodeId: input.nodeId,
         executionId: input.executionId,
         profile: input.profile,
+        systemPrompt: input.systemPrompt,
         prompt: input.prompt,
+        skills: input.skills ?? [],
+        mcpServers: input.mcpServers ?? {},
         workspaceRoot: input.cwd,
         env: safeEnvironment(input.profile, input.env),
         runtimeMcp: binding

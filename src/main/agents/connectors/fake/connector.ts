@@ -33,6 +33,7 @@ export class FakeAgentServerConnector implements AgentServerConnector {
     return {
       modes: profile.supportedModes,
       supportsCancel: true,
+      supportsSkills: true,
       supportsMcp: true,
       supportsServerRequests: false,
       supportsRuntimeMcpBinding: true,

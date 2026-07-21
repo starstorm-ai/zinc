@@ -4,7 +4,7 @@ import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import type { StorePort } from "../ports";
 import { validateWorkflowDslStrict } from "./workflow-validator";
-import { createDefaultNodeDefinitions, type NodeDefinitionPort } from "../nodes/core/node-definitions";
+import { agentDefaultBindings, agentInputSchema, createDefaultNodeDefinitions, type NodeDefinitionPort } from "../nodes/core/node-definitions";
 
 export interface CreateWorkflowInput {
   name?: string;
@@ -387,7 +387,10 @@ function normalizeGraphContracts(graph: UiWorkflowGraph): UiWorkflowGraph {
       node.io.outputSchema = stripSchemaProperty(node.io.outputSchema, "folder");
       node.io.bindings = node.io.bindings.filter((binding) => binding.target !== "/folder" && !binding.target.startsWith("/folder/"));
     }
-    if (node.type === "agent") node.io.outputSchema = agentBusinessOutputSchema(node.io.outputSchema, node.config);
+    if (node.type === "agent") {
+      node.io = normalizeAgentInputContract(node.io);
+      node.io.outputSchema = agentBusinessOutputSchema(node.io.outputSchema, node.config);
+    }
   }
   return next;
 }
@@ -456,7 +459,7 @@ function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPor
     outputSchema: stripSchemaProperty(normalized.io.outputSchema, "folder"),
     bindings: normalized.io.bindings.filter((binding) => binding.target !== "/folder" && !binding.target.startsWith("/folder/"))
   } : normalized.type === "agent" ? {
-    ...normalized.io,
+    ...normalizeAgentInputContract(normalized.io),
     outputSchema: agentBusinessOutputSchema(normalized.io.outputSchema, normalized.config)
   } : normalized.io;
   return {
@@ -464,6 +467,31 @@ function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPor
     io,
     x: Number(node.x ?? 0),
     y: Number(node.y ?? 0)
+  };
+}
+
+function normalizeAgentInputContract(io: NodeIoContract): NodeIoContract {
+  const defaults = agentInputSchema();
+  const defaultProperties = defaults.properties as Record<string, unknown>;
+  const addedProperties = Object.fromEntries(["systemPrompt", "skills", "mcp"].map((name) => [name, defaultProperties[name]]));
+  const existingProperties = io.inputSchema.properties && typeof io.inputSchema.properties === "object" && !Array.isArray(io.inputSchema.properties)
+    ? io.inputSchema.properties as Record<string, unknown>
+    : {};
+  const properties = Object.fromEntries(Object.entries(existingProperties).filter(([name]) => name !== "metadata"));
+  const bindings = io.bindings.filter((binding) => binding.target !== "/metadata" && !binding.target.startsWith("/metadata/"));
+  for (const binding of agentDefaultBindings().filter((item) => item.target !== "/prompt")) {
+    if (!bindings.some((item) => item.target === binding.target)) bindings.push(binding);
+  }
+  return {
+    ...io,
+    inputSchema: {
+      ...io.inputSchema,
+      type: "object",
+      properties: { ...addedProperties, ...properties },
+      required: Array.isArray(io.inputSchema.required) ? io.inputSchema.required.map(String).filter((name) => name !== "metadata") : io.inputSchema.required,
+      additionalProperties: false
+    },
+    bindings
   };
 }
 

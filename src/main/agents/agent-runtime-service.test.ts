@@ -55,7 +55,10 @@ describe("AgentRuntimeService", () => {
       executionId: "nex_2",
       attempt: 1,
       profile: codexProfile,
+      systemPrompt: "You are the workflow implementation agent.",
       prompt: "Run tests",
+      skills: [{ name: "test-runner", path: "/skills/test-runner/SKILL.md" }],
+      mcpServers: { docs: { url: "https://docs.example.com/mcp", enabled: true } },
       cwd: "/workspace/project",
       timeoutSec: 5,
       resultContract: resultContract("optional"),
@@ -70,10 +73,15 @@ describe("AgentRuntimeService", () => {
       plugins: { "figma@openai-curated": { enabled: false } },
       mcp_servers: {
         figma: { url: "https://mcp.figma.com/mcp", enabled: false },
+        docs: { url: "https://docs.example.com/mcp", enabled: true },
         "any-harness-runtime": { enabled: true }
       }
     } } });
-    expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_123", input: [{ type: "text", text: "Run tests" }], model: "gpt-5.4-mini" } });
+    expect(transport.sent[2]).toMatchObject({ params: { developerInstructions: expect.stringMatching(/^You are the workflow implementation agent\.[\s\S]+Runtime MCP/) } });
+    expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_123", input: [
+      { type: "text", text: "Run tests" },
+      { type: "skill", name: "test-runner", path: "/skills/test-runner/SKILL.md" }
+    ], model: "gpt-5.4-mini" } });
     expect(data.agentSessions[0]).toMatchObject({ protocolSessionId: "thr_123", threadId: "thr_123", turnId: "turn_456", status: "completed" });
     expect(data.agentMessages.find((message) => message.itemId === "msg_1")).toMatchObject({ content: "All tests pass.", phase: "final_answer" });
     expect(data.agentToolCalls).toEqual([expect.objectContaining({ itemId: "cmd_1", status: "completed", name: "npm test" })]);

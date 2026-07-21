@@ -107,7 +107,13 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
 function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorProps & { agents: AgentDetection[]; sources: DataSourceOption[]; updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
   const result = asRecord(node.config.result);
   const resultSchema = node.io.outputSchema;
-  const customInputSchema = schemaWithoutProperties(node.io.inputSchema, ["prompt", "cwd"]);
+  const agentInputNames = ["systemPrompt", "prompt", "cwd", "skills", "mcp"];
+  const agentInputSchema = schemaWithProperties(node.io.inputSchema, agentInputNames);
+  const agentBindings = node.io.bindings.filter((binding) => {
+    const name = topLevelBindingName(binding.target);
+    return Boolean(name && agentInputNames.includes(name));
+  });
+  const otherBindings = node.io.bindings.filter((binding) => !agentBindings.includes(binding));
   return (
     <>
       <InspectorSection title="Agent">
@@ -117,16 +123,15 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
         </select></label>
       </InspectorSection>
       <InspectorSection title="Input parameters" description="For each parameter, enter a value or choose data produced by an earlier step.">
-        <SchemaFieldBuilder schema={customInputSchema} onChange={(customSchema) => {
-          const inputSchema = mergeSchemaProperties(node.io.inputSchema, customSchema, ["prompt", "cwd"]);
-          const propertyNames = new Set(Object.keys(asRecord(inputSchema.properties)));
-          const bindings = node.io.bindings.filter((binding) => {
-            const name = topLevelBindingName(binding.target);
-            return !name || propertyNames.has(name);
-          });
-          updateIo({ inputSchema, bindings });
-        }} compact />
-        <InputParameterEditor nodeType="agent" schema={node.io.inputSchema} bindings={node.io.bindings} sources={sources} onChange={(bindings) => updateIo({ bindings })} aliases={{ prompt: "task" }} showHelp={false} />
+        <InputParameterEditor
+          nodeType="agent"
+          schema={agentInputSchema}
+          bindings={agentBindings}
+          sources={sources}
+          aliases={{ systemPrompt: "System Prompt", prompt: "Prompt", cwd: "Working directory", skills: "Skills", mcp: "MCP" }}
+          onChange={(bindings) => updateIo({ bindings: [...otherBindings, ...bindings] })}
+          showHelp={false}
+        />
       </InspectorSection>
       <InspectorSection title="Output parameters">
         <label>Response format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => {
@@ -239,7 +244,8 @@ function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {
         const binding = bindings.find((item) => item.target === target);
         return <InputParameterRow
           key={name}
-          name={aliases[name] ?? name}
+          name={name}
+          label={aliases[name] ?? name}
           definition={asRecord(properties[name])}
           required={required.has(name)}
           binding={binding}
@@ -253,14 +259,16 @@ function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {
   );
 }
 
-function InputParameterRow({ name, definition, required, binding, sources, onChange }: {
+function InputParameterRow({ name, label, definition, required, binding, sources, onChange }: {
   name: string;
+  label: string;
   definition: Record<string, unknown>;
   required: boolean;
   binding?: FieldBinding;
   sources: DataSourceOption[];
   onChange: (value?: BindingValue) => void;
 }) {
+  const literalOnly = ["systemPrompt", "cwd", "skills", "mcp"].includes(name);
   const mode = parameterMode(binding?.value, required);
   const targetTypes = schemaValueTypes(definition);
   const compatibleSources = sources.filter((item) => schemaTypesCompatible(targetTypes, item.types));
@@ -280,14 +288,14 @@ function InputParameterRow({ name, definition, required, binding, sources, onCha
   return (
     <div className="inputParameterCard">
       <div className="inputParameterHead">
-        <strong>{name}</strong>
+        <strong>{label}</strong>
         <span>{formatSchemaValueTypes(targetTypes)}{required ? " · Required" : ""}</span>
       </div>
       <div className="inputParameterControls">
-        {name === "cwd" ? (
+        {literalOnly ? (
           <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : ""} onChange={(value) => onChange({ kind: "literal", value })} />
         ) : <>
-          <select aria-label={`${name} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
+          <select aria-label={`${label} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
             {!required && <option value="unset">Not set</option>}
             <option value="value">Enter a value</option>
             <option value="source" disabled={!compatibleSources.length && mode !== "source"}>Use earlier output</option>
@@ -295,10 +303,10 @@ function InputParameterRow({ name, definition, required, binding, sources, onCha
             {mode === "legacyTemplate" && <option value="legacyTemplate">Legacy text template</option>}
           </select>
           {mode === "value" && <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : defaultLiteralValue(definition)} onChange={(value) => onChange({ kind: "literal", value })} />}
-          {mode === "source" && <select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${name} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</select>}
-          {sourceMismatch && <small className="parameterTypeError">{name} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</small>}
-          {mode === "expression" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
-          {mode === "legacyTemplate" && <textarea className="mono parameterExpression" rows={2} aria-label={`${name} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
+          {mode === "source" && <select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${label} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</select>}
+          {sourceMismatch && <small className="parameterTypeError">{label} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</small>}
+          {mode === "expression" && <textarea className="mono parameterExpression" rows={2} aria-label={`${label} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
+          {mode === "legacyTemplate" && <textarea className="mono parameterExpression" rows={2} aria-label={`${label} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
         </>}
       </div>
     </div>
@@ -320,14 +328,33 @@ function LiteralParameterInput({ name, definition, value, onChange }: { name: st
       ><IconFolderOpen /></button>
     </span>;
   }
+  if (name === "systemPrompt" && type === "string") {
+    return <textarea rows={6} placeholder="Define the agent role, constraints, and persistent instructions." value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
+  }
+  if (name === "skills" && type === "array") {
+    return <SkillDirectoriesInput value={Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []} onChange={onChange} />;
+  }
   if (type === "boolean") return <label className="checkLine parameterBoolean"><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />Enabled</label>;
   if (type === "number" || type === "integer") return <input type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(Number(event.target.value))} />;
-  if (type === "object" || type === "array") return <JsonLiteralInput value={value} onChange={onChange} />;
+  if (type === "object" || type === "array") return <JsonLiteralInput value={value} expectedType={type} onChange={onChange} />;
   if (name === "task" || name === "prompt") return <textarea rows={4} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
   return <input value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
 }
 
-function JsonLiteralInput({ value, onChange }: { value: JsonValue; onChange: (value: JsonValue) => void }) {
+function SkillDirectoriesInput({ value, onChange }: { value: string[]; onChange: (value: JsonValue) => void }) {
+  const update = (index: number, path: string) => onChange(value.map((item, itemIndex) => itemIndex === index ? path : item));
+  return <div className="skillDirectories">
+    {value.map((path, index) => <div className="pathPicker" key={`${path}-${index}`}>
+      <input aria-label={`Skill folder ${index + 1}`} readOnly placeholder="Select a skill folder" value={path} />
+      <button type="button" className="iconButton" title="Select skill folder" aria-label={`Select skill folder ${index + 1}`} onClick={() => void window.anyHarness.selectDirectory(path).then((selected) => selected && update(index, selected))}><IconFolderOpen /></button>
+      <button type="button" className="iconTextButton" title="Remove skill folder" aria-label={`Remove skill folder ${index + 1}`} onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}>×</button>
+    </div>)}
+    <button type="button" className="secondaryAction" onClick={() => void window.anyHarness.selectDirectory("").then((selected) => selected && onChange([...value, selected]))}>Add skill folder</button>
+    <p className="parameterHint">Each folder must contain a SKILL.md file.</p>
+  </div>;
+}
+
+function JsonLiteralInput({ value, expectedType, onChange }: { value: JsonValue; expectedType: "object" | "array"; onChange: (value: JsonValue) => void }) {
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [invalid, setInvalid] = useState(false);
   React.useEffect(() => setText(JSON.stringify(value, null, 2)), [value]);
@@ -335,10 +362,11 @@ function JsonLiteralInput({ value, onChange }: { value: JsonValue; onChange: (va
     setText(event.target.value);
     try {
       const next = JSON.parse(event.target.value);
+      if (expectedType === "array" ? !Array.isArray(next) : !isRecord(next)) throw new Error(`Expected ${expectedType}`);
       setInvalid(false);
       onChange(next as JsonValue);
     } catch { setInvalid(true); }
-  }} />{invalid && <small>Enter valid JSON.</small>}</div>;
+  }} />{invalid && <small>Enter a valid JSON {expectedType}.</small>}</div>;
 }
 
 function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
@@ -488,24 +516,12 @@ function withoutSchemaProperty(schema: JsonSchema, property: string): JsonSchema
   if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => name !== property);
   return next;
 }
-function schemaWithoutProperties(schema: JsonSchema, excluded: string[]): JsonSchema {
+function schemaWithProperties(schema: JsonSchema, included: string[]): JsonSchema {
   const next = structuredClone(schema);
   const properties = asRecord(next.properties);
-  next.properties = Object.fromEntries(Object.entries(properties).filter(([name]) => !excluded.includes(name)));
-  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => !excluded.includes(name));
+  next.properties = Object.fromEntries(Object.entries(properties).filter(([name]) => included.includes(name)));
+  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => included.includes(name));
   return next;
-}
-function mergeSchemaProperties(base: JsonSchema, custom: JsonSchema, systemNames: string[]): JsonSchema {
-  const baseProperties = asRecord(base.properties);
-  const systemProperties = Object.fromEntries(Object.entries(baseProperties).filter(([name]) => systemNames.includes(name)));
-  const systemRequired = Array.isArray(base.required) ? base.required.map(String).filter((name) => systemNames.includes(name)) : [];
-  const customRequired = Array.isArray(custom.required) ? custom.required.map(String).filter((name) => !systemNames.includes(name)) : [];
-  return {
-    ...custom,
-    properties: { ...systemProperties, ...asRecord(custom.properties) },
-    required: [...new Set([...systemRequired, ...customRequired])],
-    additionalProperties: false
-  };
 }
 function asRecord(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value && typeof value === "object" && !Array.isArray(value)); }

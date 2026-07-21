@@ -56,7 +56,13 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const shellExecution = snapshot.executions.find((item) => item.workflowNodeId === "prepare")!;
     const agentExecution = snapshot.executions.find((item) => item.workflowNodeId === "agent")!;
     const agentInput = snapshot.packets.find((packet) => packet.id === agentExecution.inputPacketId)?.valueJson;
-    expect(agentInput).toEqual({ prompt: "Task: Implement retry guard. Shell: shell-ready", cwd: process.cwd() });
+    expect(agentInput).toEqual({
+      systemPrompt: "",
+      prompt: "Task: Implement retry guard. Shell: shell-ready",
+      cwd: process.cwd(),
+      skills: [],
+      mcp: {}
+    });
     expect(shellExecution.outputJson).toEqual({ exitCode: 0, processStatus: "completed", stdout: "shell-ready", stderr: "" });
     expect(snapshot.nodes.find((node) => node.workflowNodeId === "prepare")?.processStatus).toBe("completed");
     expect(snapshot.packets.filter((packet) => packet.port === "nodeInput")).toHaveLength(3);

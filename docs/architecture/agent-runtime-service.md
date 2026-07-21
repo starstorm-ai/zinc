@@ -143,11 +143,22 @@ Connector 为请求生成本地 `requestId`，Runtime Service 写入 `agent_serv
 - 固定 MCP 参数中的 `result` 由当前 Agent 的 `io.outputSchema` 单独校验；finalize 后只有这个值成为 Node Output Packet。`status / summary / processStatus` 只投影到 Execution/Trace。
 - `turn/completed` 后 Runtime Service 关闭 binding，读取最后一个 accepted revision，并随 `AgentRuntimeResult` 返回。
 - Connector 不支持动态 Runtime MCP binding 时，required result 节点在启动前 fail fast。
-- Runtime 自动向 `thread/start.developerInstructions` 注入默认协议提示词。启用 required structured result 时，提示词明确要求每个最终结果都调用 `any-harness-runtime.submit_result`，且单独的 assistant 文本不构成合法节点结果；用户在 Inspector 中只需填写业务 Prompt。
+- Runtime 自动向 `thread/start.developerInstructions` 注入默认协议提示词。启用 required structured result 时，提示词明确要求每个最终结果都调用 `any-harness-runtime.submit_result`，且单独的 assistant 文本不构成合法节点结果。Agent 输入中的 `systemPrompt` 放在用户指令段，Runtime MCP 协议指令追加在后，节点不能覆盖系统结果协议。
 - Codex 对 MCP tool call 发出的 elicitation 仅在 `serverName` 精确匹配当前 execution 的 `any-harness-runtime` binding 时自动接受。命令、文件、权限、用户输入和其他 MCP server 请求仍进入人工审批队列。
 - 首个 `turn/completed` 到达但仍无 accepted submission 时，Connector 在同一 thread 内追加且只追加一次 result recovery turn，专门要求补交 Runtime MCP 结果。第二轮仍缺失时正常结束 Runtime session，由 Agent executor 产生 `AGENT_RESULT_MISSING`，不无限重试，也不解析文本兜底。
 
-`codex-cli 0.134.0` 的生成 schema 提供 `thread/start.config`、`thread/start.developerInstructions` 和 `turn/start.outputSchema`。Codex connector 通过 thread-scoped `config.mcp_servers` 注入 Runtime MCP，并设置 `required: true` 与契约对应的 `enabled_tools`，不写全局 config；`outputSchema` 只可作为 final message 约束，不能替代 Runtime MCP submission 或 typed outcome。
+`codex-cli 0.134.0` 的生成 schema 提供 `thread/start.config`、`thread/start.developerInstructions` 和 `turn/start.outputSchema`。Codex connector 通过 thread-scoped `config.mcp_servers` 注入节点 MCP 与 Runtime MCP，不写全局 config。合并顺序是 profile 默认配置、节点 `input.mcp`、execution-scoped Runtime MCP；最后一层设置 `required: true` 与契约对应的 `enabled_tools`。`outputSchema` 只可作为 final message 约束，不能替代 Runtime MCP submission 或 typed outcome。
+
+### 4.6 Agent Prompt、Skills 与业务 MCP
+
+Agent Inspector 的运行参数只有 `io.inputSchema + io.bindings` 一个事实来源：
+
+- `systemPrompt`：可选 literal 文本，注入 `thread/start.developerInstructions`。
+- `prompt`：本轮业务任务文本，注入首个 `turn/start.input` 的 text item；可以绑定上游输出。
+- `skills`：Skill 文件夹 literal 数组。Executor 在启动 session 前解析相对路径、检查 `SKILL.md` 并读取 frontmatter `name`（缺失时使用文件夹名）；Connector 把每个 Skill 作为 `{ type: "skill", name, path }` input item 发送。Result recovery turn 不重复发送 Skill item。
+- `mcp`：以 server name 为 key 的 JSON object，注入当前 thread 的 `config.mcp_servers`。每个 server value 必须是 object，且禁止使用保留名称 `any-harness-runtime`。
+
+这些字段不会写入 Agent profile 或用户全局 Codex 配置。MCP JSON 会随 Workflow Draft/Version 持久化，因此认证信息应引用环境变量或外部凭据机制，不应把长期密钥直接写进 Workflow。
 
 详细 tool schema、幂等、安全和恢复语义见 `runtime-mcp-result.md`。
 

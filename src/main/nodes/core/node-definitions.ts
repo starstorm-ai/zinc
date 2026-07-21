@@ -33,6 +33,24 @@ export const shellOutputSchema = (): JsonSchema => ({
   additionalProperties: false
 });
 
+export const agentInputSchema = (): JsonSchema => ({
+  ...objectSchema({
+    systemPrompt: { type: "string" },
+    prompt: { type: "string", minLength: 1 },
+    cwd: { type: "string", minLength: 1 },
+    skills: { type: "array", items: { type: "string", minLength: 1 } },
+    mcp: { type: "object", additionalProperties: true }
+  }, ["prompt", "cwd"]),
+  additionalProperties: false
+});
+
+export const agentDefaultBindings = (): NodeIoContract["bindings"] => [
+  { target: "/systemPrompt", value: { kind: "literal", value: "" } },
+  { target: "/prompt", value: { kind: "path", source: "source.output.task" } },
+  { target: "/skills", value: { kind: "literal", value: [] } },
+  { target: "/mcp", value: { kind: "literal", value: {} } }
+];
+
 const shellKinds = new Set(["direct", "bash", "git-bash", "cmd", "powershell"]);
 
 function validateShellConfig(node: WorkflowNode) {
@@ -107,8 +125,8 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
       ...config
     }), () => {
       return {
-        inputSchema: { ...objectSchema({ prompt: { type: "string", minLength: 1 }, cwd: { type: "string", minLength: 1 }, metadata: { type: "object" } }, ["prompt", "cwd"]), additionalProperties: false },
-        bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
+        inputSchema: agentInputSchema(),
+        bindings: agentDefaultBindings(),
         outputSchema: {}
       };
     }, () => ["success", "failure"], (node) => node.config.agentProfileId ? [] : [`${node.id}: agentProfileId is required`]),

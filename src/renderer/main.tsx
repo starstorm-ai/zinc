@@ -1272,8 +1272,24 @@ function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnap
 function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number]["io"] {
   const objectSchema = { type: "object", additionalProperties: true };
   if (type === "agent") return {
-    inputSchema: { type: "object", properties: { prompt: { type: "string" }, cwd: { type: "string", minLength: 1 } }, required: ["prompt", "cwd"], additionalProperties: false },
-    bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output.task" } }],
+    inputSchema: {
+      type: "object",
+      properties: {
+        systemPrompt: { type: "string" },
+        prompt: { type: "string", minLength: 1 },
+        cwd: { type: "string", minLength: 1 },
+        skills: { type: "array", items: { type: "string", minLength: 1 } },
+        mcp: { type: "object", additionalProperties: true }
+      },
+      required: ["prompt", "cwd"],
+      additionalProperties: false
+    },
+    bindings: [
+      { target: "/systemPrompt", value: { kind: "literal", value: "" } },
+      { target: "/prompt", value: { kind: "path", source: "source.output.task" } },
+      { target: "/skills", value: { kind: "literal", value: [] } },
+      { target: "/mcp", value: { kind: "literal", value: {} } }
+    ],
     outputSchema: {}
   };
   if (type === "shell" || type === "verify") return {
@@ -1408,14 +1424,15 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
   if (node.type === "agent") {
     const profileId = String(config.agentProfileId ?? "");
     const profile = agents.find((agent) => agent.profile.id === profileId)?.profile;
-    const skills = asRecord(config.skills);
-    const skillCount = Array.isArray(skills.skills) ? skills.skills.length : 0;
-    const mcp = asRecord(config.mcp);
+    const skills = literalBindingValue(node, "/skills");
+    const skillCount = Array.isArray(skills) ? skills.length : 0;
+    const mcp = literalBindingValue(node, "/mcp");
+    const mcpCount = mcp && typeof mcp === "object" && !Array.isArray(mcp) ? Object.keys(mcp).length : 0;
     const cwd = node.io.bindings.find((binding) => binding.target === "/cwd")?.value;
     return [
       profile?.name ?? (profileId || "agent"),
       `${skillCount} skill${skillCount === 1 ? "" : "s"}`,
-      mcp.enabled ? `${Array.isArray(mcp.servers) ? mcp.servers.length : 0} MCP` : "MCP off",
+      mcpCount ? `${mcpCount} MCP` : "MCP off",
       cwd ? "cwd set" : "cwd required"
     ];
   }
@@ -1436,6 +1453,11 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
   if (node.type === "approval") return [`${Array.isArray(config.options) ? config.options.length : 2} options`, "human"];
   if (node.type === "report") return [String(config.format ?? "markdown"), "artifact"];
   return [];
+}
+
+function literalBindingValue(node: UiWorkflowGraph["nodes"][number], target: string) {
+  const value = node.io.bindings.find((binding) => binding.target === target)?.value;
+  return value?.kind === "literal" ? value.value : undefined;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

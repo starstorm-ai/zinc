@@ -1,12 +1,19 @@
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import type { AgentResultContract, JsonValue } from "../../../shared/types";
+import type { AgentSkillInput } from "../../agents/core/connector";
 import type { AgentServicePort } from "../../ports";
 import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
 
 interface AgentNodeInput {
+  systemPrompt?: string;
   prompt: string;
   cwd: string;
-  metadata?: Record<string, JsonValue>;
+  skills?: string[];
+  mcp?: Record<string, JsonValue>;
 }
+
+const runtimeMcpServerName = "any-harness-runtime";
 
 export class AgentNodeExecutor implements NodeExecutor {
   readonly nodeTypes = ["agent"] as const;
@@ -20,6 +27,16 @@ export class AgentNodeExecutor implements NodeExecutor {
     if (!profile) return failure("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`, false);
     if (!input.prompt?.trim()) return failure("AGENT_PROMPT_REQUIRED", "Resolved Agent input.prompt is required", false);
     if (!input.cwd?.trim()) return failure("AGENT_CWD_REQUIRED", "Resolved Agent input.cwd is required", false);
+
+    let skills: AgentSkillInput[];
+    let mcpServers: Record<string, JsonValue>;
+    try {
+      skills = await resolveSkills(input.cwd, input.skills ?? []);
+      mcpServers = validateMcpServers(input.mcp ?? {});
+    } catch (error) {
+      if (error instanceof AgentInputError) return failure(error.code, error.message, false);
+      throw error;
+    }
 
     const executionMode = String(context.node.config.executionMode ?? "oneshot") as "oneshot" | "interactive";
     if (!profile.supportedModes.includes(executionMode)) return failure("AGENT_MODE_UNSUPPORTED", `Agent profile ${profile.id} does not support ${executionMode}`, false);
@@ -40,7 +57,10 @@ export class AgentNodeExecutor implements NodeExecutor {
       executionId: context.executionId,
       attempt: context.attempt,
       profile,
+      systemPrompt: input.systemPrompt,
       prompt: input.prompt,
+      skills,
+      mcpServers,
       cwd: input.cwd,
       timeoutSec: context.node.timeoutSec ?? context.snapshot.workflow.settings.defaultTimeoutSec,
       env: undefined,
@@ -97,6 +117,48 @@ export class AgentNodeExecutor implements NodeExecutor {
 
   cancelExecution(executionId: string, reason?: string) { return this.agents.stopExecution(executionId, reason); }
   cancelRun(runId: string, reason?: string) { return this.agents.stopRun(runId, reason); }
+}
+
+class AgentInputError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "AgentInputError";
+  }
+}
+
+async function resolveSkills(cwd: string, directories: string[]): Promise<AgentSkillInput[]> {
+  const result: AgentSkillInput[] = [];
+  for (const configured of directories) {
+    const directory = path.resolve(cwd, configured.trim());
+    const skillFile = path.join(directory, "SKILL.md");
+    try {
+      if (!(await stat(directory)).isDirectory()) throw new Error("not a directory");
+      const source = await readFile(skillFile, "utf8");
+      result.push({ name: skillName(source) ?? path.basename(directory), path: skillFile });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new AgentInputError("AGENT_SKILL_NOT_FOUND", `Skill folder must contain a readable SKILL.md: ${directory} (${detail})`);
+    }
+  }
+  return result;
+}
+
+function skillName(source: string) {
+  const frontmatter = /^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source)?.[1];
+  const value = frontmatter ? /^name:\s*["']?([^\r\n"']+)["']?\s*$/m.exec(frontmatter)?.[1]?.trim() : undefined;
+  return value || undefined;
+}
+
+function validateMcpServers(value: Record<string, JsonValue>) {
+  if (Object.prototype.hasOwnProperty.call(value, runtimeMcpServerName)) {
+    throw new AgentInputError("AGENT_MCP_SERVER_RESERVED", `MCP server name ${runtimeMcpServerName} is reserved by the Agent runtime.`);
+  }
+  for (const [name, config] of Object.entries(value)) {
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
+      throw new AgentInputError("AGENT_MCP_INVALID", `MCP server ${name} configuration must be a JSON object.`);
+    }
+  }
+  return value;
 }
 
 function failure(code: string, message: string, retryable: boolean, runtime?: unknown): NodeExecutionOutcome<JsonValue> {

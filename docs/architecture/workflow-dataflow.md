@@ -605,8 +605,6 @@ interface AgentNodeConfig {
   model?: string;
   permissions?: AgentPermissions;
   timeoutSec?: number;
-  mcp?: McpConfig[];
-  skills?: SkillConfig[];
   result: {
     mode: "structuredRequired" | "structuredOptional" | "textOnly";
   };
@@ -620,8 +618,11 @@ interface AgentNodeConfig {
 
 ```ts
 interface AgentNodeInput {
+  systemPrompt?: string;
   prompt: string;
   cwd: string;
+  skills?: string[];
+  mcp?: Record<string, JsonValue>;
   conversation?: {
     threadId?: string;
     messages?: Array<{
@@ -630,16 +631,17 @@ interface AgentNodeInput {
     }>;
   };
   attachments?: ArtifactReference[];
-  metadata?: Record<string, JsonValue>;
 }
 ```
 
+- `systemPrompt` 是可选的节点级系统指令。Simple Inspector 只把它保存成 literal binding；Codex connector 将它写入 `thread/start.developerInstructions`，不会与业务 Prompt 拼接。
 - `prompt` 是必填的最终 resolved prompt。Inspector 可以用 literal、path、template 或 expression 绑定它。
 - `cwd` 是必填的 Agent 工作目录，只接受由 Inspector 系统目录选择弹窗写入的 literal 路径。
+- `skills` 是可选的 Skill 文件夹路径数组。每个路径相对于 `cwd` 解析（绝对路径保持不变），目录必须包含可读的 `SKILL.md`。Codex connector 将其转换为 `turn/start.input` 的 `skill` item。
+- `mcp` 是可选的 MCP server JSON 对象，key 是 server name，value 是对应的 thread-scoped server config。`any-harness-runtime` 是保留名称，节点输入不能覆盖它。
 - `conversation` 用于显式延续会话，不能从隐藏全局变量推断。
-- `metadata` 是业务 metadata，不用于 connector 私有配置。
 
-Agent Input 不再支持 `data` 或 `workspace`。Start Input 也不承担工作目录配置；每个 Agent 节点独立声明自己的 `cwd`。
+Agent Input 不再支持 `data`、`workspace` 或 `metadata`。Start Input 也不承担工作目录配置；每个 Agent 节点独立声明自己的 `cwd`。`systemPrompt / prompt / skills / mcp` 均由 `io.inputSchema + io.bindings` 保存和解析，不在 `node.config` 中维护第二份配置。
 
 Handler 收到的是统一 `AgentNodeInput`，不直接解析 Inspector 的 prompt source 模式。
 

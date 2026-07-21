@@ -405,8 +405,56 @@ describe("WorkflowService DSL 0.3", () => {
       value: { kind: "path", source: "source.output.task" }
     });
     expect(agent?.io.inputSchema).toMatchObject({
-      properties: { cwd: { type: "string" } },
+      properties: {
+        systemPrompt: { type: "string" },
+        prompt: { type: "string" },
+        cwd: { type: "string" },
+        skills: { type: "array", items: { type: "string" } },
+        mcp: { type: "object" }
+      },
       required: ["prompt", "cwd"]
     });
+    expect(agent?.io.bindings).toEqual(expect.arrayContaining([
+      { target: "/systemPrompt", value: { kind: "literal", value: "" } },
+      { target: "/skills", value: { kind: "literal", value: [] } },
+      { target: "/mcp", value: { kind: "literal", value: {} } }
+    ]));
+  });
+
+  it("adds the current Agent input contract to an older draft without replacing existing bindings", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [startNode(), {
+        id: "agent", type: "agent",
+        io: {
+          inputSchema: {
+            type: "object",
+            properties: { prompt: { type: "string" }, cwd: { type: "string" }, metadata: { type: "object" } },
+            required: ["prompt", "cwd", "metadata"],
+            additionalProperties: false
+          },
+          bindings: [
+            { target: "/prompt", value: { kind: "literal", value: "Keep this prompt" } },
+            { target: "/cwd", value: { kind: "literal", value: "/workspace" } },
+            { target: "/metadata", value: { kind: "literal", value: { legacy: true } } }
+          ],
+          outputSchema: {}
+        }
+      }],
+      edges: [{ from: "start", to: "agent", outlet: "default" }]
+    });
+
+    const draft = await service.createDraft({ graph });
+    const agent = draft.draftGraphJson.nodes.find((node) => node.id === "agent")!;
+    expect(agent.io.inputSchema.properties).toMatchObject({ systemPrompt: { type: "string" }, skills: { type: "array" }, mcp: { type: "object" } });
+    expect(agent.io.inputSchema.properties).not.toHaveProperty("metadata");
+    expect(agent.io.inputSchema.required).not.toContain("metadata");
+    expect(agent.io.bindings.some((binding) => binding.target === "/metadata")).toBe(false);
+    expect(agent.io.bindings).toContainEqual({ target: "/prompt", value: { kind: "literal", value: "Keep this prompt" } });
+    expect(agent.io.bindings).toEqual(expect.arrayContaining([
+      { target: "/systemPrompt", value: { kind: "literal", value: "" } },
+      { target: "/skills", value: { kind: "literal", value: [] } },
+      { target: "/mcp", value: { kind: "literal", value: {} } }
+    ]));
   });
 });

@@ -50,6 +50,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
     return {
       modes: profile.supportedModes,
       supportsCancel: true,
+      supportsSkills: true,
       supportsMcp: true,
       supportsServerRequests: true,
       supportsRuntimeMcpBinding: true,
@@ -125,11 +126,14 @@ export class CodexAppServerConnector implements AgentServerConnector {
       }
     });
 
-    const startTurn = async (text: string) => {
+    const startTurn = async (text: string, includeSkills = false) => {
       if (!threadId) throw new Error("Codex thread is not active.");
       const turn = turnStartResponseSchema.parse(await client.request("turn/start", {
         threadId,
-        input: [{ type: "text", text }],
+        input: [
+          { type: "text", text },
+          ...(includeSkills ? input.skills.map((skill) => ({ type: "skill", name: skill.name, path: skill.path })) : [])
+        ],
         cwd: input.workspaceRoot,
         approvalPolicy: input.profile.approvalPolicy ?? "never",
         sandboxPolicy: sandboxPolicy(input.profile, input.workspaceRoot),
@@ -223,11 +227,11 @@ export class CodexAppServerConnector implements AgentServerConnector {
         approvalPolicy: input.profile.approvalPolicy ?? "never",
         sandbox: input.profile.sandboxMode ?? "workspace-write",
         serviceName: "any_harness",
-        developerInstructions: input.runtimeMcp?.developerInstructions ?? null,
-        config: threadConfig(input.profile, input.runtimeMcp)
+        developerInstructions: mergeDeveloperInstructions(input.systemPrompt, input.runtimeMcp?.developerInstructions),
+        config: threadConfig(input.profile, input.mcpServers, input.runtimeMcp)
       }));
       threadId = thread.thread.id;
-      await startTurn(input.prompt);
+      await startTurn(input.prompt, true);
     } catch (error) {
       signal.removeEventListener("abort", abort);
       await close();
@@ -261,7 +265,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
   }
 }
 
-function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runtimeMcp"]) {
+function threadConfig(profile: AgentProfile, nodeMcpServers: AgentSessionInput["mcpServers"], runtimeMcp: AgentSessionInput["runtimeMcp"]) {
   const configured = asRecord(profile.connectorConfig?.threadConfig);
   const configuredPlugins = asRecord(configured.plugins);
   const figmaPlugin = asRecord(configuredPlugins["figma@openai-curated"]);
@@ -282,7 +286,8 @@ function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runt
         ...figmaMcpServer,
         url: typeof figmaMcpServer.url === "string" ? figmaMcpServer.url : "https://mcp.figma.com/mcp",
         enabled: false
-      }
+      },
+      ...nodeMcpServers
     }
   };
   if (!runtimeMcp) return isolatedConfig;
@@ -299,6 +304,11 @@ function threadConfig(profile: AgentProfile, runtimeMcp: AgentSessionInput["runt
       }
     }
   };
+}
+
+function mergeDeveloperInstructions(systemPrompt: string | undefined, runtimeInstructions: string | undefined) {
+  const sections = [systemPrompt?.trim(), runtimeInstructions?.trim()].filter((value): value is string => Boolean(value));
+  return sections.length ? sections.join("\n\n") : null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

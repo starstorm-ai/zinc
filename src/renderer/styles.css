@@ -686,6 +686,20 @@ h2 {
   color: var(--brand);
 }
 
+.skillDirectories {
+  display: grid;
+  gap: 7px;
+}
+
+.skillDirectories .pathPicker {
+  grid-template-columns: minmax(0, 1fr) 36px 32px;
+}
+
+.skillDirectories .iconTextButton {
+  min-width: 32px;
+  padding: 0;
+}
+
 label {
   display: grid;
   gap: 6px;

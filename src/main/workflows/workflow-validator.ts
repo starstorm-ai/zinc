@@ -204,9 +204,13 @@ function validateCurrentNodeContract(node: WorkflowNode, errors: string[]) {
     if (isLegacyAgentOutputEnvelope(node.io.outputSchema)) errors.push(`${node.id}: Agent outputSchema must describe business output directly; Runtime MCP protocol fields are internal`);
     if (schemaHasProperty(node.io.inputSchema, "data")) errors.push(`${node.id}: Agent input data is not supported`);
     if (schemaHasProperty(node.io.inputSchema, "workspace")) errors.push(`${node.id}: Agent input workspace is not supported; use cwd`);
+    if (schemaHasProperty(node.io.inputSchema, "metadata")) errors.push(`${node.id}: Agent input metadata is not supported`);
     if (node.io.inputSchema.additionalProperties !== false) errors.push(`${node.id}: Agent input schema must set additionalProperties to false`);
     if (node.io.bindings.some((binding) => binding.target === "/data" || binding.target.startsWith("/data/") || binding.target === "/workspace" || binding.target.startsWith("/workspace/"))) {
       errors.push(`${node.id}: Agent bindings cannot target removed data or workspace inputs`);
+    }
+    if (node.io.bindings.some((binding) => binding.target === "/metadata" || binding.target.startsWith("/metadata/"))) {
+      errors.push(`${node.id}: Agent bindings cannot target removed metadata input`);
     }
     const cwdSchema = schemaAtPointer(node.io.inputSchema, "/cwd");
     if (!cwdSchema) errors.push(`${node.id}: Agent input schema must define cwd`);

@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import type { RunGraphSnapshot } from "../../../shared/types";
 import type { AgentServicePort } from "../../ports";
 import { fakeProfile } from "../../testing/runtime-fixtures";
@@ -74,4 +77,69 @@ describe("AgentNodeExecutor", () => {
       resultContract: expect.objectContaining({ resultSchema: node.io.outputSchema })
     }));
   });
+
+  it("resolves skill folders and forwards system prompt, skills and MCP servers", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "any-harness-agent-skill-"));
+    const skillDirectory = path.join(root, "review-skill");
+    await mkdir(skillDirectory);
+    await writeFile(path.join(skillDirectory, "SKILL.md"), "---\nname: review-guidelines\ndescription: Review changes\n---\n\nReview carefully.\n");
+    const runTurn = vi.fn(async () => ({ processStatus: "completed" as const, outputText: "done" }));
+    const agents = fakeAgents(runTurn);
+    const node = createDefaultNodeDefinitions().normalize({
+      id: "agent", type: "agent", name: "Agent",
+      config: { agentProfileId: fakeProfile.id, result: { mode: "textOnly" } }
+    });
+
+    try {
+      const outcome = await new AgentNodeExecutor(agents).execute({
+        runId: "run-1", executionId: "execution-1", attempt: 1, scopeId: "scope-1", node,
+        input: {
+          systemPrompt: "Act as a reviewer.", prompt: "Review this change", cwd: root,
+          skills: ["review-skill"], mcp: { docs: { url: "https://docs.example.com/mcp", enabled: true } }
+        },
+        snapshot: { run: { workspaceRoot: root }, workflow: { settings: { defaultTimeoutSec: 60 } } } as unknown as RunGraphSnapshot,
+        emit: vi.fn(async () => undefined)
+      });
+
+      expect(outcome).toMatchObject({ status: "succeeded", output: "done" });
+      expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({
+        systemPrompt: "Act as a reviewer.",
+        skills: [{ name: "review-guidelines", path: path.join(skillDirectory, "SKILL.md") }],
+        mcpServers: { docs: { url: "https://docs.example.com/mcp", enabled: true } }
+      }));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects missing skills and the reserved Runtime MCP server name before starting an agent", async () => {
+    const runTurn = vi.fn(async () => ({ processStatus: "completed" as const, outputText: "done" }));
+    const agents = fakeAgents(runTurn);
+    const node = createDefaultNodeDefinitions().normalize({
+      id: "agent", type: "agent", name: "Agent",
+      config: { agentProfileId: fakeProfile.id, result: { mode: "textOnly" } }
+    });
+    const snapshot = { run: { workspaceRoot: "/workspace" }, workflow: { settings: { defaultTimeoutSec: 60 } } } as unknown as RunGraphSnapshot;
+    const base = { runId: "run-1", executionId: "execution-1", attempt: 1, scopeId: "scope-1", node, snapshot, emit: vi.fn(async () => undefined) };
+
+    await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", skills: ["missing"] } }))
+      .resolves.toMatchObject({ status: "failed", error: { code: "AGENT_SKILL_NOT_FOUND" } });
+    await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", mcp: { "any-harness-runtime": {} } } }))
+      .resolves.toMatchObject({ status: "failed", error: { code: "AGENT_MCP_SERVER_RESERVED" } });
+    await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", mcp: { invalid: "not-an-object" } } }))
+      .resolves.toMatchObject({ status: "failed", error: { code: "AGENT_MCP_INVALID" } });
+    expect(runTurn).not.toHaveBeenCalled();
+  });
 });
+
+function fakeAgents(runTurn: AgentServicePort["runTurn"]): AgentServicePort {
+  return {
+    async listProfiles() { return [fakeProfile]; },
+    async detectAgents() { return []; },
+    runTurn,
+    async sendInput() {},
+    async resolveRequest() {},
+    async stopRun() {},
+    async stopExecution() {}
+  };
+}
