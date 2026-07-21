@@ -77,7 +77,7 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     name: "Shell node",
     description: "Run a scoped command",
     config: {
-      output: { maxOutputBytes: 256000, stripAnsi: true, parse: "text" },
+      output: { maxOutputBytes: 256000, stripAnsi: true },
       successPolicy: { exitCodes: [0], failOnStderr: false },
       permissions: { requiresApproval: false, destructiveCommands: "ask" }
     }
@@ -92,7 +92,7 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
     name: "Verify node",
     description: "Assert output quality",
     config: {
-      output: { maxOutputBytes: 256000, stripAnsi: true, parse: "text" },
+      output: { maxOutputBytes: 256000, stripAnsi: true },
       successPolicy: { exitCodes: [0], failOnStderr: false },
       permissions: { requiresApproval: false, destructiveCommands: "ask" }
     }
@@ -1277,9 +1277,9 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
     outputSchema: {}
   };
   if (type === "shell" || type === "verify") return {
-    inputSchema: { type: "object", properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" }, data: objectSchema }, required: ["command"], additionalProperties: true },
+    inputSchema: { type: "object", properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, required: ["command"], additionalProperties: true },
     bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
-    outputSchema: { type: "object", properties: { status: { enum: ["pass", "failure", "partial", "blocked"] }, summary: { type: "string" }, result: { type: "object" }, error: { type: "object" }, blocking: { type: "object" } }, required: ["status", "summary"], additionalProperties: true }
+    outputSchema: { type: "object", properties: { exitCode: { type: ["integer", "null"] }, processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] }, stdout: { type: "string" }, stderr: { type: "string" } }, required: ["exitCode", "processStatus", "stdout", "stderr"], additionalProperties: false }
   };
   if (type === "if") return { inputSchema: objectSchema, bindings: [], outputSchema: { type: "object", properties: { matched: { type: "boolean" }, outlet: { enum: ["true", "false"] } }, required: ["matched", "outlet"], additionalProperties: false } };
   return { inputSchema: objectSchema, bindings: [], outputSchema: objectSchema };
@@ -1421,11 +1421,11 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
   }
   if (node.type === "shell" || node.type === "verify") {
     const shell = asRecord(config.shell);
-    const command = asRecord(config.command);
+    const command = node.io.bindings.find((binding) => binding.target === "/command")?.value;
     const permissions = asRecord(config.permissions);
     return [
-      String(shell.kind ?? "bash"),
-      String(command.command ?? "command"),
+      String(shell.kind ?? "direct"),
+      command?.kind === "literal" ? String(command.value) : command?.kind ?? "command",
       permissions.requiresApproval ? "approval" : "auto"
     ];
   }

@@ -36,7 +36,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
           id: "agent", type: "agent",
           config: { agentProfileId: "fake-default", result: { mode: "structuredRequired" } },
           io: { bindings: [
-            { target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.result.stdout }}" } },
+            { target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.stdout }}" } },
             { target: "/cwd", value: { kind: "literal", value: process.cwd() } }
           ] }
         }
@@ -53,9 +53,12 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
+    const shellExecution = snapshot.executions.find((item) => item.workflowNodeId === "prepare")!;
     const agentExecution = snapshot.executions.find((item) => item.workflowNodeId === "agent")!;
     const agentInput = snapshot.packets.find((packet) => packet.id === agentExecution.inputPacketId)?.valueJson;
     expect(agentInput).toEqual({ prompt: "Task: Implement retry guard. Shell: shell-ready", cwd: process.cwd() });
+    expect(shellExecution.outputJson).toEqual({ exitCode: 0, processStatus: "completed", stdout: "shell-ready", stderr: "" });
+    expect(snapshot.nodes.find((node) => node.workflowNodeId === "prepare")?.processStatus).toBe("completed");
     expect(snapshot.packets.filter((packet) => packet.port === "nodeInput")).toHaveLength(3);
     expect(snapshot.packets.filter((packet) => packet.port === "nodeOutput")).toHaveLength(3);
     expect(agentExecution.outputJson).toEqual({ ok: true });
@@ -72,7 +75,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       async execute() {
         const message = "expected failure";
         return {
-          status: "failed", output: { status: "failure", summary: message, result: { processStatus: "failed", stdout: "partial", stderr: message }, error: { code: "EXPECTED", message, retryable: false } },
+          status: "failed", output: { exitCode: 2, processStatus: "failed", stdout: "partial", stderr: message },
           error: { code: "EXPECTED", message }, retryable: false, selectedOutlets: ["failure"]
         };
       }
@@ -82,8 +85,8 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       state: { channels: { lastError: { schema: { type: "string" }, scope: "run", reducer: { kind: "replace" }, initial: "" } } },
       nodes: [
         startNode(),
-        { id: "work", type: "shell", io: { stateWrites: [{ channel: "lastError", value: { kind: "path", source: "output.summary" }, applyOn: ["failure"] }] } },
-        { id: "recover", type: "report", io: { bindings: [{ target: "/error", value: { kind: "path", source: "source.output.error" } }] } }
+        { id: "work", type: "shell", io: { stateWrites: [{ channel: "lastError", value: { kind: "path", source: "output.stderr" }, applyOn: ["failure"] }] } },
+        { id: "recover", type: "report", io: { bindings: [{ target: "/error", value: { kind: "path", source: "source.output.stderr" } }] } }
       ],
       edges: [
         { from: "start", to: "work", outlet: "default" },
@@ -110,7 +113,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       async execute(context) {
         return {
           status: "succeeded",
-          output: { status: "pass", summary: context.node.id, result: { processStatus: "completed", stdout: context.node.id, stderr: "", iteration: context.iteration ?? 0 } },
+          output: { exitCode: context.iteration ?? 0, processStatus: "completed", stdout: context.node.id, stderr: "" },
           selectedOutlets: ["success"]
         };
       }
@@ -122,10 +125,10 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         startNode({ type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] }),
         { id: "gate", type: "if", config: { condition: { mode: "expression", expression: { language: "javascript", source: "input.enabled === true" } } }, io: { bindings: [{ target: "/enabled", value: { kind: "path", source: "source.output.enabled" } }] } },
         { id: "fork", type: "parallel", config: { joinId: "join", maxConcurrency: 2, failPolicy: "waitAll" } },
-        { id: "left", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.summary" } }] } },
-        { id: "right", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.summary" } }] } },
+        { id: "left", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
+        { id: "right", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
         { id: "join", type: "join", config: { gatewayId: "fork", waitFor: "all", mapping: { mode: "objectByBranch" } } },
-        { id: "loop", type: "loop", config: { mode: "while", condition: { language: "javascript", source: "input.iteration == null || input.iteration < 2" }, maxIterations: 3, onLimit: "fail" }, io: { bindings: [{ target: "/iteration", value: { kind: "path", source: "source.output.result.iteration" }, optional: true }] } },
+        { id: "loop", type: "loop", config: { mode: "while", condition: { language: "javascript", source: "input.iteration == null || input.iteration < 2" }, maxIterations: 3, onLimit: "fail" }, io: { bindings: [{ target: "/iteration", value: { kind: "path", source: "source.output.exitCode" }, optional: true }] } },
         { id: "body", type: "shell" }, { id: "done", type: "report" }, { id: "disabled", type: "report" }
       ],
       edges: [

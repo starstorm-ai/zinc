@@ -299,7 +299,9 @@ export class RunService {
       const message = messageOf(error);
       await this.finish(execution.id, {
         status: "failed",
-        output: { status: "failure", summary: message, error: { code: "NODE_EXECUTION_ERROR", message, retryable: false } },
+        output: node.type === "shell" || node.type === "verify"
+          ? { exitCode: null, processStatus: "failed", stdout: "", stderr: message }
+          : { status: "failure", summary: message, error: { code: "NODE_EXECUTION_ERROR", message, retryable: false } },
         error: { code: "NODE_EXECUTION_ERROR", message }, retryable: false, selectedOutlets: ["failure"]
       });
     }
@@ -751,7 +753,6 @@ function failInline(data: HarnessStoreShape, run: RunRecord, execution: NodeExec
 function persistOutput(data: HarnessStoreShape, execution: NodeExecutionRecord, node: WorkflowNode, output: unknown, outputSchema = node.io.outputSchema) {
   const value = validateJsonValue(outputSchema, toJson(output), "NODE_OUTPUT_INVALID");
   const existing = data.dataPackets.find((item) => item.executionId === execution.id && item.port === "nodeOutput");
-  if (existing && execution.status !== "waiting") return existing;
   const packet = createPacket(execution.runId, execution.id, execution.scopeId, "nodeOutput", value, outputSchema, {
     attempt: execution.attempt,
     ...(existing ? { supersedesPacketId: existing.id } : {})
@@ -1037,13 +1038,14 @@ function projectNode(data: HarnessStoreShape, execution: NodeExecutionRecord, st
   if (!node) return;
   const envelope = (patch.outputJson ?? execution.outputJson ?? {}) as Record<string, unknown>;
   const runtime = (envelope.runtime as Record<string, unknown> | undefined) ?? {};
-  const shell = (envelope.result as Record<string, unknown> | undefined) ?? {};
   Object.assign(node, patch, {
     status, attempt: execution.attempt, latestExecutionId: execution.id,
     startedAt: execution.startedAt ?? node.startedAt, endedAt: execution.endedAt,
-    processStatus: patch.processStatus ?? runtime.processStatus ?? shell.processStatus ?? node.processStatus,
-    agentReportedOutcome: patch.agentReportedOutcome ?? (node.type === "agent" ? node.agentReportedOutcome : envelope.status === "pass" ? "success" : envelope.status === "failure" ? "failed" : envelope.status ?? node.agentReportedOutcome),
-    verificationStatus: execution.workflowNodeId && node.type === "verify" ? (envelope.status === "pass" ? "passed" : "failed") : node.verificationStatus
+    processStatus: patch.processStatus ?? runtime.processStatus ?? (typeof envelope.processStatus === "string" ? envelope.processStatus : undefined) ?? node.processStatus,
+    agentReportedOutcome: patch.agentReportedOutcome ?? node.agentReportedOutcome,
+    verificationStatus: execution.workflowNodeId && node.type === "verify"
+      ? status === "succeeded" ? "passed" : status === "failed" ? "failed" : node.verificationStatus
+      : node.verificationStatus
   });
   node.qualityStatus = node.status === "failed" ? "failed" : node.verificationStatus === "passed" ? "passed" : node.agentReportedOutcome === "partial" || node.agentReportedOutcome === "blocked" ? "needs_review" : "unknown";
 }

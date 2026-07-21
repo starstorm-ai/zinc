@@ -24,13 +24,6 @@ export function NodeInspectorV03({
   const [advanced, setAdvanced] = useState(() => window.localStorage.getItem(inspectorModeStorageKey) === "true");
   React.useEffect(() => window.localStorage.setItem(inspectorModeStorageKey, String(advanced)), [advanced]);
   const updateIo = (patch: Partial<typeof node.io>) => onPatch({ io: { ...node.io, ...patch } });
-  const setBinding = (target: string, value: BindingValue) => {
-    const existing = node.io.bindings.find((binding) => binding.target === target);
-    const bindings = existing
-      ? node.io.bindings.map((binding) => binding.target === target ? { ...binding, value } : binding)
-      : [...node.io.bindings, { target, value }];
-    updateIo({ bindings });
-  };
   const dataSources = useMemo(() => buildDataSources(graph, node.id, runGraph), [graph, node.id, runGraph]);
 
   return (
@@ -50,7 +43,7 @@ export function NodeInspectorV03({
 
       {node.type === "start" && <StartEditor node={node} onConfigPatch={onConfigPatch} updateIo={updateIo} />}
       {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-      {(node.type === "shell" || node.type === "verify") && <ShellEditor node={node} setBinding={setBinding} onConfigPatch={onConfigPatch} />}
+      {(node.type === "shell" || node.type === "verify") && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "if" && <IfEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
       {node.type === "join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
@@ -68,8 +61,12 @@ export function NodeInspectorV03({
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
             <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: node.type === "start" ? withoutSchemaProperty(inputSchema as JsonSchema, "folder") : inputSchema as JsonSchema })} />
           </InspectorSection>
-          <InspectorSection title="Output parameters schema" description="Every execution writes output parameters using this schema.">
-            <JsonEditor value={node.io.outputSchema} onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })} />
+          <InspectorSection title="Output parameters schema" description={node.type === "shell" || node.type === "verify" ? "This schema is fixed by the Shell runtime and is read-only." : "Every execution writes output parameters using this schema."}>
+            <JsonEditor
+              value={node.io.outputSchema}
+              readOnly={node.type === "shell" || node.type === "verify"}
+              onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })}
+            />
           </InspectorSection>
           <InspectorSection title="Shared data writes" description="Only explicit writes create a new shared data snapshot.">
             <JsonEditor value={node.io.stateWrites ?? []} onChange={(stateWrites) => updateIo({ stateWrites: Array.isArray(stateWrites) ? stateWrites as typeof node.io.stateWrites : [] })} />
@@ -148,24 +145,26 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
   );
 }
 
-function ShellEditor({ node, setBinding, onConfigPatch }: EditorProps & { setBinding: (target: string, value: BindingValue) => void }) {
-  const output = asRecord(node.config.output);
+function ShellEditor({ node, onConfigPatch }: EditorProps) {
+  const shell = asRecord(node.config.shell);
   const success = asRecord(node.config.successPolicy);
   const permissions = asRecord(node.config.permissions);
-  const command = node.io.bindings.find((binding) => binding.target === "/command")?.value;
-  const args = node.io.bindings.find((binding) => binding.target === "/args")?.value;
   return (
     <>
-      <InspectorSection title="Command">
-        <label>Executable<input className="mono" value={bindingText(command)} onChange={(event) => setBinding("/command", { kind: "literal", value: event.target.value })} /></label>
-        <label>Arguments<input className="mono" value={Array.isArray(bindingLiteral(args)) ? (bindingLiteral(args) as JsonValue[]).join(" ") : ""} onChange={(event) => setBinding("/args", { kind: "literal", value: splitArgs(event.target.value) })} /></label>
+      <InspectorSection title="Shell">
+        <label>Shell<select value={String(shell.kind ?? "direct")} onChange={(event) => onConfigPatch({ shell: { ...shell, kind: event.target.value } })}>
+          <option value="direct">Direct executable</option>
+          <option value="bash">Bash</option>
+          <option value="git-bash">Git Bash</option>
+          <option value="cmd">Command Prompt (cmd)</option>
+          <option value="powershell">PowerShell</option>
+        </select></label>
       </InspectorSection>
       <InspectorSection title="Success">
         <label>Successful exit codes<input value={Array.isArray(success.exitCodes) ? success.exitCodes.join(", ") : "0"} onChange={(event) => onConfigPatch({ successPolicy: { ...success, exitCodes: event.target.value.split(",").map(Number).filter(Number.isFinite) } })} /></label>
         <label className="checkLine"><input type="checkbox" checked={Boolean(success.failOnStderr)} onChange={(event) => onConfigPatch({ successPolicy: { ...success, failOnStderr: event.target.checked } })} />Treat stderr as failure</label>
       </InspectorSection>
-      <InspectorSection title="Output parameters">
-        <label>Parse stdout<select value={String(output.parse ?? "text")} onChange={(event) => onConfigPatch({ output: { ...output, parse: event.target.value } })}><option value="text">Text</option><option value="json">JSON</option></select></label>
+      <InspectorSection title="Permissions">
         <label className="checkLine"><input type="checkbox" checked={Boolean(permissions.requiresApproval)} onChange={(event) => onConfigPatch({ permissions: { ...permissions, requiresApproval: event.target.checked } })} />Ask before running</label>
       </InspectorSection>
       <PathSummary labels={["Success", "Failure"]} />
@@ -365,11 +364,11 @@ function SchemaFieldBuilder({ schema, onChange, compact = false, fixedTextParame
   return <div className={`schemaBuilder ${compact ? "compact" : ""}`}>{rows.map(([name, definition]) => { const field = asRecord(definition); const fixedText = fixedTextParameters.includes(name); return <div className={`schemaField ${fixedText ? "fixedText" : ""}`} key={name}><input aria-label="Parameter name" value={name} onChange={(event) => rename(name, event.target.value)} />{!fixedText && <select aria-label={`${name} type`} value={String(field.type ?? "string")} onChange={(event) => onChange({ ...schema, properties: { ...properties, [name]: { ...field, type: event.target.value } } })}><option value="string">Text</option><option value="number">Number</option><option value="integer">Whole number</option><option value="boolean">Yes / No</option><option value="object">Object</option><option value="array">List</option></select>}<label className="fieldRequired"><input type="checkbox" checked={required.has(name)} onChange={(event) => { const next = new Set(required); event.target.checked ? next.add(name) : next.delete(name); onChange({ ...schema, required: [...next] }); }} />Required</label><button type="button" className="iconTextButton" title="Remove parameter" onClick={() => { const next = { ...properties }; delete next[name]; onChange({ ...schema, properties: next, required: [...required].filter((item) => item !== name) }); }}>×</button></div>; })}<button type="button" className="secondaryAction" onClick={() => { let index = 1; let name = `parameter${index}`; while (properties[name]) name = `parameter${++index}`; onChange({ ...schema, type: "object", properties: { ...properties, [name]: { type: "string" } }, required: [...required], additionalProperties: false }); }}>Add parameter</button></div>;
 }
 
-function JsonEditor({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
+function JsonEditor({ value, onChange, readOnly = false }: { value: unknown; onChange: (value: unknown) => void; readOnly?: boolean }) {
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [invalid, setInvalid] = useState(false);
   React.useEffect(() => setText(JSON.stringify(value, null, 2)), [value]);
-  return <div className={`jsonEditor ${invalid ? "invalid" : ""}`}><textarea className="mono" value={text} onChange={(event) => { const next = event.target.value; setText(next); try { onChange(JSON.parse(next)); setInvalid(false); } catch { setInvalid(true); } }} />{invalid && <span>Fix the JSON before continuing.</span>}</div>;
+  return <div className={`jsonEditor ${invalid ? "invalid" : ""} ${readOnly ? "readOnly" : ""}`}><textarea className="mono" value={text} readOnly={readOnly} aria-readonly={readOnly} onChange={(event) => { if (readOnly) return; const next = event.target.value; setText(next); try { onChange(JSON.parse(next)); setInvalid(false); } catch { setInvalid(true); } }} />{invalid && <span>Fix the JSON before continuing.</span>}</div>;
 }
 
 function InspectorSection({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) { return <section className="inspectorSection"><header><strong>{title}</strong>{description && <p>{description}</p>}</header><div className="sectionFields">{children}</div></section>; }
@@ -483,9 +482,6 @@ function topLevelBindingName(target: string) {
   if (!target.startsWith("/") || target.slice(1).includes("/")) return undefined;
   return target.slice(1).replace(/~1/g, "/").replace(/~0/g, "~");
 }
-function bindingText(value?: BindingValue) { if (!value) return ""; if (value.kind === "literal") return typeof value.value === "string" ? value.value : JSON.stringify(value.value); if (value.kind === "path") return value.source; if (value.kind === "template" || value.kind === "expression") return value.source; return ""; }
-function bindingLiteral(value?: BindingValue) { return value?.kind === "literal" ? value.value : undefined; }
-function splitArgs(value: string) { return value.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((item) => item.replace(/^"|"$/g, "")) ?? []; }
 function withoutSchemaProperty(schema: JsonSchema, property: string): JsonSchema {
   const next = structuredClone(schema);
   if (next.properties && typeof next.properties === "object" && !Array.isArray(next.properties)) delete (next.properties as Record<string, unknown>)[property];

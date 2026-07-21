@@ -1119,6 +1119,12 @@ textarea {
   line-height: 1.45;
 }
 
+.jsonEditor.readOnly textarea {
+  color: var(--text-subtle);
+  background: var(--bg-sunken);
+  cursor: default;
+}
+
 .jsonEditor.invalid textarea {
   border-color: #fd9891;
   background: var(--red-bg);

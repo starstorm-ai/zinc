@@ -88,12 +88,12 @@ describe("RunService reliability", () => {
 });
 
 function passed(summary: string): NodeExecutionOutcome {
-  return { status: "succeeded", output: { status: "pass", summary, result: { processStatus: "completed", stdout: summary, stderr: "" } }, selectedOutlets: ["success"] };
+  return { status: "succeeded", output: { exitCode: 0, processStatus: "completed", stdout: summary, stderr: "" }, selectedOutlets: ["success"] };
 }
 
 function failed(summary: string, retryable: boolean): NodeExecutionOutcome {
   return {
-    status: "failed", output: { status: "failure", summary, result: { processStatus: "failed", stdout: "", stderr: summary }, error: { code: "TEST", message: summary, retryable } },
+    status: "failed", output: { exitCode: 1, processStatus: "failed", stdout: "", stderr: summary },
     error: { code: "TEST", message: summary }, retryable, selectedOutlets: ["failure"]
   };
 }

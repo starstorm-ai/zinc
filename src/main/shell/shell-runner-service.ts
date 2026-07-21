@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { ShellRunInput, ShellRunResult } from "./core/types";
 
 export type { ShellRunEvent, ShellRunInput, ShellRunResult } from "./core/types";
@@ -44,7 +46,8 @@ function runProcess(sessionId: string, input: ShellRunInput, onChild: (child: Ch
     let settled = false;
     const maxOutputBytes = input.maxOutputBytes ?? 256_000;
     const successExitCodes = input.successExitCodes?.length ? input.successExitCodes : [0];
-    const child = spawn(input.command, input.args, { cwd: input.cwd, shell: false, env: buildEnv(input.env), detached: process.platform !== "win32" });
+    const invocation = resolveShellInvocation(input);
+    const child = spawn(invocation.command, invocation.args, { cwd: input.cwd, shell: false, env: buildEnv(input.env), detached: process.platform !== "win32" });
     onChild(child);
     input.onEvent({ type: "started", sessionId, pid: child.pid, command: input.command, args: input.args.map(redactValue), cwd: input.cwd });
     if (input.stdin !== undefined) {
@@ -83,6 +86,40 @@ function runProcess(sessionId: string, input: ShellRunInput, onChild: (child: Ch
       resolve({ sessionId, exitCode: code, processStatus, stdout, stderr });
     });
   });
+}
+
+export function resolveShellInvocation(input: Pick<ShellRunInput, "command" | "args" | "shell">): { command: string; args: string[] } {
+  if (input.shell === "bash") {
+    return { command: process.platform === "win32" ? "bash.exe" : "bash", args: ["-c", "exec \"$0\" \"$@\"", input.command, ...input.args] };
+  }
+  if (input.shell === "git-bash") {
+    return { command: gitBashExecutable(), args: ["-c", "exec \"$0\" \"$@\"", input.command, ...input.args] };
+  }
+  if (input.shell === "cmd") {
+    return { command: process.platform === "win32" ? "cmd.exe" : "cmd", args: ["/d", "/s", "/c", input.command, ...input.args] };
+  }
+  if (input.shell === "powershell") {
+    const commandLine = [input.command, ...input.args].map(powerShellLiteral).join(" ");
+    return {
+      command: process.platform === "win32" ? "powershell.exe" : "pwsh",
+      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `& ${commandLine}`]
+    };
+  }
+  return { command: input.command, args: input.args };
+}
+
+function gitBashExecutable() {
+  if (process.platform !== "win32") return "bash";
+  const roots = [process.env.ProgramW6432, process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
+    .filter((value): value is string => Boolean(value));
+  const candidates = roots.flatMap((root) => root === process.env.LOCALAPPDATA
+    ? [path.join(root, "Programs", "Git", "bin", "bash.exe")]
+    : [path.join(root, "Git", "bin", "bash.exe")]);
+  return candidates.find(existsSync) ?? "bash.exe";
+}
+
+function powerShellLiteral(value: string) {
+  return `'${value.replace(/'/g, "''")}'`;
 }
 
 function buildEnv(extraEnv: Record<string, string> | undefined) {

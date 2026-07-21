@@ -35,6 +35,69 @@ describe("WorkflowService DSL 0.3", () => {
     expect(start.io.outputSchema.required).toEqual(["task"]);
   });
 
+  it("rejects the removed Shell data input without migrating it", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [
+        startNode(),
+        {
+          id: "shell",
+          type: "shell",
+          io: {
+            inputSchema: {
+              type: "object",
+              properties: { command: { type: "string" }, data: { type: "object" } },
+              required: ["command", "data"],
+              additionalProperties: true
+            },
+            bindings: [
+              { target: "/command", value: { kind: "literal", value: "node" } },
+              { target: "/data", value: { kind: "path", source: "source.output" } }
+            ]
+          }
+        }
+      ],
+      edges: [{ from: "start", to: "shell", outlet: "default" }]
+    });
+
+    const validation = await service.validateGraph(graph);
+
+    expect(validation.errors).toContain("shell: Shell input data is not supported");
+    expect(validation.errors).toContain("shell: Shell bindings cannot target removed data input");
+  });
+
+  it("rejects legacy Shell output envelopes and stdout parsers without migrating them", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const graph = workflowGraph({
+      nodes: [
+        startNode(),
+        {
+          id: "shell",
+          type: "shell",
+          config: { output: { parse: "json" } },
+          io: {
+            outputSchema: {
+              type: "object",
+              properties: {
+                status: { type: "string" },
+                summary: { type: "string" },
+                result: { type: "object" }
+              },
+              required: ["status", "summary"],
+              additionalProperties: true
+            }
+          }
+        }
+      ],
+      edges: [{ from: "start", to: "shell", outlet: "default" }]
+    });
+
+    const validation = await service.validateGraph(graph);
+
+    expect(validation.errors).toContain("shell: Shell stdout parsing is not supported; consume stdout downstream");
+    expect(validation.errors).toContain("shell: Shell outputSchema is fixed and cannot be customized");
+  });
+
   it("rejects repository paths on Start without migrating them", async () => {
     const service = new WorkflowService(createMemoryStore());
     const legacySchema = {

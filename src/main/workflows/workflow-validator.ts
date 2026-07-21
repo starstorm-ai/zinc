@@ -219,6 +219,12 @@ function validateCurrentNodeContract(node: WorkflowNode, errors: string[]) {
     const cwdBinding = node.io.bindings.find((binding) => binding.target === "/cwd");
     if (cwdBinding && cwdBinding.value.kind !== "literal") errors.push(`${node.id}: Agent input cwd must be a selected directory literal`);
   }
+  if (node.type === "shell" || node.type === "verify") {
+    if (schemaHasProperty(node.io.inputSchema, "data")) errors.push(`${node.id}: Shell input data is not supported`);
+    if (node.io.bindings.some((binding) => binding.target === "/data" || binding.target.startsWith("/data/"))) {
+      errors.push(`${node.id}: Shell bindings cannot target removed data input`);
+    }
+  }
 }
 
 function isLegacyAgentOutputEnvelope(schema: JsonSchema) {

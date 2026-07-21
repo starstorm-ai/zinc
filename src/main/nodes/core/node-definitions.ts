@@ -1,5 +1,5 @@
 import type { JsonSchema, NodeIoContract, WorkflowNode, WorkflowNodeType } from "../../../shared/types";
-import { assertValidSchema } from "./json-schema";
+import { assertValidSchema, schemaHash } from "./json-schema";
 
 export interface NodeDefinition {
   readonly type: WorkflowNodeType;
@@ -21,14 +21,39 @@ const objectSchema = (properties: Record<string, unknown> = {}, required: string
   additionalProperties: true
 });
 
-const actionOutputSchema = (resultSchema: JsonSchema = {}): JsonSchema => objectSchema({
-  status: { enum: ["pass", "failure", "partial", "blocked"] },
-  summary: { type: "string" },
-  result: resultSchema,
-  error: objectSchema({ code: { type: "string" }, message: { type: "string" }, retryable: { type: "boolean" } }, ["code", "message", "retryable"]),
-  artifacts: { type: "array" },
-  blocking: { type: "object" }
-}, ["status", "summary"]);
+export const shellOutputSchema = (): JsonSchema => ({
+  type: "object",
+  properties: {
+    exitCode: { type: ["integer", "null"] },
+    processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] },
+    stdout: { type: "string" },
+    stderr: { type: "string" }
+  },
+  required: ["exitCode", "processStatus", "stdout", "stderr"],
+  additionalProperties: false
+});
+
+const shellKinds = new Set(["direct", "bash", "git-bash", "cmd", "powershell"]);
+
+function validateShellConfig(node: WorkflowNode) {
+  const errors: string[] = [];
+  const shell = node.config.shell;
+  if (shell !== undefined) {
+    if (!shell || typeof shell !== "object" || Array.isArray(shell)) errors.push(`${node.id}: shell configuration must be an object`);
+    else {
+      const kind = (shell as { kind?: unknown }).kind;
+      if (typeof kind !== "string" || !shellKinds.has(kind)) errors.push(`${node.id}: unsupported shell kind ${String(kind)}`);
+    }
+  }
+  const output = node.config.output;
+  if (output && typeof output === "object" && !Array.isArray(output) && "parse" in output) {
+    errors.push(`${node.id}: Shell stdout parsing is not supported; consume stdout downstream`);
+  }
+  if (schemaHash(node.io.outputSchema) !== schemaHash(shellOutputSchema())) {
+    errors.push(`${node.id}: Shell outputSchema is fixed and cannot be customized`);
+  }
+  return errors;
+}
 
 class BuiltinDefinition implements NodeDefinition {
   constructor(
@@ -87,12 +112,12 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
         outputSchema: {}
       };
     }, () => ["success", "failure"], (node) => node.config.agentProfileId ? [] : [`${node.id}: agentProfileId is required`]),
-    new BuiltinDefinition("shell", (config) => ({ successPolicy: { exitCodes: [0], failOnStderr: false }, output: { parse: "text" }, ...config }), () => ({
-      inputSchema: objectSchema({ command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" }, data: {} }, ["command"]),
+    new BuiltinDefinition("shell", (config) => ({ shell: { kind: "direct" }, successPolicy: { exitCodes: [0], failOnStderr: false }, output: {}, ...config }), () => ({
+      inputSchema: objectSchema({ command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, ["command"]),
       bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
-      outputSchema: actionOutputSchema(objectSchema({ exitCode: { type: ["integer", "null"] }, processStatus: { type: "string" }, stdout: { type: "string" }, stderr: { type: "string" }, json: {} }, ["processStatus", "stdout", "stderr"]))
-    }), () => ["success", "failure"]),
-    new BuiltinDefinition("verify", (config) => config, () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: actionOutputSchema() }), () => ["success", "failure"]),
+      outputSchema: shellOutputSchema()
+    }), () => ["success", "failure"], validateShellConfig),
+    new BuiltinDefinition("verify", (config) => config, () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: shellOutputSchema() }), () => ["success", "failure"], validateShellConfig),
     new BuiltinDefinition("if", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "true" } }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema({ matched: { type: "boolean" }, outlet: { enum: ["true", "false"] } }, ["matched", "outlet"]) }), () => ["true", "false"]),
     new BuiltinDefinition("parallel", (config) => ({ maxConcurrency: 2, failPolicy: "waitAll", ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), (config) => Array.isArray(config.branches) ? (config.branches as string[]) : []),
     new BuiltinDefinition("join", (config) => ({ waitFor: "all", mapping: { mode: "objectByBranch" }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["default"]),

@@ -4,6 +4,7 @@ export interface ShellRunInput {
   executionId: string;
   command: string;
   args: string[];
+  shell?: ShellKind;
   cwd: string;
   env?: Record<string, string>;
   timeoutSec: number;
@@ -12,6 +13,8 @@ export interface ShellRunInput {
   successExitCodes?: number[];
   onEvent: (event: ShellRunEvent) => void;
 }
+
+export type ShellKind = "direct" | "bash" | "git-bash" | "cmd" | "powershell";
 
 export type ShellRunEvent =
   | { type: "started"; sessionId: string; pid?: number; command: string; args: string[]; cwd: string }

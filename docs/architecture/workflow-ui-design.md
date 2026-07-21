@@ -551,17 +551,18 @@ flowchart TB
 
 ### Simple
 
-#### Command
+#### Shell
 
-- Command 或 Script 分段控制。
-- Command 输入框或代码编辑器。
-- Arguments，仅 Command 模式显示。
-- Working folder，支持 Enter a value、Previous step 和目录选择。
+- Shell 解释器：Direct executable、Bash、Git Bash、cmd 或 PowerShell。
 
-#### Input
+#### Input parameters
 
-- stdin，可选。
-- 常用环境变量，可选。
+- `command`、`args`、`cwd`、`stdin` 和 `env` 统一使用 Input parameter Binding 编辑器。
+- `command` 和 `args` 不再提供第二套 literal-only 编辑入口。
+- Working folder 支持 Enter a value、Previous step 和目录选择。
+- Shell Node 不声明无消费者的通用 `data` 输入；结构化上游数据必须显式映射到参数、stdin 或环境变量。
+
+`stdin` 和常用环境变量均为可选参数。
 
 #### Success
 
@@ -571,7 +572,8 @@ flowchart TB
 #### Result
 
 - Capture stdout/stderr 固定开启。
-- `Parse stdout as JSON` 开关；开启后显示 Field Builder。
+- Output 固定为 `exitCode / processStatus / stdout / stderr`，供下游节点直接消费。
+- Advanced 显示只读的 Shell Raw Output Schema，但不可编辑。
 
 ### Advanced
 

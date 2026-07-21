@@ -14,7 +14,7 @@ describe("ShellNodeExecutor", () => {
     expect(result).toMatchObject({
       status: "succeeded",
       selectedOutlets: ["success"],
-      output: { status: "pass", result: { stdout: "ok", stderr: "warning" } }
+      output: { exitCode: 0, processStatus: "completed", stdout: "ok", stderr: "warning" }
     });
   });
 
@@ -26,8 +26,19 @@ describe("ShellNodeExecutor", () => {
     expect(result).toMatchObject({
       status: "failed",
       selectedOutlets: ["failure"],
-      output: { status: "failure", result: { stdout: "partial", stderr: "bad" } }
+      output: { exitCode: 2, processStatus: "failed", stdout: "partial", stderr: "bad" }
     });
+  });
+
+  it("forwards the selected shell to the runner", async () => {
+    const run = vi.fn(async () => ({ sessionId: "shell", exitCode: 0, processStatus: "completed" as const, stdout: "ok", stderr: "" }));
+    const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);
+    const shellContext = context({ command: "node", args: ["--version"] });
+    shellContext.node.config.shell = { kind: "git-bash" };
+
+    await executor.execute(shellContext);
+
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ shell: "git-bash" }));
   });
 });
 

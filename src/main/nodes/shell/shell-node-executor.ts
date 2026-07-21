@@ -1,7 +1,7 @@
 import path from "node:path";
-import type { JsonValue } from "../../../shared/types";
 import type { ShellRunnerPort } from "../../ports";
 import type { ShellRunEvent } from "../../shell/core/types";
+import type { ShellKind } from "../../shell/core/types";
 import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
 
 interface ShellNodeInput {
@@ -10,20 +10,13 @@ interface ShellNodeInput {
   cwd?: string;
   stdin?: string;
   env?: Record<string, string>;
-  data?: JsonValue;
 }
 
-interface ShellResult {
-  status: "pass" | "failure" | "blocked";
-  summary: string;
-  result: {
-    exitCode?: number;
-    processStatus: "completed" | "failed" | "canceled" | "timed_out";
-    stdout: string;
-    stderr: string;
-    json?: JsonValue;
-  };
-  error?: { code: string; message: string; retryable: boolean };
+interface ShellOutput {
+  exitCode: number | null;
+  processStatus: "completed" | "failed" | "canceled" | "timed_out";
+  stdout: string;
+  stderr: string;
 }
 
 export class ShellNodeExecutor implements NodeExecutor {
@@ -31,21 +24,22 @@ export class ShellNodeExecutor implements NodeExecutor {
 
   constructor(private readonly shell: ShellRunnerPort) {}
 
-  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<ShellResult>> {
+  async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<ShellOutput>> {
     const input = context.input as unknown as ShellNodeInput;
-    if (!input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command is required", false, emptyResult());
+    if (!input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command is required", false, emptyOutput());
     const cwd = resolveCwd(context, input.cwd);
     const permission = evaluatePermission(context, [input.command, ...(input.args ?? [])].join(" "));
     await context.emit("command.prepared", { command: input.command, args: input.args ?? [], cwd, destructive: permission.destructive, policy: permission.policy });
-    if (permission.decision === "deny") return failure("COMMAND_DENIED", `Command blocked by policy: ${input.command}`, false, emptyResult());
+    if (permission.decision === "deny") return failure("COMMAND_DENIED", `Command blocked by policy: ${input.command}`, false, emptyOutput());
     if (permission.decision === "ask") {
       const details = { kind: "command", message: `Approve command: ${input.command}`, options: ["approved", "rejected"], destructive: permission.destructive };
       await context.emit("approval.requested", details);
-      return { status: "waiting", output: { status: "blocked", summary: "Command requires approval", result: emptyResult() }, reason: "command_approval", details, selectedOutlets: [] };
+      return { status: "waiting", reason: "command_approval", details, selectedOutlets: [] };
     }
 
-    const outputConfig = (context.node.config.output as { maxOutputBytes?: number; stripAnsi?: boolean; parse?: "text" | "json" } | undefined) ?? {};
+    const outputConfig = (context.node.config.output as { maxOutputBytes?: number; stripAnsi?: boolean } | undefined) ?? {};
     const successPolicy = (context.node.config.successPolicy as { exitCodes?: number[]; failOnStderr?: boolean } | undefined) ?? {};
+    const shell = shellKind(context.node.config.shell);
     let eventWrites = Promise.resolve();
     const runtime = await this.shell.run({
       runId: context.runId,
@@ -53,6 +47,7 @@ export class ShellNodeExecutor implements NodeExecutor {
       executionId: context.executionId,
       command: input.command,
       args: input.args ?? [],
+      shell,
       cwd,
       env: input.env,
       stdin: input.stdin,
@@ -65,25 +60,29 @@ export class ShellNodeExecutor implements NodeExecutor {
 
     const stdout = outputConfig.stripAnsi === false ? runtime.stdout : stripAnsi(runtime.stdout);
     const stderr = outputConfig.stripAnsi === false ? runtime.stderr : stripAnsi(runtime.stderr);
-    const result: ShellResult["result"] = {
-      exitCode: runtime.exitCode ?? undefined,
+    const output: ShellOutput = {
+      exitCode: runtime.exitCode,
       processStatus: runtime.processStatus,
       stdout,
-      stderr,
-      json: outputConfig.parse === "json" ? parseJson(stdout) : undefined
+      stderr
     };
-    if (runtime.processStatus === "canceled") return { status: "canceled", output: { status: "failure", summary: "Command canceled", result }, selectedOutlets: [] };
+    if (runtime.processStatus === "canceled") return { status: "canceled", output, selectedOutlets: [] };
     const failed = runtime.processStatus !== "completed" || (successPolicy.failOnStderr === true && stderr.length > 0);
     if (failed) {
       const code = runtime.processStatus === "timed_out" ? "COMMAND_TIMEOUT" : successPolicy.failOnStderr && stderr ? "COMMAND_STDERR" : "COMMAND_EXIT_NON_ZERO";
-      return failure(code, stderr || `Command exited with ${runtime.processStatus} (${runtime.exitCode ?? "no exit code"})`, true, result);
+      return failure(code, stderr || `Command exited with ${runtime.processStatus} (${runtime.exitCode ?? "no exit code"})`, true, output);
     }
     if (context.node.type === "verify") await context.emit("verification.completed", { verificationStatus: "passed", exitCode: runtime.exitCode });
-    return { status: "succeeded", output: { status: "pass", summary: `Command completed with exit code ${runtime.exitCode ?? 0}.`, result }, selectedOutlets: ["success"] };
+    return { status: "succeeded", output, selectedOutlets: ["success"] };
   }
 
   cancelExecution(executionId: string, reason?: string) { return this.shell.stopExecution(executionId, reason); }
   cancelRun(runId: string, reason?: string) { return this.shell.stopRun(runId, reason); }
+}
+
+function shellKind(value: unknown): ShellKind {
+  const kind = value && typeof value === "object" ? (value as { kind?: unknown }).kind : undefined;
+  return kind === "bash" || kind === "git-bash" || kind === "cmd" || kind === "powershell" ? kind : "direct";
 }
 
 function resolveCwd(context: NodeExecutionContext, requested?: string) {
@@ -110,17 +109,16 @@ async function forwardShellEvent(context: NodeExecutionContext, event: ShellRunE
   return context.emit(`shell.${event.type}`, event);
 }
 
-function failure(code: string, message: string, retryable: boolean, result: ShellResult["result"]): NodeExecutionOutcome<ShellResult> {
+function failure(code: string, message: string, retryable: boolean, output: ShellOutput): NodeExecutionOutcome<ShellOutput> {
   return {
     status: "failed",
-    output: { status: "failure", summary: message, result, error: { code, message, retryable } },
-    error: { code, message, details: { exitCode: result.exitCode } },
+    output,
+    error: { code, message, details: { exitCode: output.exitCode } },
     retryable,
     selectedOutlets: ["failure"]
   };
 }
 
-function emptyResult(): ShellResult["result"] { return { processStatus: "failed", stdout: "", stderr: "" }; }
-function parseJson(value: string): JsonValue | undefined { try { return JSON.parse(value) as JsonValue; } catch { return undefined; } }
+function emptyOutput(): ShellOutput { return { exitCode: null, processStatus: "failed", stdout: "", stderr: "" }; }
 function stripAnsi(value: string) { return value.replace(/[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d\/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g, ""); }
 function isDestructiveCommand(command: string) { return [/\brm\s+(-[a-zA-Z]*r|-[a-zA-Z]*f)/i, /\bgit\s+reset\s+--hard\b/i, /\bgit\s+clean\b.*-[a-zA-Z]*f/i, /\bgit\s+push\b/i, /\bnpm\s+publish\b/i].some((pattern) => pattern.test(command)); }

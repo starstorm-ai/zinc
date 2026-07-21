@@ -721,30 +721,25 @@ flowchart LR
 ### 15.1 Shell
 
 ```ts
-interface ShellNodeInput<TData = JsonValue> {
+interface ShellNodeInput {
   command: string;
   args?: string[];
   cwd?: string;
   stdin?: string;
   env?: Record<string, string>;
-  data?: TData;
 }
 
-interface ShellExecutionResult<TJson = JsonValue> {
-  exitCode?: number;
+interface ShellNodeOutput {
+  exitCode: number | null;
   processStatus: "completed" | "failed" | "canceled" | "timed_out";
   stdout: string;
   stderr: string;
-  json?: TJson;
 }
-
-type ShellNodeOutput<TJson = JsonValue> =
-  ActionNodeOutput<ShellExecutionResult<TJson>>;
 ```
 
-Shell Executor 根据 `successPolicy` 合成同一个 Action envelope：默认 `exitCode=0` 为 `status=pass` 并选择 `success`，非零或 timeout 为 `status=failure` 并在 Retry 耗尽后选择 `failure`。stderr 非空本身不代表失败，除非显式配置 `failOnStderr`。
+Shell Executor 根据 `successPolicy` 产生 Execution outcome：默认 `exitCode=0` 选择 `success`，非零或 timeout 在 Retry 耗尽后选择 `failure`。stderr 非空本身不代表失败，除非显式配置 `failOnStderr`。
 
-Shell `result.json` 只有在配置 parser 和 `jsonSchema` 后存在。stdout/stderr 保存在 `result` 或流式日志存储中，不写入 State。canceled 不选择任何 outlet。
+Shell 业务 Output Schema 固定为 `exitCode / processStatus / stdout / stderr`，禁止用户编辑。`processStatus` 由 runner 根据 close/error/timeout/cancel 归一化；`status / summary / error` 不进入业务 Output。stdout/stderr 同时存在于 Output Packet 和流式日志中；canceled 不选择任何 outlet。
 
 ### 15.2 If
 
