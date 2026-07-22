@@ -860,6 +860,58 @@ textarea {
   box-shadow: var(--shadow-raised);
 }
 
+.permissionChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.permissionChoice {
+  min-height: 96px;
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 11px;
+  text-align: left;
+  border-color: var(--border);
+  background: var(--bg-sunken);
+}
+
+.permissionChoice strong {
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.permissionChoice span {
+  color: var(--text-subtlest);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+.permissionChoice.active {
+  border-color: var(--brand);
+  background: var(--brand-subtle);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.permissionChoice.full.active {
+  border-color: var(--red);
+  background: var(--red-bg);
+  box-shadow: 0 0 0 1px var(--red);
+}
+
+.permissionNotice {
+  margin: 0;
+  color: var(--text-subtlest);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.permissionNotice.danger {
+  color: var(--red);
+}
+
 .inspectorSection {
   padding: 16px 0;
   border-top: 1px solid var(--border);

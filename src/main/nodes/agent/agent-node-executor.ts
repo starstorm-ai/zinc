@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import type { AgentResultContract, JsonValue } from "../../../shared/types";
+import type { AgentProfile, AgentResultContract, JsonValue } from "../../../shared/types";
 import type { AgentSkillInput } from "../../agents/core/connector";
 import type { AgentServicePort } from "../../ports";
 import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from "../core/node-executor";
@@ -23,14 +23,16 @@ export class AgentNodeExecutor implements NodeExecutor {
   async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<JsonValue>> {
     const input = context.input as unknown as AgentNodeInput;
     const profileId = String(context.node.config.agentProfileId ?? "");
-    const profile = (await this.agents.listProfiles()).find((item) => item.id === profileId);
-    if (!profile) return failure("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`, false);
+    const storedProfile = (await this.agents.listProfiles()).find((item) => item.id === profileId);
+    if (!storedProfile) return failure("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`, false);
     if (!input.prompt?.trim()) return failure("AGENT_PROMPT_REQUIRED", "Resolved Agent input.prompt is required", false);
     if (!input.cwd?.trim()) return failure("AGENT_CWD_REQUIRED", "Resolved Agent input.cwd is required", false);
 
+    let profile: AgentProfile;
     let skills: AgentSkillInput[];
     let mcpServers: Record<string, JsonValue>;
     try {
+      profile = profileWithNodeAccess(storedProfile, context.node.config.permissions);
       skills = await resolveSkills(input.cwd, input.skills ?? []);
       mcpServers = validateMcpServers(input.mcp ?? {});
     } catch (error) {
@@ -159,6 +161,15 @@ function validateMcpServers(value: Record<string, JsonValue>) {
     }
   }
   return value;
+}
+
+function profileWithNodeAccess(profile: AgentProfile, value: unknown): AgentProfile {
+  const access = value && typeof value === "object" && !Array.isArray(value)
+    ? (value as { access?: unknown }).access
+    : undefined;
+  if (access === "project") return { ...profile, sandboxMode: "workspace-write", networkAccess: false };
+  if (access === "full") return { ...profile, sandboxMode: "danger-full-access", networkAccess: true };
+  throw new AgentInputError("AGENT_PERMISSIONS_REQUIRED", "Agent permissions must be Project only or Full access.");
 }
 
 function failure(code: string, message: string, retryable: boolean, runtime?: unknown): NodeExecutionOutcome<JsonValue> {

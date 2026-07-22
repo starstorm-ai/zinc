@@ -106,6 +106,8 @@ function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo
 
 function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorProps & { agents: AgentDetection[]; sources: DataSourceOption[]; updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
   const result = asRecord(node.config.result);
+  const permissions = asRecord(node.config.permissions);
+  const access = String(permissions.access);
   const resultSchema = node.io.outputSchema;
   const agentInputNames = ["systemPrompt", "prompt", "cwd", "skills", "mcp"];
   const agentInputSchema = schemaWithProperties(node.io.inputSchema, agentInputNames);
@@ -121,6 +123,19 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
           <option value="" disabled>Select an agent</option>
           {agents.map((agent) => <option key={agent.profile.id} value={agent.profile.id}>{agent.profile.name}{agent.installed ? "" : " (unavailable)"}</option>)}
         </select></label>
+      </InspectorSection>
+      <InspectorSection title="Permissions" description="Choose what this agent is allowed to use while it works.">
+        <div className="permissionChoices" role="radiogroup" aria-label="Agent access">
+          <button type="button" className={`permissionChoice ${access === "project" ? "active" : ""}`} aria-pressed={access === "project"} onClick={() => onConfigPatch({ permissions: { access: "project" } })}>
+            <strong>Project only</strong>
+            <span>Edit the working folder. No internet or outside files.</span>
+          </button>
+          <button type="button" className={`permissionChoice full ${access === "full" ? "active" : ""}`} aria-pressed={access === "full"} onClick={() => onConfigPatch({ permissions: { access: "full" } })}>
+            <strong>Full access</strong>
+            <span>Use the internet, install packages, and access this computer.</span>
+          </button>
+        </div>
+        <p className={`permissionNotice ${access === "full" ? "danger" : ""}`}>{access === "full" ? "Runs without a sandbox. Use only for agents and prompts you trust." : "Recommended when the task only changes files in the working folder."}</p>
       </InspectorSection>
       <InspectorSection title="Input parameters" description="For each parameter, enter a value or choose data produced by an earlier step.">
         <InputParameterEditor

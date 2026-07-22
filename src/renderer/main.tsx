@@ -69,7 +69,7 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
       agentProfileId: "codex-default",
       executionMode: "oneshot",
       result: { mode: "structuredRequired" },
-      permissions: { network: false }
+      permissions: { access: "full" }
     }
   },
   {
@@ -1429,8 +1429,10 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
     const mcp = literalBindingValue(node, "/mcp");
     const mcpCount = mcp && typeof mcp === "object" && !Array.isArray(mcp) ? Object.keys(mcp).length : 0;
     const cwd = node.io.bindings.find((binding) => binding.target === "/cwd")?.value;
+    const permissions = asRecord(config.permissions);
     return [
       profile?.name ?? (profileId || "agent"),
+      permissions.access === "full" ? "full access" : "project only",
       `${skillCount} skill${skillCount === 1 ? "" : "s"}`,
       mcpCount ? `${mcpCount} MCP` : "MCP off",
       cwd ? "cwd set" : "cwd required"

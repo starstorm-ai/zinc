@@ -214,8 +214,8 @@ const initialAgentProfiles: AgentProfile[] = [
     supportedModes: ["oneshot", "interactive"],
     defaultModel: "gpt-5.4-mini",
     approvalPolicy: "never",
-    sandboxMode: "workspace-write",
-    networkAccess: false
+    sandboxMode: "danger-full-access",
+    networkAccess: true
   }
 ];
 

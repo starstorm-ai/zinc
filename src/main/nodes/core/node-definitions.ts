@@ -52,6 +52,19 @@ export const agentDefaultBindings = (): NodeIoContract["bindings"] => [
 ];
 
 const shellKinds = new Set(["direct", "bash", "git-bash", "cmd", "powershell"]);
+const agentAccessModes = new Set(["project", "full"]);
+
+function validateAgentConfig(node: WorkflowNode) {
+  const errors: string[] = [];
+  if (!node.config.agentProfileId) errors.push(`${node.id}: agentProfileId is required`);
+  const permissions = node.config.permissions;
+  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) {
+    errors.push(`${node.id}: Agent permissions must be configured`);
+  } else if (!agentAccessModes.has(String((permissions as { access?: unknown }).access))) {
+    errors.push(`${node.id}: Agent permissions access must be project or full`);
+  }
+  return errors;
+}
 
 function validateShellConfig(node: WorkflowNode) {
   const errors: string[] = [];
@@ -122,6 +135,7 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
       agentProfileId: "codex-default",
       executionMode: "oneshot",
       result: { mode: "structuredRequired" },
+      permissions: { access: "full" },
       ...config
     }), () => {
       return {
@@ -129,7 +143,7 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
         bindings: agentDefaultBindings(),
         outputSchema: {}
       };
-    }, () => ["success", "failure"], (node) => node.config.agentProfileId ? [] : [`${node.id}: agentProfileId is required`]),
+    }, () => ["success", "failure"], validateAgentConfig),
     new BuiltinDefinition("shell", (config) => ({ shell: { kind: "direct" }, successPolicy: { exitCodes: [0], failOnStderr: false }, output: {}, ...config }), () => ({
       inputSchema: objectSchema({ command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, ["command"]),
       bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],

@@ -112,6 +112,28 @@ describe("AgentNodeExecutor", () => {
     }
   });
 
+  it.each([
+    ["project", "workspace-write", false],
+    ["full", "danger-full-access", true]
+  ] as const)("maps %s node access to the runtime profile", async (access, sandboxMode, networkAccess) => {
+    const runTurn = vi.fn(async () => ({ processStatus: "completed" as const, outputText: "done" }));
+    const node = createDefaultNodeDefinitions().normalize({
+      id: "agent", type: "agent", name: "Agent",
+      config: { agentProfileId: fakeProfile.id, result: { mode: "textOnly" }, permissions: { access } }
+    });
+
+    await new AgentNodeExecutor(fakeAgents(runTurn)).execute({
+      runId: "run-1", executionId: "execution-1", attempt: 1, scopeId: "scope-1", node,
+      input: { prompt: "Do the work", cwd: "/workspace/project" },
+      snapshot: { run: { workspaceRoot: "/workspace" }, workflow: { settings: { defaultTimeoutSec: 60 } } } as unknown as RunGraphSnapshot,
+      emit: vi.fn(async () => undefined)
+    });
+
+    expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({
+      profile: expect.objectContaining({ sandboxMode, networkAccess })
+    }));
+  });
+
   it("rejects missing skills and the reserved Runtime MCP server name before starting an agent", async () => {
     const runTurn = vi.fn(async () => ({ processStatus: "completed" as const, outputText: "done" }));
     const agents = fakeAgents(runTurn);
