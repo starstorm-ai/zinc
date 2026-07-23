@@ -505,7 +505,7 @@ function normalizeEdge(edge: WorkflowEdgeDraft): WorkflowEdge {
 }
 
 function isSupportedNodeDraft(node: WorkflowNodeDraft): node is WorkflowNodeDraft {
-  return ["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"].includes(String(node.type));
+  return ["start", "agent", "shell", "if", "parallel", "join", "loop", "approval"].includes(String(node.type));
 }
 
 function findWorkflow(workflows: WorkflowRecord[], workflowId: string) {

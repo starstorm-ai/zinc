@@ -8,7 +8,7 @@
 
 - Workflow draft 保存、校验、发布 immutable version。
 - Run Service 基于发布版本创建 run，写入 run/node/event 记录。
-- Token Scheduler 执行 Start、Agent、Verify/Shell、If、Parallel、Join、Loop、Approval、Report 节点。
+- Token Scheduler 执行 Start、Agent、Shell、If、Parallel、Join、Loop、Approval 节点。
 - Codex App Server 可以执行真实 Agent message/tool/MCP，并把结果推进到下游节点。
 - Fake connector 仅作为测试和未来 connector 扩展参考保留，不再向生产 Store 或 UI 注入 fake profile。
 - Git Service 检测 repo、dirty 状态，并在节点后生成 diff event。

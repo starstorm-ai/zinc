@@ -33,17 +33,15 @@ Runtime MCP structured result 是上述链路中的提交协议，不是完成�
 7. 不解析 Agent 最终自然语言来猜测 outcome；没有 structured result 时按节点 result policy 处理。
 8. Runtime MCP 是 provider-neutral 能力。Codex、fake 和未来其他 Agent Server 通过 connector binding 接入同一内部协议。
 
-## 3. 三类结果必须分离
+## 3. 两类结果必须分离
 
 ```ts
 type AgentProcessStatus = "completed" | "failed" | "canceled" | "timed_out";
 type AgentReportedOutcome = "pass" | "failure" | "partial" | "blocked" | "unknown";
-type VerificationStatus = "passed" | "failed" | "skipped" | "unknown";
 ```
 
 - `AgentProcessStatus`：Agent Server/turn 的运行事实。
 - `AgentReportedOutcome`：Agent 通过 Runtime MCP 提交的业务判断。
-- `VerificationStatus`：Shell/Verify/Reviewer 等外部证据。
 
 Execution State 只由 typed executor outcome 驱动。`AgentProcessStatus` 与 `AgentReportedOutcome` 是两类事实：turn 可以正常 `completed`，同时 Agent 报告业务任务 `failure`、`partial` 或 `blocked`；AgentNodeExecutor 再把二者映射为 execution 的 succeeded/failed/waiting 状态。
 
@@ -226,7 +224,7 @@ interface ReportMetricInput {
 }
 ```
 
-Metric 是观测数据，不参与状态迁移，除非后续 If/Verify 节点显式读取。
+Metric 是观测数据，不参与状态迁移，除非后续 If 节点显式读取。
 
 ### 6.4 report_issue
 
@@ -484,7 +482,7 @@ UI：
 - 结构化数据在进入 Event Store 前执行统一 redaction。
 - binding secret 只存在内存或受保护 credential store。
 - 工具调用审计记录 provider item id、session id、execution id 和 payload hash。
-- Agent 不能通过提交 `status=pass` 绕过 Verify/Approval。
+- Agent 不能通过提交 `status=pass` 绕过 Approval 或其他显式控制节点。
 
 ## 15. Testing
 

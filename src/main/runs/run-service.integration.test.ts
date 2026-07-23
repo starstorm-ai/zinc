@@ -78,7 +78,13 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const workflows = new WorkflowService(store);
     const failing: NodeExecutor = {
       nodeTypes: ["shell"],
-      async execute() {
+      async execute(context) {
+        if (context.node.id === "recover") {
+          return {
+            status: "succeeded", output: { exitCode: 0, processStatus: "completed", stdout: "recovered", stderr: "" },
+            selectedOutlets: ["success"]
+          };
+        }
         const message = "expected failure";
         return {
           status: "failed", output: { exitCode: 2, processStatus: "failed", stdout: "partial", stderr: message },
@@ -92,7 +98,10 @@ describe("Workflow 0.3 end-to-end runtime", () => {
       nodes: [
         startNode(),
         { id: "work", type: "shell", io: { stateWrites: [{ channel: "lastError", value: { kind: "path", source: "output.stderr" }, applyOn: ["failure"] }] } },
-        { id: "recover", type: "report", io: { bindings: [{ target: "/error", value: { kind: "path", source: "source.output.stderr" } }] } }
+        { id: "recover", type: "shell", io: { bindings: [
+          { target: "/command", value: { kind: "literal", value: "recover" } },
+          { target: "/stdin", value: { kind: "path", source: "source.output.stderr" } }
+        ] } }
       ],
       edges: [
         { from: "start", to: "work", outlet: "default" },
@@ -135,7 +144,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         { id: "right", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
         { id: "join", type: "join", config: { gatewayId: "fork", waitFor: "all", mapping: { mode: "objectByBranch" } } },
         { id: "loop", type: "loop", config: { condition: { mode: "expression", expression: { language: "javascript", source: "input.iteration == null || input.iteration < 2" } }, maxIterations: 3 }, io: { bindings: [{ target: "/iteration", value: { kind: "path", source: "source.output.exitCode" }, optional: true }] } },
-        { id: "body", type: "shell" }, { id: "done", type: "report" }, { id: "disabled", type: "report" }
+        { id: "body", type: "shell" }, { id: "done", type: "shell" }, { id: "disabled", type: "shell" }
       ],
       edges: [
         { from: "start", to: "gate", outlet: "default" },
@@ -169,13 +178,23 @@ describe("Workflow 0.3 end-to-end runtime", () => {
   it("routes a rejected Approval through its rejected outlet", async () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);
-    const runs = new RunService(store, workflows, new NodeExecutorRegistry([]));
+    const terminal: NodeExecutor = {
+      nodeTypes: ["shell"],
+      async execute() {
+        return {
+          status: "succeeded",
+          output: { exitCode: 0, processStatus: "completed", stdout: "", stderr: "" },
+          selectedOutlets: ["success"]
+        };
+      }
+    };
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([terminal]));
     const graph = workflowGraph({
       nodes: [
         startNode(),
         { id: "review", type: "approval", config: { message: "Ship this change?", options: ["approved", "rejected"] } },
-        { id: "ship", type: "report" },
-        { id: "revise", type: "report" }
+        { id: "ship", type: "shell" },
+        { id: "revise", type: "shell" }
       ],
       edges: [
         { from: "start", to: "review", outlet: "default" },

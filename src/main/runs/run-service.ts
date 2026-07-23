@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-import path from "node:path";
 import type {
   ControlScopeRecord,
   DataPacketRecord,
@@ -282,11 +281,6 @@ export class RunService {
         await this.addEvent(execution.runId, node.id, "approval.requested", { executionId: execution.id, message: node.config.message, options: node.config.options });
         return void await this.finish(execution.id, { status: "waiting", output: { status: "blocked", summary: String(node.config.message ?? "Approval required") }, reason: "approval", details: node.config, selectedOutlets: [] });
       }
-      if (node.type === "report") {
-        const markdown = buildReport(graph);
-        await this.addEvent(execution.runId, node.id, "artifact.created", { executionId: execution.id, type: "markdown", content: markdown });
-        return void await this.finish(execution.id, { status: "succeeded", output: { markdown }, selectedOutlets: ["default"] });
-      }
       const outcome = await this.nodeExecutors.execute({
         runId: execution.runId, executionId: execution.id, attempt: execution.attempt,
         scopeId: execution.scopeId, branchId: execution.branchId, iteration: execution.iteration,
@@ -298,7 +292,7 @@ export class RunService {
       const message = messageOf(error);
       await this.finish(execution.id, {
         status: "failed",
-        output: node.type === "shell" || node.type === "verify"
+        output: node.type === "shell"
           ? { exitCode: null, processStatus: "failed", stdout: "", stderr: message }
           : { status: "failure", summary: message, error: { code: "NODE_EXECUTION_ERROR", message, retryable: false } },
         error: { code: "NODE_EXECUTION_ERROR", message }, retryable: false, selectedOutlets: ["failure"]
@@ -998,12 +992,9 @@ function projectNode(data: HarnessStoreShape, execution: NodeExecutionRecord, st
     status, attempt: execution.attempt, latestExecutionId: execution.id,
     startedAt: execution.startedAt ?? node.startedAt, endedAt: execution.endedAt,
     processStatus: patch.processStatus ?? runtime.processStatus ?? (typeof envelope.processStatus === "string" ? envelope.processStatus : undefined) ?? node.processStatus,
-    agentReportedOutcome: patch.agentReportedOutcome ?? node.agentReportedOutcome,
-    verificationStatus: execution.workflowNodeId && node.type === "verify"
-      ? status === "succeeded" ? "passed" : status === "failed" ? "failed" : node.verificationStatus
-      : node.verificationStatus
+    agentReportedOutcome: patch.agentReportedOutcome ?? node.agentReportedOutcome
   });
-  node.qualityStatus = node.status === "failed" ? "failed" : node.verificationStatus === "passed" ? "passed" : node.agentReportedOutcome === "partial" || node.agentReportedOutcome === "blocked" ? "needs_review" : "unknown";
+  node.qualityStatus = node.status === "failed" ? "failed" : node.agentReportedOutcome === "partial" || node.agentReportedOutcome === "blocked" ? "needs_review" : "unknown";
 }
 
 function reportedOutcome(status: "pass" | "failure" | "partial" | "blocked" | "unknown"): RunNodeRecord["agentReportedOutcome"] {
@@ -1046,4 +1037,3 @@ function asArray(value: JsonValue) { if (!Array.isArray(value)) throw new Error(
 function asObject(value: JsonValue | undefined): Record<string, JsonValue> { if (!value || typeof value !== "object" || Array.isArray(value)) return {}; return value; }
 function objectPayload(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value }; }
 function messageOf(error: unknown) { return error instanceof Error ? error.message : String(error); }
-function buildReport(graph: RunGraphSnapshot) { return [`# ${graph.workflow.name}`, "", `Run: ${graph.run.id}`, `Status: ${graph.run.status}`, `Workspace: ${path.normalize(graph.run.workspaceRoot)}`, "", "## Nodes", ...graph.nodes.map((node) => `- ${node.name}: ${node.status} (attempt ${node.attempt})`)].join("\n"); }

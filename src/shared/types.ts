@@ -27,9 +27,7 @@ export type WorkflowNodeType =
   | "parallel"
   | "join"
   | "loop"
-  | "approval"
-  | "report"
-  | "verify";
+  | "approval";
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -184,7 +182,6 @@ export interface RunNodeRecord {
   latestExecutionId?: string;
   processStatus?: "completed" | "failed" | "canceled" | "timed_out";
   agentReportedOutcome?: "success" | "partial" | "blocked" | "failed" | "unknown";
-  verificationStatus?: "passed" | "failed" | "skipped" | "unknown";
   qualityStatus?: "passed" | "failed" | "needs_review" | "unknown";
   outputJson?: unknown;
   errorJson?: unknown;

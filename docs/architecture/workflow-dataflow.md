@@ -700,7 +700,7 @@ interface AgentResultSubmissionRecord {
 }
 ```
 
-每个 revision 都保留用于 Trace；只有 `turn/completed` 前最后一个合法且被接受的 revision 被冻结并参与 typed outcome。Report 中的 artifact/metric/issue reference 必须属于同一 execution。
+每个 revision 都保留用于 Trace；只有 `turn/completed` 前最后一个合法且被接受的 revision 被冻结并参与 typed outcome。Submission 中的 artifact/metric/issue reference 必须属于同一 execution。
 
 ```mermaid
 flowchart LR
@@ -1215,7 +1215,7 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
 - Node Definition：`src/main/nodes/core/node-definitions.ts`。
 - JSON Schema 2020-12：`src/main/nodes/core/json-schema.ts`。
 - Binding、Prompt template 与受限 JavaScript：`src/main/nodes/core/evaluator.ts`。
-- Start、If、Parallel、Join、Loop、Approval、Report 调度和原子状态迁移：`src/main/runs/run-service.ts`。
+- Start、If、Parallel、Join、Loop、Approval 调度和原子状态迁移：`src/main/runs/run-service.ts`。
 - Agent 与 Shell typed executor：`src/main/nodes/agent/`、`src/main/nodes/shell/`。
 - SQLite Packet、Snapshot、Update、Token、Scope 与 Join Arrival：`src/main/store/json-store.ts`。
 - Workflow 编译与发布校验：`src/main/workflows/`。

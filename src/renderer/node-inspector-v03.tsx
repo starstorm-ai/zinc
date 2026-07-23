@@ -43,7 +43,7 @@ export function NodeInspectorV03({
 
       {node.type === "start" && <StartEditor node={node} onConfigPatch={onConfigPatch} updateIo={updateIo} />}
       {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-      {(node.type === "shell" || node.type === "verify") && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
+      {node.type === "shell" && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
       {node.type === "join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
@@ -61,10 +61,10 @@ export function NodeInspectorV03({
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
             <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: node.type === "start" ? withoutSchemaProperty(inputSchema as JsonSchema, "folder") : inputSchema as JsonSchema })} />
           </InspectorSection>
-          <InspectorSection title="Output parameters schema" description={node.type === "shell" || node.type === "verify" ? "This schema is fixed by the Shell runtime and is read-only." : node.type === "if" || node.type === "loop" ? `${node.type === "if" ? "If" : "Loop"} only selects a control-flow path and has no output parameters.` : "Every execution writes output parameters using this schema."}>
+          <InspectorSection title="Output parameters schema" description={node.type === "shell" ? "This schema is fixed by the Shell runtime and is read-only." : node.type === "if" || node.type === "loop" ? `${node.type === "if" ? "If" : "Loop"} only selects a control-flow path and has no output parameters.` : "Every execution writes output parameters using this schema."}>
             <JsonEditor
               value={node.io.outputSchema}
-              readOnly={node.type === "shell" || node.type === "verify" || node.type === "if" || node.type === "loop"}
+              readOnly={node.type === "shell" || node.type === "if" || node.type === "loop"}
               onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })}
             />
           </InspectorSection>

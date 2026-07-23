@@ -20,7 +20,7 @@ interface ShellOutput {
 }
 
 export class ShellNodeExecutor implements NodeExecutor {
-  readonly nodeTypes = ["shell", "verify"] as const;
+  readonly nodeTypes = ["shell"] as const;
 
   constructor(private readonly shell: ShellRunnerPort) {}
 
@@ -72,7 +72,6 @@ export class ShellNodeExecutor implements NodeExecutor {
       const code = runtime.processStatus === "timed_out" ? "COMMAND_TIMEOUT" : successPolicy.failOnStderr && stderr ? "COMMAND_STDERR" : "COMMAND_EXIT_NON_ZERO";
       return failure(code, stderr || `Command exited with ${runtime.processStatus} (${runtime.exitCode ?? "no exit code"})`, true, output);
     }
-    if (context.node.type === "verify") await context.emit("verification.completed", { verificationStatus: "passed", exitCode: runtime.exitCode });
     return { status: "succeeded", output, selectedOutlets: ["success"] };
   }
 

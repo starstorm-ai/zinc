@@ -187,12 +187,10 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
       bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
       outputSchema: shellOutputSchema()
     }), () => ["success", "failure"], validateShellConfig),
-    new BuiltinDefinition("verify", (config) => config, () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: shellOutputSchema() }), () => ["success", "failure"], validateShellConfig),
     new BuiltinDefinition("if", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "" } }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: {} }), () => ["true", "false"], validateIfConfig),
     new BuiltinDefinition("parallel", (config) => ({ maxConcurrency: 2, failPolicy: "waitAll", ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), (config) => Array.isArray(config.branches) ? (config.branches as string[]) : []),
     new BuiltinDefinition("join", (config) => ({ waitFor: "all", mapping: { mode: "objectByBranch" }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["default"]),
     new BuiltinDefinition("loop", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "" } }, maxIterations: 10, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: {} }), () => ["body", "done"], validateLoopConfig),
-    new BuiltinDefinition("approval", (config) => ({ message: "Approve this step?", options: ["approved", "rejected"], ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["approved", "rejected"]),
-    new BuiltinDefinition("report", (config) => config, () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["default"])
+    new BuiltinDefinition("approval", (config) => ({ message: "Approve this step?", options: ["approved", "rejected"], ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["approved", "rejected"])
   ]);
 }

@@ -60,7 +60,9 @@ const minTraceHeight = 144;
 const minCanvasHeight = 260;
 const appHeaderHeight = 48;
 
-const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: string; config: Record<string, unknown> }> = [
+type NodeTemplate = { type: WorkflowNodeType; name: string; description: string; config: Record<string, unknown>; disabled?: boolean };
+
+const nodeTemplates: NodeTemplate[] = [
   {
     type: "agent",
     name: "Agent node",
@@ -82,22 +84,11 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
       permissions: { requiresApproval: false, destructiveCommands: "ask" }
     }
   },
-  { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { branches: ["branch-1", "branch-2"], maxConcurrency: 2, failPolicy: "waitAll", joinId: "" } },
-  { type: "join", name: "Join node", description: "Wait for branches", config: { mode: "parallel", waitFor: "all", gatewayId: "" } },
+  { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { branches: ["branch-1", "branch-2"], maxConcurrency: 2, failPolicy: "waitAll", joinId: "" }, disabled: true },
+  { type: "join", name: "Join node", description: "Wait for branches", config: { mode: "parallel", waitFor: "all", gatewayId: "" }, disabled: true },
   { type: "if", name: "If node", description: "Route by condition", config: { condition: { mode: "expression", expression: { language: "javascript", source: "" } } } },
   { type: "loop", name: "Loop node", description: "Repeat a bounded region", config: { condition: { mode: "expression", expression: { language: "javascript", source: "" } }, maxIterations: 3 } },
-  { type: "approval", name: "Approval node", description: "Pause for decision", config: { message: "Approve this step?", options: ["approved", "rejected"] } },
-  {
-    type: "verify",
-    name: "Verify node",
-    description: "Assert output quality",
-    config: {
-      output: { maxOutputBytes: 256000, stripAnsi: true },
-      successPolicy: { exitCodes: [0], failOnStderr: false },
-      permissions: { requiresApproval: false, destructiveCommands: "ask" }
-    }
-  },
-  { type: "report", name: "Report node", description: "Write final artifact", config: { title: "Run Summary" } }
+  { type: "approval", name: "Approval node", description: "Pause for decision", config: { message: "Approve this step?", options: ["approved", "rejected"] }, disabled: true }
 ];
 
 function App() {
@@ -315,8 +306,8 @@ function App() {
     });
   }
 
-  function addWorkflowNode(template: (typeof nodeTemplates)[number]) {
-    if (!graph) return;
+  function addWorkflowNode(template: NodeTemplate) {
+    if (!graph || template.disabled) return;
     const id = `${template.type}_${Date.now().toString(36)}`;
     const column = graph.nodes.length % 3;
     const row = Math.floor(graph.nodes.length / 3);
@@ -456,7 +447,7 @@ function App() {
 
           <div className="nodeDock">
             {nodeTemplates.map((template) => (
-              <button key={template.type} className="dockButton" title={`Add ${labelForType(template.type)} node`} onClick={() => addWorkflowNode(template)}>
+              <button key={template.type} className="dockButton" disabled={template.disabled} title={template.disabled ? `${labelForType(template.type)} node is unavailable` : `Add ${labelForType(template.type)} node`} onClick={() => addWorkflowNode(template)}>
                 <span className={`glyph ${colorForType(template.type)}`}>{symbolForType(template.type)}</span>
                 <strong>{labelForType(template.type)}</strong>
               </button>
@@ -552,7 +543,7 @@ function RunTracePanel({
   onHeightChange: (height: number) => void;
 }) {
   const isAgent = selectedNode?.type === "agent";
-  const isShell = selectedNode?.type === "shell" || selectedNode?.type === "verify";
+  const isShell = selectedNode?.type === "shell";
   const isNodeDetail = Boolean(selectedNode);
   const runNode = selectedNode ? runNodes.find((node) => node.workflowNodeId === selectedNode.id) : undefined;
   const title = isAgent ? selectedNode?.name ?? "Agent messages" : isShell ? selectedNode?.name ?? "Shell output" : "Run trace";
@@ -565,7 +556,7 @@ function RunTracePanel({
           {isAgent ? <IconCode /> : isShell ? <IconTerminal /> : null}
           <h2>{title}</h2>
           {isAgent && <Tag size="small" color="indigo" type="light">Agent</Tag>}
-          {isShell && <Tag size="small" color="teal" type="light">{selectedNode?.type === "verify" ? "Verify" : "Shell"}</Tag>}
+          {isShell && <Tag size="small" color="teal" type="light">Shell</Tag>}
           {selectedRunId ? <span className="chip mono">{selectedRunId}</span> : <span className="chip">No run selected</span>}
           {runNode && <span className={`status ${statusClass(runNode.status)}`}>{runNode.status}</span>}
         </div>
@@ -1292,7 +1283,7 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
     ],
     outputSchema: {}
   };
-  if (type === "shell" || type === "verify") return {
+  if (type === "shell") return {
     inputSchema: { type: "object", properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, required: ["command"], additionalProperties: true },
     bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
     outputSchema: { type: "object", properties: { exitCode: { type: ["integer", "null"] }, processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] }, stdout: { type: "string" }, stderr: { type: "string" } }, required: ["exitCode", "processStatus", "stdout", "stderr"], additionalProperties: false }
@@ -1347,10 +1338,9 @@ function clampTraceHeight(height: number) {
 function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
   if (node.type === "start") return "Workflow entry trigger";
   if (node.type === "agent") return String((node.config.prompt as { template?: string } | undefined)?.template ?? "Task graph and tool plan").slice(0, 42);
-  if (node.type === "shell" || node.type === "verify") return "Execute scoped connector command";
+  if (node.type === "shell") return "Execute scoped connector command";
   if (node.type === "if") return "Choose safe execution path";
   if (node.type === "approval") return "Human gate for side effects";
-  if (node.type === "report") return "Publish approved response";
   if (node.type === "loop") return "Repeat while the condition is true";
   if (node.type === "parallel") return "Fan out independent work";
   return "Workflow card";
@@ -1360,7 +1350,7 @@ function outletsForNode(node: UiWorkflowGraph["nodes"][number], edges: UiWorkflo
   if (node.type === "if") return ["true", "false"];
   if (node.type === "loop") return ["body", "done"];
   if (node.type === "approval") return ["approved", "rejected"];
-  if (["agent", "shell", "verify"].includes(node.type)) return ["success", "failure"];
+  if (["agent", "shell"].includes(node.type)) return ["success", "failure"];
   if (node.type === "parallel") {
     const configured = Array.isArray(node.config.branches) ? node.config.branches.map(String).filter(Boolean) : [];
     const connected = edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet);
@@ -1381,19 +1371,18 @@ function labelForType(type: WorkflowNodeType) {
 }
 
 function symbolForType(type: WorkflowNodeType) {
-  if (type === "shell" || type === "verify") return ">";
+  if (type === "shell") return ">";
   if (type === "if") return "?";
   if (type === "loop") return "↻";
   if (type === "parallel") return "∥";
   if (type === "approval") return "✓";
-  if (type === "report") return "↗";
   return "▣";
 }
 
 function colorForType(type: WorkflowNodeType) {
-  if (type === "shell" || type === "verify") return "teal";
+  if (type === "shell") return "teal";
   if (type === "if" || type === "approval") return "orange";
-  if (type === "loop" || type === "report") return "green";
+  if (type === "loop") return "green";
   if (type === "parallel") return "blue";
   return "purple";
 }
@@ -1438,7 +1427,7 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
       cwd ? "cwd set" : "cwd required"
     ];
   }
-  if (node.type === "shell" || node.type === "verify") {
+  if (node.type === "shell") {
     const shell = asRecord(config.shell);
     const command = node.io.bindings.find((binding) => binding.target === "/command")?.value;
     const permissions = asRecord(config.permissions);
@@ -1453,7 +1442,6 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
   if (node.type === "loop") return [`max ${String(config.maxIterations ?? 1)}`];
   if (node.type === "join") return [`wait ${String(config.waitFor ?? "all")}`];
   if (node.type === "approval") return [`${Array.isArray(config.options) ? config.options.length : 2} options`, "human"];
-  if (node.type === "report") return [String(config.format ?? "markdown"), "artifact"];
   return [];
 }
 

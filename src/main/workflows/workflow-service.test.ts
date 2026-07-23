@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { JsonSchema } from "../../shared/types";
+import type { JsonSchema, WorkflowDsl } from "../../shared/types";
 import { createMemoryStore, startNode, workflowGraph } from "../testing/runtime-fixtures";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import { WorkflowService } from "./workflow-service";
+import { validateWorkflowDslStrict } from "./workflow-validator";
 
 describe("WorkflowService DSL 0.3", () => {
   it("keeps repository paths out of the default Start input", () => {
@@ -185,8 +186,8 @@ describe("WorkflowService DSL 0.3", () => {
   it("publishes immutable 0.3 definitions without top-level workflow input", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "done", type: "report" }],
-      edges: [{ from: "start", to: "done", outlet: "default" }]
+      nodes: [startNode()],
+      edges: []
     });
     const draft = await service.createDraft({ graph });
     const version = await service.publish(draft.id);
@@ -194,6 +195,19 @@ describe("WorkflowService DSL 0.3", () => {
     expect(version.dslJson.schemaVersion).toBe("0.3");
     expect(version.dslJson).not.toHaveProperty("inputs");
     expect(version.dslJson.nodes.every((node) => node.io.inputSchema && node.io.outputSchema)).toBe(true);
+  });
+
+  it.each(["report", "verify"])("rejects removed %s nodes without compatibility", async (removedType) => {
+    const service = new WorkflowService(createMemoryStore());
+    const draft = await service.createDraft();
+    const version = await service.publish(draft.id);
+    const legacy = structuredClone(version.dslJson) as unknown as { nodes: Array<Record<string, unknown>> };
+    legacy.nodes.push({ ...legacy.nodes[0], id: `legacy_${removedType}`, name: `Legacy ${removedType}`, type: removedType });
+
+    const validation = validateWorkflowDslStrict(legacy as unknown as WorkflowDsl);
+
+    expect(validation.ok).toBe(false);
+    expect(validation.errors.some((error) => error.includes(`nodes.1.type`))).toBe(true);
   });
 
   it("rejects legacy config Schema fields instead of normalizing them", async () => {
@@ -316,7 +330,7 @@ describe("WorkflowService DSL 0.3", () => {
   it("validates action routes and rejects invalid outlets", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell" }, { id: "done", type: "report" }],
+      nodes: [startNode(), { id: "work", type: "shell" }, { id: "done", type: "shell" }],
       edges: [
         { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "done", outlet: "default" }
@@ -331,7 +345,7 @@ describe("WorkflowService DSL 0.3", () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
       nodes: [startNode(), {
-        id: "done", type: "report",
+        id: "done", type: "shell",
         io: { stateWrites: [{ channel: "missing", value: { kind: "literal", value: 1 } }] }
       }],
       edges: [{ from: "start", to: "done", outlet: "default" }]

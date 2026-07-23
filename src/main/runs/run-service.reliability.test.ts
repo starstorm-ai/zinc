@@ -20,7 +20,7 @@ describe("RunService reliability", () => {
     };
     const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell", retry: { maxAttempts: 2 } }, { id: "done", type: "report" }, { id: "failure", type: "report" }],
+      nodes: [startNode(), { id: "work", type: "shell", retry: { maxAttempts: 2 } }, { id: "done", type: "shell" }, { id: "failure", type: "shell" }],
       edges: [
         { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "done", outlet: "success" },
@@ -70,7 +70,7 @@ describe("RunService reliability", () => {
     const executor: NodeExecutor = { nodeTypes: ["shell"], async execute() { return failed("terminal", false); } };
     const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell" }, { id: "later", type: "report" }],
+      nodes: [startNode(), { id: "work", type: "shell" }, { id: "later", type: "shell" }],
       edges: [
         { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "later", outlet: "success" }

@@ -137,8 +137,6 @@ MVP 应优先做“真实可用的本地编排”，而不是一开始追求平�
   - Loop/Retry
   - Human Approval
   - Merge/Join
-  - Report/Markdown Output
-  - Verify/Test
 - 运行中心：
   - run 列表
   - 节点状态：pending/running/succeeded/failed/canceled/waiting
@@ -726,7 +724,7 @@ flowchart LR
 flowchart LR
   A[Start] --> B[Run tests]
   B --> C{Passed?}
-  C -->|yes| D[Report]
+  C -->|yes| D[Done]
   C -->|no| E[Agent fix]
   E --> F{Loop count < 3?}
   F -->|yes| B

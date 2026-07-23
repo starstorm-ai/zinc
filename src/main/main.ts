@@ -24,7 +24,7 @@ const nodeExecutors = new NodeExecutorRegistry([
 ]);
 const runService = new RunService(store, workflowService, nodeExecutors);
 
-const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]);
+const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval"]);
 const workflowNodeDraftSchema = z.object({
   id: z.string(),
   type: workflowNodeTypeSchema,

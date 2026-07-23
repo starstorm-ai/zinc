@@ -28,7 +28,7 @@ const retrySchema = z.object({
 
 const nodeSchema = z.object({
   id: z.string().min(1).regex(/^[a-zA-Z0-9_-]+$/),
-  type: z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval", "report", "verify"]),
+  type: z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval"]),
   name: z.string().min(1),
   x: z.number().finite(),
   y: z.number().finite(),
@@ -220,7 +220,7 @@ function validateCurrentNodeContract(node: WorkflowNode, errors: string[]) {
     const cwdBinding = node.io.bindings.find((binding) => binding.target === "/cwd");
     if (cwdBinding && cwdBinding.value.kind !== "literal") errors.push(`${node.id}: Agent input cwd must be a selected directory literal`);
   }
-  if (node.type === "shell" || node.type === "verify") {
+  if (node.type === "shell") {
     if (schemaHasProperty(node.io.inputSchema, "data")) errors.push(`${node.id}: Shell input data is not supported`);
     if (node.io.bindings.some((binding) => binding.target === "/data" || binding.target.startsWith("/data/"))) {
       errors.push(`${node.id}: Shell bindings cannot target removed data input`);
@@ -334,7 +334,7 @@ function validateStateWrites(dsl: WorkflowDsl, node: WorkflowNode, errors: strin
 }
 
 function validateActionRoutes(dsl: WorkflowDsl, warnings: string[]) {
-  for (const node of dsl.nodes.filter((item) => ["agent", "shell", "verify"].includes(item.type))) {
+  for (const node of dsl.nodes.filter((item) => ["agent", "shell"].includes(item.type))) {
     const outlets = new Set(dsl.edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet));
     if (!outlets.has("success")) warnings.push(`${node.id}: action has no Success path`);
     if (!outlets.has("failure")) warnings.push(`${node.id}: unhandled failure will fail the run`);
