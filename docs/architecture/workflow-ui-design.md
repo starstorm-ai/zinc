@@ -619,14 +619,9 @@ Advanced：typed Mapping、fixed-order reduce、collision policy 和 State merge
 
 ### 14.3 Loop
 
-基础模式：
+Loop 与 If 使用同一套 Input Schema、Input parameter Binding 和 Condition expression 编辑器。唯一额外配置是 Maximum repeats；它属于节点控制配置，不属于 `io.inputSchema`。
 
-- Repeat for each item / Repeat while condition。
-- Items 数据来源或规则构建器。
-- Maximum repeats，必填且不能隐藏。
-- Parallel items，仅 forEach 显示。
-
-Canvas 显示 Repeat/Done。Advanced 才显示 accumulator mapping、scope state 和 technical iteration metadata。
+Loop 不支持 forEach、Rules 或可配置的 limit behavior。达到 Maximum repeats 时 Condition 仍为 true，运行固定失败。Output Schema 固定为空，Canvas 显示 Repeat/Done。
 
 ## 15. Workflow Inspector
 
@@ -747,7 +742,7 @@ flowchart LR
 - If：展示实际比较值和 Yes/No path；判断结果不作为节点 Output。
 - Parallel：展示 branch 状态和耗时。
 - Join：展示 arrivals、等待条件和合并结果。
-- Loop：展示 iteration 列表、当前 item 和 Done 原因。
+- Loop：展示 iteration 列表、Maximum repeats 和 Repeat/Done path；循环判断不作为节点 Output。
 
 基础模式先展示人类可读 Decision；Advanced 才展示 Input/Output Packet、scopeId 和 Snapshot version。
 

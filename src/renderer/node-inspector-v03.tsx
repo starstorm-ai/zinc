@@ -47,10 +47,10 @@ export function NodeInspectorV03({
       {node.type === "if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
       {node.type === "join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
-      {node.type === "loop" && <LoopEditor node={node} onConfigPatch={onConfigPatch} />}
+      {node.type === "loop" && <LoopEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {node.type === "approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
 
-      {node.type !== "start" && node.type !== "agent" && node.type !== "if" && (
+      {node.type !== "start" && node.type !== "agent" && node.type !== "if" && node.type !== "loop" && (
         <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
           <InputParameterEditor nodeType={node.type} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
         </InspectorSection>
@@ -61,10 +61,10 @@ export function NodeInspectorV03({
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
             <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: node.type === "start" ? withoutSchemaProperty(inputSchema as JsonSchema, "folder") : inputSchema as JsonSchema })} />
           </InspectorSection>
-          <InspectorSection title="Output parameters schema" description={node.type === "shell" || node.type === "verify" ? "This schema is fixed by the Shell runtime and is read-only." : node.type === "if" ? "If only selects a control-flow path and has no output parameters." : "Every execution writes output parameters using this schema."}>
+          <InspectorSection title="Output parameters schema" description={node.type === "shell" || node.type === "verify" ? "This schema is fixed by the Shell runtime and is read-only." : node.type === "if" || node.type === "loop" ? `${node.type === "if" ? "If" : "Loop"} only selects a control-flow path and has no output parameters.` : "Every execution writes output parameters using this schema."}>
             <JsonEditor
               value={node.io.outputSchema}
-              readOnly={node.type === "shell" || node.type === "verify" || node.type === "if"}
+              readOnly={node.type === "shell" || node.type === "verify" || node.type === "if" || node.type === "loop"}
               onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })}
             />
           </InspectorSection>
@@ -196,6 +196,15 @@ function IfEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
   sources: DataSourceOption[];
   updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
 }) {
+  return <ExpressionControlEditor node={node} sources={sources} updateIo={updateIo} onConfigPatch={onConfigPatch} pathLabels={["Yes", "No"]} />;
+}
+
+function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, pathLabels, settings }: EditorProps & {
+  sources: DataSourceOption[];
+  updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
+  pathLabels: string[];
+  settings?: React.ReactNode;
+}) {
   const condition = asRecord(node.config.condition);
   const expression = asRecord(condition.expression);
   return (
@@ -217,6 +226,7 @@ function IfEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
           showHelp={false}
         />
       </InspectorSection>
+      {settings}
       <InspectorSection title="Condition" description="Write a boolean JavaScript expression. Input parameters are available on the input object.">
         <label>JavaScript expression
           <textarea
@@ -227,8 +237,8 @@ function IfEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
             onChange={(event) => onConfigPatch({ condition: { mode: "expression", expression: { language: "javascript", source: event.target.value } } })}
           />
         </label>
-        <ExpressionHelp nodeType="if" />
-        <PathSummary labels={["Yes", "No"]} />
+        <ExpressionHelp nodeType={node.type} />
+        <PathSummary labels={pathLabels} />
       </InspectorSection>
     </>
   );
@@ -244,10 +254,18 @@ function JoinEditor({ node, graph, onConfigPatch }: EditorProps & { graph: UiWor
   return <InspectorSection title="Join"><label>Parallel step<select value={String(node.config.gatewayId ?? "")} onChange={(event) => onConfigPatch({ gatewayId: event.target.value })}><option value="">Select Parallel</option>{graph?.nodes.filter((item) => item.type === "parallel").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Continue when<select value={String(node.config.waitFor ?? "all")} onChange={(event) => onConfigPatch({ waitFor: event.target.value })}><option value="all">All branches finish</option><option value="any">First successful branch</option></select></label><label>Combined result<select value={String(mapping.mode ?? "objectByBranch")} onChange={(event) => onConfigPatch({ mapping: { mode: event.target.value } })}><option value="objectByBranch">Object by branch</option><option value="array">Array</option><option value="select">First success</option></select></label></InspectorSection>;
 }
 
-function LoopEditor({ node, onConfigPatch }: EditorProps) {
-  const mode = String(node.config.mode ?? "while");
-  const condition = asRecord(node.config.condition);
-  return <InspectorSection title="Loop"><label>Repeat<select value={mode} onChange={(event) => onConfigPatch({ mode: event.target.value })}><option value="while">While condition is true</option><option value="forEach">For each item</option></select></label>{mode === "forEach" ? <label>Items expression<input className="mono" value={String(asRecord(node.config.items).source ?? "input.items")} onChange={(event) => onConfigPatch({ items: { language: "javascript", source: event.target.value } })} /></label> : <label>Condition<input className="mono" value={String(condition.source ?? "false")} onChange={(event) => onConfigPatch({ condition: { language: "javascript", source: event.target.value } })} /></label>}<div className="fieldRow"><label>Maximum repeats<input type="number" min={1} max={1000} value={Number(node.config.maxIterations ?? 10)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) })} /></label><label>At limit<select value={String(node.config.onLimit ?? "fail")} onChange={(event) => onConfigPatch({ onLimit: event.target.value })}><option value="fail">Failure</option><option value="done">Finish</option></select></label></div><PathSummary labels={["Repeat", "Done"]} /></InspectorSection>;
+function LoopEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
+  sources: DataSourceOption[];
+  updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
+}) {
+  return <ExpressionControlEditor
+    node={node}
+    sources={sources}
+    updateIo={updateIo}
+    onConfigPatch={onConfigPatch}
+    pathLabels={["Repeat", "Done"]}
+    settings={<InspectorSection title="Loop"><label>Maximum repeats<input type="number" min={1} max={1000} value={Number(node.config.maxIterations ?? 10)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) })} /></label></InspectorSection>}
+  />;
 }
 
 function ApprovalEditor({ node, onConfigPatch }: EditorProps) { return <InspectorSection title="Approval"><label>Message<textarea value={String(node.config.message ?? "")} onChange={(event) => onConfigPatch({ message: event.target.value })} /></label><PathSummary labels={["Approved", "Rejected"]} /></InspectorSection>; }
@@ -414,12 +432,13 @@ function JsonLiteralInput({ value, expectedType, onChange }: { value: JsonValue;
 }
 
 function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
-  if (nodeType === "if") {
+  if (nodeType === "if" || nodeType === "loop") {
+    const nodeLabel = nodeType === "if" ? "If" : "Loop";
     return (
       <details className="expressionHelp">
         <summary>Data source and expression help</summary>
         <div>
-          <p><code>input</code> is the resolved object described by this If node&apos;s Input Schema.</p>
+          <p><code>input</code> is the resolved object described by this {nodeLabel} node&apos;s Input Schema.</p>
           <p>Use a schema field as <code>input.enabled</code> or <code>input[&quot;field-name&quot;]</code>.</p>
           <p>The expression must return a boolean value, for example <code>input.enabled === true</code>.</p>
         </div>

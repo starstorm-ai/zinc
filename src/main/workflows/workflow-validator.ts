@@ -356,8 +356,6 @@ function validateControlRegions(dsl: WorkflowDsl, errors: string[]) {
   }
   for (const node of dsl.nodes.filter((item) => item.type === "loop")) {
     requireOutlets(dsl, node, ["body", "done"], errors);
-    const max = Number(node.config.maxIterations ?? 0);
-    if (!Number.isInteger(max) || max < 1 || max > 1000) errors.push(`${node.id}: maxIterations must be between 1 and 1000`);
     const body = dsl.edges.find((edge) => edge.from === node.id && edge.outlet === "body");
     if (body && !pathReaches(dsl, body.to, node.id)) errors.push(`${node.id}: Loop body must return to the Loop node`);
   }

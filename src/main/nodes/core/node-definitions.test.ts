@@ -74,3 +74,60 @@ describe("If node definition", () => {
     ]);
   });
 });
+
+describe("Loop node definition", () => {
+  it("uses the If expression contract plus maxIterations", () => {
+    const definitions = createDefaultNodeDefinitions();
+    const node = definitions.normalize({
+      id: "loop",
+      type: "loop",
+      name: "Loop",
+      config: {}
+    });
+
+    expect(node.config).toEqual({
+      condition: {
+        mode: "expression",
+        expression: { language: "javascript", source: "" }
+      },
+      maxIterations: 10
+    });
+    expect(node.io.outputSchema).toEqual({});
+    expect(definitions.get("loop").validate(node)).toEqual([
+      "loop: Loop condition expression source is required"
+    ]);
+  });
+
+  it("rejects legacy modes, limit behavior, and output fields", () => {
+    const definitions = createDefaultNodeDefinitions();
+    const node = definitions.normalize({
+      id: "loop",
+      type: "loop",
+      name: "Loop",
+      config: {
+        mode: "forEach",
+        items: { language: "javascript", source: "input.items" },
+        onLimit: "done",
+        condition: { language: "javascript", source: "false" },
+        maxIterations: 3
+      },
+      io: {
+        inputSchema: { type: "object" },
+        bindings: [],
+        outputSchema: {
+          type: "object",
+          properties: { iteration: { type: "integer" } }
+        }
+      }
+    });
+
+    expect(definitions.get("loop").validate(node)).toEqual([
+      "loop: Loop outputSchema must be empty",
+      "loop: Loop condition only supports expression mode",
+      "loop: Loop condition expression is required",
+      "loop: Loop config.mode is not supported",
+      "loop: Loop config.items is not supported",
+      "loop: Loop config.onLimit is not supported"
+    ]);
+  });
+});

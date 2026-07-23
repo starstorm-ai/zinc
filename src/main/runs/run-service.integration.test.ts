@@ -134,7 +134,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         { id: "left", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
         { id: "right", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
         { id: "join", type: "join", config: { gatewayId: "fork", waitFor: "all", mapping: { mode: "objectByBranch" } } },
-        { id: "loop", type: "loop", config: { mode: "while", condition: { language: "javascript", source: "input.iteration == null || input.iteration < 2" }, maxIterations: 3, onLimit: "fail" }, io: { bindings: [{ target: "/iteration", value: { kind: "path", source: "source.output.exitCode" }, optional: true }] } },
+        { id: "loop", type: "loop", config: { condition: { mode: "expression", expression: { language: "javascript", source: "input.iteration == null || input.iteration < 2" } }, maxIterations: 3 }, io: { bindings: [{ target: "/iteration", value: { kind: "path", source: "source.output.exitCode" }, optional: true }] } },
         { id: "body", type: "shell" }, { id: "done", type: "report" }, { id: "disabled", type: "report" }
       ],
       edges: [
@@ -157,6 +157,8 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     expect(snapshot.packets.find((item) => item.id === gateExecution?.outputPacketId)?.valueJson).toEqual({});
     expect(snapshot.joinArrivals.map((item) => item.branchId).sort()).toEqual(["left", "right"]);
     expect(snapshot.executions.filter((item) => item.workflowNodeId === "loop")).toHaveLength(3);
+    expect(snapshot.executions.filter((item) => item.workflowNodeId === "loop").map((item) => item.outputJson)).toEqual([{}, {}, {}]);
+    expect(snapshot.executions.filter((item) => item.workflowNodeId === "loop").map((item) => item.selectedOutlets)).toEqual([["body"], ["body"], ["done"]]);
     expect(snapshot.executions.filter((item) => item.workflowNodeId === "body")).toHaveLength(2);
     expect(snapshot.scopes.find((item) => item.kind === "parallel")?.status).toBe("completed");
     expect(snapshot.scopes.find((item) => item.kind === "loop")?.iteration).toBe(2);

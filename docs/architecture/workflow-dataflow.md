@@ -772,7 +772,7 @@ Join Output 支持 `objectByBranch`、`array`、`select` 和 typed `mapping`。�
 
 ### 15.4 Loop
 
-Loop 支持 `while` 和 `forEach`。每个 iteration 创建独立 Execution、Input、Output 和 scope metadata。Accumulator 通过显式 Loop mapping 或 scoped State channel 传递，不能覆盖上一轮 Output。
+Loop 与 If 使用相同的 Input Schema、Binding 和 expression-only Condition。唯一额外配置是 `maxIterations`，它属于节点控制配置而非 IO Schema。每个 iteration 创建独立 Execution 和 Input；Output Schema 固定为空。达到上限时 Condition 仍为 true，Loop 固定失败。
 
 ## 16. 原子完成、状态迁移和 Retry
 

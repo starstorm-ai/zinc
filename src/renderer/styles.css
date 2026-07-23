@@ -478,37 +478,31 @@ button.primary:hover {
 }
 
 .sourceHandle.true,
-.sourceHandle.done,
+.sourceHandle.body,
 .sourceHandle.success,
 .sourceHandle.approved {
   background: rgba(33, 110, 78, 0.08);
 }
 
 .sourceHandle.true::after,
-.sourceHandle.done::after,
+.sourceHandle.body::after,
 .sourceHandle.success::after,
 .sourceHandle.approved::after {
   background: var(--green);
 }
 
 .sourceHandle.false,
+.sourceHandle.done,
 .sourceHandle.failure,
 .sourceHandle.rejected {
   background: rgba(174, 46, 36, 0.08);
 }
 
 .sourceHandle.false::after,
+.sourceHandle.done::after,
 .sourceHandle.failure::after,
 .sourceHandle.rejected::after {
   background: var(--red);
-}
-
-.sourceHandle.body {
-  background: rgba(158, 76, 0, 0.08);
-}
-
-.sourceHandle.body::after {
-  background: var(--orange);
 }
 
 .workflowCards {

@@ -316,7 +316,7 @@ export class RunService {
 
   private async executeIf(execution: NodeExecutionRecord, node: WorkflowNode, graph: RunGraphSnapshot, input: JsonValue) {
     const context = buildEvaluationContextFromGraph(graph, execution, input);
-    const matched = evaluateIfCondition(node.config.condition, context);
+    const matched = evaluateExpressionCondition(node.config.condition, context);
     await this.finish(execution.id, { status: "succeeded", output: {}, selectedOutlets: [matched ? "true" : "false"] });
   }
 
@@ -454,25 +454,10 @@ export class RunService {
       }
       const activeSnapshotId = current.outputStateSnapshotId ?? current.stateSnapshotId;
       const evaluation = buildEvaluationContext(data, run, workflow, current, input, activeSnapshotId);
-      const mode = String(node.config.mode ?? "while");
       const max = Number(node.config.maxIterations ?? 10);
-      let shouldContinue: boolean;
-      if (mode === "forEach") {
-        let items = scope.metadataJson?.items as JsonValue[] | undefined;
-        if (!items) {
-          const source = readExpressionSource(node.config.items) ?? "[]";
-          const evaluated = evaluateExpression(source, evaluation);
-          if (!Array.isArray(evaluated)) throw new Error("LOOP_ITEMS_NOT_ARRAY");
-          items = evaluated;
-          scope.metadataJson = { ...scope.metadataJson, items };
-        }
-        shouldContinue = (scope.iteration ?? 0) < items.length;
-        scope.metadataJson = { ...scope.metadataJson, currentItem: items[scope.iteration ?? 0] };
-      } else {
-        shouldContinue = evaluateCondition(readExpressionSource(node.config.condition) ?? "false", evaluation);
-      }
+      const shouldContinue = evaluateExpressionCondition(node.config.condition, evaluation);
       const iteration = scope.iteration ?? 0;
-      if (shouldContinue && iteration >= max && String(node.config.onLimit ?? "fail") !== "done") {
+      if (shouldContinue && iteration >= max) {
         const error = { code: "LOOP_LIMIT_EXCEEDED", message: `Loop ${node.id} exceeded ${max} iterations.` };
         failInline(data, run, current, node, error);
         scope.status = "failed";
@@ -483,8 +468,9 @@ export class RunService {
         scope.iteration = iteration + 1;
         const edge = workflow.edges.find((item) => item.from === node.id && item.outlet === "body");
         if (!edge) throw new Error("LOOP_BODY_OUTLET_MISSING");
-        const output = { looped: true, iteration: scope.iteration, item: scope.metadataJson?.currentItem, maxIterations: max };
+        const output = {};
         completeInline(data, run, workflow, current, node, output, [], undefined, activeSnapshotId);
+        current.selectedOutlets = ["body"];
         data.flowTokens.push(newToken(run, edge, current, scope.id, activeSnapshotId, "body", scope.iteration));
         return [
           appendEvent(data, run.id, node.id, "loop.iteration.started", { executionId: current.id, scopeId: scope.id, iteration: scope.iteration, maxIterations: max }),
@@ -499,8 +485,9 @@ export class RunService {
         valueJson: structuredClone(loopSnapshot.valueJson), parentSnapshotId: loopSnapshot.id, createdByExecutionId: current.id, createdAt: nowIso()
       };
       data.stateSnapshots.push(parentSnapshot);
-      const output = { looped: false, iterations: iteration, limitReached: shouldContinue && iteration >= max };
+      const output = {};
       completeInline(data, run, workflow, current, node, output, [], undefined, parentSnapshot.id);
+      current.selectedOutlets = ["done"];
       data.flowTokens.push(newToken(run, edge, current, scope.parentScopeId, parentSnapshot.id, "done", undefined));
       scope.status = "completed";
       scope.endedAt = nowIso();
@@ -947,25 +934,9 @@ function mapJoinOutput(node: WorkflowNode, arrivals: JoinArrivalRecord[]): JsonV
   return Object.fromEntries(ordered.map((item) => [item.branchId, item.outputJson as JsonValue]));
 }
 
-function evaluateIfCondition(config: unknown, context: EvaluationContext) {
-  const condition = (config as { mode?: string; expression?: { source?: string }; combinator?: "all" | "any"; rules?: Array<{ left: string; operator: string; right?: JsonValue }> } | undefined) ?? {};
-  if (condition.mode === "rules") {
-    const matches = (condition.rules ?? []).map((rule) => compare(evaluateExpression(rule.left, context), rule.operator, rule.right));
-    return condition.combinator === "any" ? matches.some(Boolean) : matches.every(Boolean);
-  }
+function evaluateExpressionCondition(config: unknown, context: EvaluationContext) {
+  const condition = (config as { expression?: { source?: string } } | undefined) ?? {};
   return evaluateCondition(condition.expression?.source ?? "false", context);
-}
-
-function compare(left: JsonValue, operator: string, right?: JsonValue) {
-  if (operator === "equals") return JSON.stringify(left) === JSON.stringify(right);
-  if (operator === "notEquals") return JSON.stringify(left) !== JSON.stringify(right);
-  if (operator === "contains") return Array.isArray(left) ? left.some((item) => JSON.stringify(item) === JSON.stringify(right)) : String(left).includes(String(right ?? ""));
-  if (operator === "exists") return left !== undefined && left !== null;
-  if (operator === "gt") return Number(left) > Number(right);
-  if (operator === "gte") return Number(left) >= Number(right);
-  if (operator === "lt") return Number(left) < Number(right);
-  if (operator === "lte") return Number(left) <= Number(right);
-  return false;
 }
 
 function createInitialStateSnapshot(runId: string, scopeId: string, workflow: WorkflowDsl, createdAt: string): StateSnapshotRecord {
@@ -1070,7 +1041,6 @@ function requireStateSnapshot(data: Pick<HarnessStoreShape, "stateSnapshots">, i
 function requireInputToken(data: HarnessStoreShape, execution: NodeExecutionRecord) { if (!execution.inputTokenId) throw new Error("Execution has no input token."); const value = data.flowTokens.find((item) => item.id === execution.inputTokenId); if (!value) throw new Error(`Token not found: ${execution.inputTokenId}`); return value; }
 function nextStateVersion(data: HarnessStoreShape, runId: string, scopeId: string) { return Math.max(0, ...data.stateSnapshots.filter((item) => item.runId === runId && item.scopeId === scopeId).map((item) => item.version)) + 1; }
 function executionContext(execution: NodeExecutionRecord) { return { executionId: execution.id, attempt: execution.attempt, scopeId: execution.scopeId, branchId: execution.branchId, iteration: execution.iteration, tokenId: execution.inputTokenId, inputPacketId: execution.inputPacketId, stateSnapshotId: execution.stateSnapshotId }; }
-function readExpressionSource(value: unknown) { if (typeof value === "string") return value; if (value && typeof value === "object") return typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : undefined; return undefined; }
 function toJson(value: unknown): JsonValue { return JSON.parse(JSON.stringify(value ?? null)) as JsonValue; }
 function asArray(value: JsonValue) { if (!Array.isArray(value)) throw new Error("STATE_REDUCER_EXPECTED_ARRAY"); return value; }
 function asObject(value: JsonValue | undefined): Record<string, JsonValue> { if (!value || typeof value !== "object" || Array.isArray(value)) return {}; return value; }

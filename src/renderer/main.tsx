@@ -85,7 +85,7 @@ const nodeTemplates: Array<{ type: WorkflowNodeType; name: string; description: 
   { type: "parallel", name: "Parallel node", description: "Fan out and merge", config: { branches: ["branch-1", "branch-2"], maxConcurrency: 2, failPolicy: "waitAll", joinId: "" } },
   { type: "join", name: "Join node", description: "Wait for branches", config: { mode: "parallel", waitFor: "all", gatewayId: "" } },
   { type: "if", name: "If node", description: "Route by condition", config: { condition: { mode: "expression", expression: { language: "javascript", source: "" } } } },
-  { type: "loop", name: "Loop node", description: "Repeat a bounded region", config: { mode: "while", condition: { language: "javascript", source: "false" }, maxIterations: 3, onLimit: "fail" } },
+  { type: "loop", name: "Loop node", description: "Repeat a bounded region", config: { condition: { mode: "expression", expression: { language: "javascript", source: "" } }, maxIterations: 3 } },
   { type: "approval", name: "Approval node", description: "Pause for decision", config: { message: "Approve this step?", options: ["approved", "rejected"] } },
   {
     type: "verify",
@@ -1297,7 +1297,7 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
     bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
     outputSchema: { type: "object", properties: { exitCode: { type: ["integer", "null"] }, processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] }, stdout: { type: "string" }, stderr: { type: "string" } }, required: ["exitCode", "processStatus", "stdout", "stderr"], additionalProperties: false }
   };
-  if (type === "if") return { inputSchema: objectSchema, bindings: [], outputSchema: {} };
+  if (type === "if" || type === "loop") return { inputSchema: objectSchema, bindings: [], outputSchema: {} };
   return { inputSchema: objectSchema, bindings: [], outputSchema: objectSchema };
 }
 
@@ -1351,7 +1351,7 @@ function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
   if (node.type === "if") return "Choose safe execution path";
   if (node.type === "approval") return "Human gate for side effects";
   if (node.type === "report") return "Publish approved response";
-  if (node.type === "loop") return "Retry until condition passes";
+  if (node.type === "loop") return "Repeat while the condition is true";
   if (node.type === "parallel") return "Fan out independent work";
   return "Workflow card";
 }
@@ -1450,7 +1450,7 @@ function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDete
   }
   if (node.type === "parallel") return [`max ${String(config.maxConcurrency ?? 2)}`, String(config.failPolicy ?? "waitAll")];
   if (node.type === "if") return ["logic", String(config.expression ?? "expression").slice(0, 18)];
-  if (node.type === "loop") return [`max ${String(config.maxIterations ?? 1)}`, String(config.loopTarget ?? "target")];
+  if (node.type === "loop") return [`max ${String(config.maxIterations ?? 1)}`];
   if (node.type === "join") return [`wait ${String(config.waitFor ?? "all")}`];
   if (node.type === "approval") return [`${Array.isArray(config.options) ? config.options.length : 2} options`, "human"];
   if (node.type === "report") return [String(config.format ?? "markdown"), "artifact"];

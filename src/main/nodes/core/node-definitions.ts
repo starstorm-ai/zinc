@@ -86,26 +86,41 @@ function validateShellConfig(node: WorkflowNode) {
   return errors;
 }
 
-function validateIfConfig(node: WorkflowNode) {
+function validateExpressionControlConfig(node: WorkflowNode, label: "If" | "Loop") {
   const errors: string[] = [];
   if (schemaHash(node.io.outputSchema) !== schemaHash({})) {
-    errors.push(`${node.id}: If outputSchema must be empty`);
+    errors.push(`${node.id}: ${label} outputSchema must be empty`);
   }
   const condition = node.config.condition;
   if (!condition || typeof condition !== "object" || Array.isArray(condition)) {
-    return [`${node.id}: If condition must be a JavaScript expression`];
+    errors.push(`${node.id}: ${label} condition must be a JavaScript expression`);
+    return errors;
   }
   const value = condition as Record<string, unknown>;
-  if (value.mode !== "expression") errors.push(`${node.id}: If condition only supports expression mode`);
+  if (value.mode !== "expression") errors.push(`${node.id}: ${label} condition only supports expression mode`);
   const expression = value.expression;
   if (!expression || typeof expression !== "object" || Array.isArray(expression)) {
-    errors.push(`${node.id}: If condition expression is required`);
+    errors.push(`${node.id}: ${label} condition expression is required`);
     return errors;
   }
   const source = (expression as Record<string, unknown>).source;
   const language = (expression as Record<string, unknown>).language;
-  if (language !== "javascript") errors.push(`${node.id}: If condition expression language must be javascript`);
-  if (typeof source !== "string" || !source.trim()) errors.push(`${node.id}: If condition expression source is required`);
+  if (language !== "javascript") errors.push(`${node.id}: ${label} condition expression language must be javascript`);
+  if (typeof source !== "string" || !source.trim()) errors.push(`${node.id}: ${label} condition expression source is required`);
+  return errors;
+}
+
+function validateIfConfig(node: WorkflowNode) {
+  return validateExpressionControlConfig(node, "If");
+}
+
+function validateLoopConfig(node: WorkflowNode) {
+  const errors = validateExpressionControlConfig(node, "Loop");
+  for (const field of ["mode", "items", "onLimit"]) {
+    if (field in node.config) errors.push(`${node.id}: Loop config.${field} is not supported`);
+  }
+  const max = Number(node.config.maxIterations);
+  if (!Number.isInteger(max) || max < 1 || max > 1000) errors.push(`${node.id}: maxIterations must be between 1 and 1000`);
   return errors;
 }
 
@@ -176,7 +191,7 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
     new BuiltinDefinition("if", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "" } }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: {} }), () => ["true", "false"], validateIfConfig),
     new BuiltinDefinition("parallel", (config) => ({ maxConcurrency: 2, failPolicy: "waitAll", ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), (config) => Array.isArray(config.branches) ? (config.branches as string[]) : []),
     new BuiltinDefinition("join", (config) => ({ waitFor: "all", mapping: { mode: "objectByBranch" }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["default"]),
-    new BuiltinDefinition("loop", (config) => ({ mode: "while", condition: { language: "javascript", source: "false" }, maxIterations: 10, onLimit: "fail", ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["body", "done"]),
+    new BuiltinDefinition("loop", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "" } }, maxIterations: 10, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: {} }), () => ["body", "done"], validateLoopConfig),
     new BuiltinDefinition("approval", (config) => ({ message: "Approve this step?", options: ["approved", "rejected"], ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["approved", "rejected"]),
     new BuiltinDefinition("report", (config) => config, () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["default"])
   ]);
