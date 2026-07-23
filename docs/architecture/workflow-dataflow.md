@@ -745,15 +745,13 @@ Shell 业务 Output Schema 固定为 `exitCode / processStatus / stdout / stderr
 
 ### 15.2 If
 
-If Input 可以是用户定义的任意 object。规则编辑器和 Advanced JS 编译为同一个 `ConditionSpec`：
+If Input 可以是用户定义的任意 object。Condition 只支持表达式：
 
 ```ts
-type ConditionSpec =
-  | { mode: "rules"; combinator: "all" | "any"; rules: ConditionRule[] }
-  | { mode: "expression"; expression: ExpressionSpec };
+type ConditionSpec = { mode: "expression"; expression: ExpressionSpec };
 ```
 
-If 只读取 `input`，返回 `{ matched, outlet }`，选择 `true` 或 `false` outlet。
+If 只读取 `input`，Output Schema 固定为空。判断结果只用于选择 `true` 或 `false` control-flow outlet，不写入 Output Packet。
 
 ### 15.3 Parallel 与 Join
 
@@ -1056,15 +1054,7 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
             }
           }
         ],
-        "outputSchema": {
-          "type": "object",
-          "properties": {
-            "matched": { "type": "boolean" },
-            "outlet": { "enum": ["true", "false"] }
-          },
-          "required": ["matched", "outlet"],
-          "additionalProperties": false
-        }
+        "outputSchema": {}
       }
     },
     {

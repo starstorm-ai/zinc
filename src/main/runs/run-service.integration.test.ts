@@ -153,6 +153,8 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
+    const gateExecution = snapshot.executions.find((item) => item.workflowNodeId === "gate");
+    expect(snapshot.packets.find((item) => item.id === gateExecution?.outputPacketId)?.valueJson).toEqual({});
     expect(snapshot.joinArrivals.map((item) => item.branchId).sort()).toEqual(["left", "right"]);
     expect(snapshot.executions.filter((item) => item.workflowNodeId === "loop")).toHaveLength(3);
     expect(snapshot.executions.filter((item) => item.workflowNodeId === "body")).toHaveLength(2);

@@ -588,28 +588,13 @@ Canvas 固定显示 Success/Failure outlets。timeout 和最终非零 exit code 
 
 ## 13. If Node Inspector
 
-### Simple Rules
-
-默认使用规则构建器：
-
-```text
-Match: All conditions
-
-[Security agent / Risk] [is greater than or equal to] [80]
-[Security agent / Labels] [contains]                   [security]
-```
-
-支持 All / Any，字段类型决定 operator 列表。右值可以是固定值或另一个数据来源。
-
-UI 使用 Yes/No，DSL 保存 `true/false` outlet。
-
-### Advanced Expression
+If 只支持表达式。Inspector 先通过通用 Schema Field Builder 添加 Input parameters，再通过通用 Input parameter Binding 编辑器填写固定值或绑定前序节点输出。Condition 只能读取已经按 `io.inputSchema` 校验后的 `input` 对象：
 
 ```js
 input.risk >= input.threshold && input.labels.includes("security")
 ```
 
-Advanced 编辑器提供字段自动完成、boolean 类型检查和 Preview。Rules 与 Expression 是互斥模式，切换前展示确认，避免丢失无法逆向转换的表达式。
+UI 使用 Yes/No，DSL 保存 `true/false` outlet。Advanced 编辑器提供原始 Input Schema 和 Condition 配置查看能力。
 
 ## 14. Parallel、Join 与 Loop Inspector
 
@@ -759,7 +744,7 @@ flowchart LR
 
 ### 18.4 Logic Node
 
-- If：展示实际比较值、matched 结果和 Yes/No path。
+- If：展示实际比较值和 Yes/No path；判断结果不作为节点 Output。
 - Parallel：展示 branch 状态和耗时。
 - Join：展示 arrivals、等待条件和合并结果。
 - Loop：展示 iteration 列表、当前 item 和 Done 原因。

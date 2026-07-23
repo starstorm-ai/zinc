@@ -317,7 +317,7 @@ export class RunService {
   private async executeIf(execution: NodeExecutionRecord, node: WorkflowNode, graph: RunGraphSnapshot, input: JsonValue) {
     const context = buildEvaluationContextFromGraph(graph, execution, input);
     const matched = evaluateIfCondition(node.config.condition, context);
-    await this.finish(execution.id, { status: "succeeded", output: { matched, outlet: matched ? "true" : "false" }, selectedOutlets: [matched ? "true" : "false"] });
+    await this.finish(execution.id, { status: "succeeded", output: {}, selectedOutlets: [matched ? "true" : "false"] });
   }
 
   private async executeParallel(execution: NodeExecutionRecord, node: WorkflowNode, graph: RunGraphSnapshot, input: JsonValue) {

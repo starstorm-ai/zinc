@@ -44,13 +44,13 @@ export function NodeInspectorV03({
       {node.type === "start" && <StartEditor node={node} onConfigPatch={onConfigPatch} updateIo={updateIo} />}
       {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {(node.type === "shell" || node.type === "verify") && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
-      {node.type === "if" && <IfEditor node={node} onConfigPatch={onConfigPatch} />}
+      {node.type === "if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
       {node.type === "join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
       {node.type === "loop" && <LoopEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
 
-      {node.type !== "start" && node.type !== "agent" && (
+      {node.type !== "start" && node.type !== "agent" && node.type !== "if" && (
         <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
           <InputParameterEditor nodeType={node.type} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
         </InspectorSection>
@@ -61,10 +61,10 @@ export function NodeInspectorV03({
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
             <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: node.type === "start" ? withoutSchemaProperty(inputSchema as JsonSchema, "folder") : inputSchema as JsonSchema })} />
           </InspectorSection>
-          <InspectorSection title="Output parameters schema" description={node.type === "shell" || node.type === "verify" ? "This schema is fixed by the Shell runtime and is read-only." : "Every execution writes output parameters using this schema."}>
+          <InspectorSection title="Output parameters schema" description={node.type === "shell" || node.type === "verify" ? "This schema is fixed by the Shell runtime and is read-only." : node.type === "if" ? "If only selects a control-flow path and has no output parameters." : "Every execution writes output parameters using this schema."}>
             <JsonEditor
               value={node.io.outputSchema}
-              readOnly={node.type === "shell" || node.type === "verify"}
+              readOnly={node.type === "shell" || node.type === "verify" || node.type === "if"}
               onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })}
             />
           </InspectorSection>
@@ -192,16 +192,45 @@ function ShellEditor({ node, onConfigPatch }: EditorProps) {
   );
 }
 
-function IfEditor({ node, onConfigPatch }: EditorProps) {
+function IfEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
+  sources: DataSourceOption[];
+  updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
+}) {
   const condition = asRecord(node.config.condition);
   const expression = asRecord(condition.expression);
-  const mode = String(condition.mode ?? "expression");
   return (
-    <InspectorSection title="Condition">
-      <div className="modeSwitch compact"><button className={mode === "rules" ? "active" : ""} onClick={() => onConfigPatch({ condition: { mode: "rules", combinator: "all", rules: [{ left: "input.value", operator: "equals", right: true }] } })}>Rules</button><button className={mode !== "rules" ? "active" : ""} onClick={() => onConfigPatch({ condition: { mode: "expression", expression: { language: "javascript", source: "input.value === true" } } })}>Formula</button></div>
-      {mode === "rules" ? <JsonEditor value={condition.rules ?? []} onChange={(rules) => onConfigPatch({ condition: { ...condition, rules } })} /> : <label>JavaScript expression<textarea className="mono" value={String(expression.source ?? "")} onChange={(event) => onConfigPatch({ condition: { mode: "expression", expression: { language: "javascript", source: event.target.value } } })} /></label>}
-      <PathSummary labels={["Yes", "No"]} />
-    </InspectorSection>
+    <>
+      <InspectorSection title="Input parameters" description="Add the values used by this condition, then enter a value or bind each one to an earlier step output.">
+        <SchemaFieldBuilder
+          schema={node.io.inputSchema}
+          onChange={(inputSchema) => updateIo({
+            inputSchema,
+            bindings: bindingsForSchema(node.io.bindings, inputSchema)
+          })}
+        />
+        <InputParameterEditor
+          nodeType="if"
+          schema={node.io.inputSchema}
+          bindings={node.io.bindings}
+          sources={sources}
+          onChange={(bindings) => updateIo({ bindings })}
+          showHelp={false}
+        />
+      </InspectorSection>
+      <InspectorSection title="Condition" description="Write a boolean JavaScript expression. Input parameters are available on the input object.">
+        <label>JavaScript expression
+          <textarea
+            className="mono"
+            rows={4}
+            placeholder="input.risk >= input.threshold"
+            value={String(expression.source ?? "")}
+            onChange={(event) => onConfigPatch({ condition: { mode: "expression", expression: { language: "javascript", source: event.target.value } } })}
+          />
+        </label>
+        <ExpressionHelp nodeType="if" />
+        <PathSummary labels={["Yes", "No"]} />
+      </InspectorSection>
+    </>
   );
 }
 
@@ -385,6 +414,18 @@ function JsonLiteralInput({ value, expectedType, onChange }: { value: JsonValue;
 }
 
 function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
+  if (nodeType === "if") {
+    return (
+      <details className="expressionHelp">
+        <summary>Data source and expression help</summary>
+        <div>
+          <p><code>input</code> is the resolved object described by this If node&apos;s Input Schema.</p>
+          <p>Use a schema field as <code>input.enabled</code> or <code>input[&quot;field-name&quot;]</code>.</p>
+          <p>The expression must return a boolean value, for example <code>input.enabled === true</code>.</p>
+        </div>
+      </details>
+    );
+  }
   return (
     <details className="expressionHelp">
       <summary>Data source and expression help</summary>
@@ -524,6 +565,13 @@ function parameterTarget(name: string) { return `/${name.replace(/~/g, "~0").rep
 function topLevelBindingName(target: string) {
   if (!target.startsWith("/") || target.slice(1).includes("/")) return undefined;
   return target.slice(1).replace(/~1/g, "/").replace(/~0/g, "~");
+}
+function bindingsForSchema(bindings: FieldBinding[], schema: JsonSchema) {
+  const names = new Set(Object.keys(asRecord(schema.properties)));
+  return bindings.filter((binding) => {
+    const name = topLevelBindingName(binding.target);
+    return name === undefined || names.has(name);
+  });
 }
 function withoutSchemaProperty(schema: JsonSchema, property: string): JsonSchema {
   const next = structuredClone(schema);

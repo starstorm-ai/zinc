@@ -86,6 +86,29 @@ function validateShellConfig(node: WorkflowNode) {
   return errors;
 }
 
+function validateIfConfig(node: WorkflowNode) {
+  const errors: string[] = [];
+  if (schemaHash(node.io.outputSchema) !== schemaHash({})) {
+    errors.push(`${node.id}: If outputSchema must be empty`);
+  }
+  const condition = node.config.condition;
+  if (!condition || typeof condition !== "object" || Array.isArray(condition)) {
+    return [`${node.id}: If condition must be a JavaScript expression`];
+  }
+  const value = condition as Record<string, unknown>;
+  if (value.mode !== "expression") errors.push(`${node.id}: If condition only supports expression mode`);
+  const expression = value.expression;
+  if (!expression || typeof expression !== "object" || Array.isArray(expression)) {
+    errors.push(`${node.id}: If condition expression is required`);
+    return errors;
+  }
+  const source = (expression as Record<string, unknown>).source;
+  const language = (expression as Record<string, unknown>).language;
+  if (language !== "javascript") errors.push(`${node.id}: If condition expression language must be javascript`);
+  if (typeof source !== "string" || !source.trim()) errors.push(`${node.id}: If condition expression source is required`);
+  return errors;
+}
+
 class BuiltinDefinition implements NodeDefinition {
   constructor(
     readonly type: WorkflowNodeType,
@@ -150,7 +173,7 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
       outputSchema: shellOutputSchema()
     }), () => ["success", "failure"], validateShellConfig),
     new BuiltinDefinition("verify", (config) => config, () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: shellOutputSchema() }), () => ["success", "failure"], validateShellConfig),
-    new BuiltinDefinition("if", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "true" } }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema({ matched: { type: "boolean" }, outlet: { enum: ["true", "false"] } }, ["matched", "outlet"]) }), () => ["true", "false"]),
+    new BuiltinDefinition("if", (config) => ({ condition: { mode: "expression", expression: { language: "javascript", source: "" } }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: {} }), () => ["true", "false"], validateIfConfig),
     new BuiltinDefinition("parallel", (config) => ({ maxConcurrency: 2, failPolicy: "waitAll", ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), (config) => Array.isArray(config.branches) ? (config.branches as string[]) : []),
     new BuiltinDefinition("join", (config) => ({ waitFor: "all", mapping: { mode: "objectByBranch" }, ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["default"]),
     new BuiltinDefinition("loop", (config) => ({ mode: "while", condition: { language: "javascript", source: "false" }, maxIterations: 10, onLimit: "fail", ...config }), () => ({ inputSchema: objectSchema(), bindings: [], outputSchema: objectSchema() }), () => ["body", "done"]),
