@@ -43,14 +43,14 @@ describe("buildCardForest", () => {
   it("builds a deterministic recursive branch tree", () => {
     const forest = buildCardForest(graph(
       [
-        ["start", "start", 0, 0],
+        ["entry", "agent", 0, 0],
         ["agent", "agent", 300, 0],
         ["failure", "shell", 600, 200],
         ["success", "if", 600, 0],
         ["publish", "shell", 900, 0]
       ],
       [
-        ["start", "agent"],
+        ["entry", "agent"],
         ["agent", "success"],
         ["agent", "failure"],
         ["success", "publish"]
@@ -58,7 +58,7 @@ describe("buildCardForest", () => {
     ));
 
     expect(forest.map(serializeTree)).toEqual([
-      ["start", [
+      ["entry", [
         ["agent", [
           ["success", [["publish", []]]],
           ["failure", []]
@@ -70,17 +70,17 @@ describe("buildCardForest", () => {
   it("stays finite when a workflow contains a loop edge", () => {
     const forest = buildCardForest(graph(
       [
-        ["start", "start", 0, 0],
+        ["entry", "agent", 0, 0],
         ["loop", "loop", 300, 0]
       ],
       [
-        ["start", "loop"],
-        ["loop", "start"]
+        ["entry", "loop"],
+        ["loop", "entry"]
       ]
     ));
 
     expect(forest.map(serializeTree)).toEqual([
-      ["start", [["loop", []]]]
+      ["entry", [["loop", []]]]
     ]);
   });
 

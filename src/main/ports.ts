@@ -62,7 +62,7 @@ export interface ShellRunnerPort {
 }
 
 export interface RunServicePort {
-  createAndStart(input: { workflowId: string; payload: JsonValue }): Promise<RunRecord>;
+  createAndStart(input: { workflowId: string; startNodeId: string; payload: JsonValue }): Promise<RunRecord>;
   listRuns(): Promise<RunRecord[]>;
   getRunGraph(runId: string): Promise<RunGraphSnapshot>;
   retryNode(runId: string, nodeId: string): Promise<void>;

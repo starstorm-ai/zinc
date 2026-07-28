@@ -1,6 +1,6 @@
 # Workflow 表达式 API
 
-本文面向 Workflow 作者，说明如何在 Input parameters、If、Loop、State Writes、Start Output Mapping 和 Join Mapping 中读取数据与编写表达式。
+本文面向 Workflow 作者，说明如何在 Input parameters、If、Loop、State Writes 和 Join Mapping 中读取数据与编写表达式。
 
 实现依据：`src/main/nodes/core/evaluator.ts`。本文描述当前可用能力，不包含尚未实现的设计。
 
@@ -19,11 +19,11 @@ source.output.task
 ```
 
 ```js
-steps["start"].output.task
+steps["planner"].output.task
 ```
 
 ```js
-coalesce(source?.output?.task, steps["start"]?.output?.task, "No task")
+coalesce(source?.output?.task, steps["planner"]?.output?.task, "No task")
 ```
 
 ```js
@@ -119,7 +119,7 @@ steps: Record<string, {
 示例：
 
 ```js
-steps["start"].output.task
+steps["planner"].output.task
 steps["security-agent"].output.risk
 steps["build"].status
 ```
@@ -166,7 +166,7 @@ input.score >= 80
 input.items.length > 0
 ```
 
-Input Binding 阶段正在构造 `input`，因此该阶段不能依赖当前节点自己的 `input`。`input` 主要用于节点逻辑、If、Loop、Start Output Mapping 和 State Writes。
+Input Binding 阶段正在构造 `input`，因此该阶段不能依赖当前节点自己的 `input`。`input` 主要用于节点逻辑、If、Loop 和 State Writes。
 
 ### 3.5 `output`
 
@@ -260,7 +260,6 @@ arrivals.find(item => item.status === "succeeded")?.output ?? null
 | 使用位置 | 可用数据 |
 |---|---|
 | Input parameters | `source`、`steps`、`state`、`branch`、`loop`、`runtime` |
-| Start Output Mapping | `input`、`runtime` |
 | If / Loop / Node Logic | `input`、`state`、`branch`、`loop`、`runtime` |
 | State Writes | `input`、`output`、`state`、`branch`、`loop`、`runtime` |
 | Join Mapping | `arrivals` |
@@ -274,7 +273,7 @@ arrivals.find(item => item.status === "succeeded")?.output ?? null
 返回第一个不是 `null` 或 `undefined` 的值。
 
 ```js
-coalesce(source?.output?.task, steps["start"]?.output?.task, "Fallback")
+coalesce(source?.output?.task, steps["planner"]?.output?.task, "Fallback")
 ```
 
 空字符串、`false` 和 `0` 都是有效值，不会被跳过。
@@ -371,7 +370,7 @@ Use earlier output → Previous step · Start · task
 "/Users/example/project"
 ```
 
-Agent 的 `cwd` 通常通过 Inspector 的目录选择弹窗设置，不从 Start 参数读取。
+Agent 的 `cwd` 通常通过 Inspector 的目录选择弹窗设置；从 Agent 直接启动时，也可以由交互输入提供。
 
 ### 提供回退值
 
@@ -383,7 +382,7 @@ coalesce(source?.output?.language, "TypeScript")
 
 ```js
 ({
-  task: steps["start"].output.task,
+  task: steps["planner"].output.task,
   cwd: runtime.workspaceRoot,
   attempt: runtime.attempt
 })
@@ -500,7 +499,7 @@ coalesce(steps["optional-step"]?.output, null)
 |---|---|
 | 直接上一步字段 | `source.output.field` |
 | 指定上游节点字段 | `steps["node-id"].output.field` |
-| Start 参数 | `steps["start"].output.task` |
+| 首次节点输入 | 由聊天框或命令窗直接提供 |
 | 共享 Run 数据 | `state.run.field` |
 | 当前工作目录 | `runtime.workspaceRoot` |
 | 回退值 | `coalesce(value, fallback)` |

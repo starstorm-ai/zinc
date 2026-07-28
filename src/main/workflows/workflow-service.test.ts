@@ -1,46 +1,45 @@
 import { describe, expect, it } from "vitest";
-import type { JsonSchema, WorkflowDsl } from "../../shared/types";
-import { createMemoryStore, startNode, workflowGraph } from "../testing/runtime-fixtures";
+import type { JsonSchema, UiWorkflowGraph, WorkflowDsl } from "../../shared/types";
+import { createMemoryStore, workflowGraph } from "../testing/runtime-fixtures";
 import { createDefaultWorkflowGraph } from "./default-workflow";
 import { WorkflowService } from "./workflow-service";
 import { validateWorkflowDslStrict } from "./workflow-validator";
 
 describe("WorkflowService DSL 0.3", () => {
-  it("keeps repository paths out of the default Start input", () => {
-    const start = createDefaultWorkflowGraph().nodes.find((node) => node.type === "start")!;
-    const properties = start.io.inputSchema.properties as Record<string, unknown>;
-
-    expect(properties).not.toHaveProperty("folder");
-    expect(properties).not.toHaveProperty("repoPath");
-    expect(start.io.inputSchema.required).toEqual(["task"]);
-    expect(properties.task).not.toHaveProperty("title");
+  it("creates a default workflow with an interactive Agent and no synthetic Start node", () => {
+    const graph = createDefaultWorkflowGraph();
+    expect(graph.nodes).toHaveLength(1);
+    expect(graph.nodes[0]).toMatchObject({ id: "agent", type: "agent", x: 80, y: 180 });
+    expect(graph.nodes.some((node) => String(node.type) === "start")).toBe(false);
   });
 
-  it("hard-removes folder from legacy Start schemas", async () => {
+  it("removes legacy Start nodes and their dangling edges while loading a draft", async () => {
     const service = new WorkflowService(createMemoryStore());
-    const legacySchema = {
-      type: "object",
-      properties: { task: { type: "string" }, folder: { type: "string" } },
-      required: ["task", "folder"],
-      additionalProperties: false
+    const graph = createDefaultWorkflowGraph() as unknown as {
+      nodes: Array<Record<string, unknown>>;
+      edges: Array<Record<string, unknown>>;
     };
+    graph.nodes.unshift({
+      id: "start",
+      type: "start",
+      name: "Legacy Start",
+      config: {},
+      io: { inputSchema: {}, bindings: [], outputSchema: {} },
+      x: 0,
+      y: 0
+    });
+    graph.edges.push({ id: "legacy-edge", from: "start", to: "agent", outlet: "default" });
 
-    const workflow = await service.createDraft({ graph: workflowGraph({ nodes: [startNode(legacySchema)], edges: [] }) });
-    const start = workflow.draftGraphJson.nodes.find((node) => node.type === "start")!;
-    const inputProperties = start.io.inputSchema.properties as Record<string, unknown>;
-    const outputProperties = start.io.outputSchema.properties as Record<string, unknown>;
+    const draft = await service.createDraft({ graph: graph as unknown as UiWorkflowGraph });
 
-    expect(inputProperties).not.toHaveProperty("folder");
-    expect(outputProperties).not.toHaveProperty("folder");
-    expect(start.io.inputSchema.required).toEqual(["task"]);
-    expect(start.io.outputSchema.required).toEqual(["task"]);
+    expect(draft.draftGraphJson.nodes.map((node) => node.id)).toEqual(["agent"]);
+    expect(draft.draftGraphJson.edges).toEqual([]);
   });
 
   it("rejects the removed Shell data input without migrating it", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
       nodes: [
-        startNode(),
         {
           id: "shell",
           type: "shell",
@@ -58,7 +57,7 @@ describe("WorkflowService DSL 0.3", () => {
           }
         }
       ],
-      edges: [{ from: "start", to: "shell", outlet: "default" }]
+      edges: []
     });
 
     const validation = await service.validateGraph(graph);
@@ -71,7 +70,6 @@ describe("WorkflowService DSL 0.3", () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
       nodes: [
-        startNode(),
         {
           id: "shell",
           type: "shell",
@@ -90,32 +88,13 @@ describe("WorkflowService DSL 0.3", () => {
           }
         }
       ],
-      edges: [{ from: "start", to: "shell", outlet: "default" }]
+      edges: []
     });
 
     const validation = await service.validateGraph(graph);
 
     expect(validation.errors).toContain("shell: Shell stdout parsing is not supported; consume stdout downstream");
     expect(validation.errors).toContain("shell: Shell outputSchema is fixed and cannot be customized");
-  });
-
-  it("rejects repository paths on Start without migrating them", async () => {
-    const service = new WorkflowService(createMemoryStore());
-    const legacySchema = {
-      type: "object",
-      properties: { task: { type: "string" }, repoPath: { type: "string" } },
-      required: ["task", "repoPath"],
-      additionalProperties: false
-    };
-    const draft = await service.createDraft({ graph: workflowGraph({ nodes: [startNode(legacySchema)], edges: [] }) });
-    const loaded = await service.getWorkflow(draft.id);
-    const start = loaded.draftGraphJson.nodes.find((node) => node.type === "start")!;
-    const inputProperties = start.io.inputSchema.properties as Record<string, unknown>;
-    const validation = await service.validateDraft(draft.id);
-
-    expect(inputProperties).toHaveProperty("repoPath");
-    expect(inputProperties).not.toHaveProperty("folder");
-    expect(validation.errors).toContain("start: Start input repoPath is not supported; configure cwd on each Agent node");
   });
 
   it("rejects the removed Agent data and workspace inputs", async () => {
@@ -132,7 +111,6 @@ describe("WorkflowService DSL 0.3", () => {
     };
     const graph = workflowGraph({
       nodes: [
-        startNode(),
         { id: "agent", type: "agent", io: {
           inputSchema: legacyAgentInput,
           bindings: [
@@ -141,7 +119,7 @@ describe("WorkflowService DSL 0.3", () => {
           ]
         } }
       ],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      edges: []
     });
 
     const validation = await service.validateGraph(graph);
@@ -156,10 +134,10 @@ describe("WorkflowService DSL 0.3", () => {
   it("rejects Schema titles without rewriting them", async () => {
     const service = new WorkflowService(createMemoryStore());
     const schema = {
-      title: "Start input",
+      title: "Shell input",
       type: "object",
       properties: {
-        task: { title: "Task", type: "string" },
+        command: { title: "Command", type: "string" },
         metadata: {
           title: "Metadata",
           type: "object",
@@ -167,28 +145,29 @@ describe("WorkflowService DSL 0.3", () => {
           default: { title: "Keep this business value" }
         }
       },
-      required: ["task"],
-      additionalProperties: false
+      required: ["command"],
+      additionalProperties: true
     };
-    const draft = await service.createDraft({ graph: workflowGraph({ nodes: [startNode(schema)], edges: [] }) });
-    const start = draft.draftGraphJson.nodes.find((node) => node.type === "start")!;
-    const properties = start.io.inputSchema.properties as Record<string, JsonSchema>;
+    const draft = await service.createDraft({ graph: workflowGraph({ nodes: [{
+      id: "shell",
+      type: "shell",
+      io: { inputSchema: schema, bindings: [{ target: "/command", value: { kind: "literal", value: "echo" } }] }
+    }], edges: [] }) });
+    const shell = draft.draftGraphJson.nodes[0];
+    const properties = shell.io.inputSchema.properties as Record<string, JsonSchema>;
 
     const validation = await service.validateDraft(draft.id);
-    expect(start.io.inputSchema).toHaveProperty("title", "Start input");
-    expect(properties.task).toHaveProperty("title", "Task");
+    expect(shell.io.inputSchema).toHaveProperty("title", "Shell input");
+    expect(properties.command).toHaveProperty("title", "Command");
     expect(properties.metadata).toHaveProperty("title", "Metadata");
     expect((properties.metadata.properties as Record<string, JsonSchema>).label).toHaveProperty("title", "Label");
     expect(properties.metadata.default).toEqual({ title: "Keep this business value" });
-    expect(validation.errors).toContain("start.io.inputSchema.properties.task.title: title is not supported; the UI displays property keys");
+    expect(validation.errors).toContain("shell.io.inputSchema.properties.command.title: title is not supported; the UI displays property keys");
   });
 
   it("publishes immutable 0.3 definitions without top-level workflow input", async () => {
     const service = new WorkflowService(createMemoryStore());
-    const graph = workflowGraph({
-      nodes: [startNode()],
-      edges: []
-    });
+    const graph = createDefaultWorkflowGraph();
     const draft = await service.createDraft({ graph });
     const version = await service.publish(draft.id);
 
@@ -214,15 +193,12 @@ describe("WorkflowService DSL 0.3", () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
       nodes: [
-        { ...startNode(), config: { trigger: "manual", inputSchema: { type: "object" }, output: { mode: "passthrough", outputSchema: { type: "object" } } } },
         { id: "agent", type: "agent", config: { result: { mode: "structuredRequired", dataSchema: { type: "object" } } } }
       ],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      edges: []
     });
     const validation = await service.validateGraph(graph);
 
-    expect(validation.errors).toContain("start.config.inputSchema: field is not supported; use io.inputSchema");
-    expect(validation.errors).toContain("start.config.output.outputSchema: field is not supported; use io.outputSchema");
     expect(validation.errors).toContain("agent.config.result.dataSchema: field is not supported; use io.outputSchema");
   });
 
@@ -231,14 +207,13 @@ describe("WorkflowService DSL 0.3", () => {
     const resultSchema = { type: "object", properties: { plan: { type: "string" } }, required: ["plan"], additionalProperties: false };
     const graph = workflowGraph({
       nodes: [
-        startNode(),
         {
           id: "agent",
           type: "agent",
           config: { result: { mode: "structuredRequired" } },
           io: {
             bindings: [
-              { target: "/prompt", value: { kind: "path", source: "source.output.task" } },
+              { target: "/prompt", value: { kind: "literal", value: "Plan the task" } },
               { target: "/cwd", value: { kind: "literal", value: process.cwd() } }
             ],
             outputSchema: {
@@ -254,15 +229,13 @@ describe("WorkflowService DSL 0.3", () => {
           }
         }
       ],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      edges: []
     });
 
     const draft = await service.createDraft({ graph });
     const version = await service.publish(draft.id);
-    const start = version.dslJson.nodes.find((node) => node.type === "start")!;
     const agent = version.dslJson.nodes.find((node) => node.type === "agent")!;
 
-    expect(start.config).not.toHaveProperty("inputSchema");
     expect(agent.config.result).toEqual({ mode: "structuredRequired" });
     expect(agent.io.outputSchema).toEqual(resultSchema);
   });
@@ -283,7 +256,7 @@ describe("WorkflowService DSL 0.3", () => {
     });
     expect(dsl.createdAt).toBeTruthy();
     expect(dsl.updatedAt).toBeTruthy();
-    expect(dsl.nodes[0]).toMatchObject({ id: "start", x: 80, y: 180 });
+    expect(dsl.nodes[0]).toMatchObject({ id: "agent", x: 80, y: 180 });
     expect(dsl).not.toHaveProperty("workflow");
     expect(dsl).not.toHaveProperty("versions");
     expect(dsl).not.toHaveProperty("draftGraphJson");
@@ -330,9 +303,8 @@ describe("WorkflowService DSL 0.3", () => {
   it("validates action routes and rejects invalid outlets", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell" }, { id: "done", type: "shell" }],
+      nodes: [{ id: "work", type: "shell" }, { id: "done", type: "shell" }],
       edges: [
-        { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "done", outlet: "default" }
       ]
     });
@@ -344,11 +316,11 @@ describe("WorkflowService DSL 0.3", () => {
   it("validates stateWrites channels", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), {
+      nodes: [{
         id: "done", type: "shell",
         io: { stateWrites: [{ channel: "missing", value: { kind: "literal", value: 1 } }] }
       }],
-      edges: [{ from: "start", to: "done", outlet: "default" }]
+      edges: []
     });
     const result = await service.validateGraph(graph);
     expect(result.errors).toContain("done: stateWrites references unknown channel missing");
@@ -357,8 +329,8 @@ describe("WorkflowService DSL 0.3", () => {
   it("rejects nodes whose required input fields have no binding", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "agent", type: "agent", io: { bindings: [] } }],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      nodes: [{ id: "source", type: "shell" }, { id: "agent", type: "agent", io: { bindings: [] } }],
+      edges: [{ from: "source", to: "agent", outlet: "success" }]
     });
     const result = await service.validateGraph(graph);
     expect(result.errors).toContain("agent: required input /prompt has no binding");
@@ -367,11 +339,11 @@ describe("WorkflowService DSL 0.3", () => {
   it("requires Agent cwd to come from the directory picker literal", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "agent", type: "agent", io: { bindings: [
+      nodes: [{ id: "source", type: "shell" }, { id: "agent", type: "agent", io: { bindings: [
         { target: "/prompt", value: { kind: "path", source: "source.output.task" } },
         { target: "/cwd", value: { kind: "path", source: "runtime.workspaceRoot" } }
       ] } }],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      edges: [{ from: "source", to: "agent", outlet: "success" }]
     });
 
     const result = await service.validateGraph(graph);
@@ -388,12 +360,10 @@ describe("WorkflowService DSL 0.3", () => {
     };
     const graph = workflowGraph({
       nodes: [
-        startNode(),
         { id: "first", type: "agent", name: "First Agent", io: { outputSchema: firstOutputSchema } },
         { id: "second", type: "agent", name: "Second Agent", io: { bindings: [{ target: "/prompt", value: { kind: "path", source: "source.output" } }] } }
       ],
       edges: [
-        { from: "start", to: "first", outlet: "default" },
         { from: "first", to: "second", outlet: "success" }
       ]
     });
@@ -406,18 +376,15 @@ describe("WorkflowService DSL 0.3", () => {
     expect(valid.errors.some((error) => error.includes("binding /prompt expects"))).toBe(false);
   });
 
-  it("gives a new Agent a prompt binding to the Start task output", async () => {
+  it("leaves a new root Agent prompt available for interactive run input", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "agent", type: "agent" }],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      nodes: [{ id: "agent", type: "agent" }],
+      edges: []
     });
     const draft = await service.createDraft({ graph });
     const agent = draft.draftGraphJson.nodes.find((node) => node.id === "agent");
-    expect(agent?.io.bindings).toContainEqual({
-      target: "/prompt",
-      value: { kind: "path", source: "source.output.task" }
-    });
+    expect(agent?.io.bindings.some((binding) => binding.target === "/prompt")).toBe(false);
     expect(agent?.io.inputSchema).toMatchObject({
       properties: {
         systemPrompt: { type: "string" },
@@ -438,7 +405,7 @@ describe("WorkflowService DSL 0.3", () => {
   it("adds the current Agent input contract to an older draft without replacing existing bindings", async () => {
     const service = new WorkflowService(createMemoryStore());
     const graph = workflowGraph({
-      nodes: [startNode(), {
+      nodes: [{
         id: "agent", type: "agent",
         io: {
           inputSchema: {
@@ -455,7 +422,7 @@ describe("WorkflowService DSL 0.3", () => {
           outputSchema: {}
         }
       }],
-      edges: [{ from: "start", to: "agent", outlet: "default" }]
+      edges: []
     });
 
     const draft = await service.createDraft({ graph });

@@ -28,7 +28,7 @@ const retrySchema = z.object({
 
 const nodeSchema = z.object({
   id: z.string().min(1).regex(/^[a-zA-Z0-9_-]+$/),
-  type: z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval"]),
+  type: z.enum(["agent", "shell", "if", "parallel", "join", "loop", "approval"]),
   name: z.string().min(1),
   x: z.number().finite(),
   y: z.number().finite(),
@@ -93,8 +93,8 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
     for (const path of findSchemaTitles(channel.schema, `state.channels.${name}.schema`)) errors.push(`${path}: title is not supported; the UI displays property keys`);
   }
 
-  const startNodes = dsl.nodes.filter((node) => node.type === "start");
-  if (startNodes.length !== 1) errors.push("Workflow must have exactly one start node");
+  const runnableNodes = dsl.nodes.filter((node) => node.type === "agent" || node.type === "shell");
+  if (!runnableNodes.length) errors.push("Workflow must have at least one Agent or Shell node that can start a run");
   for (const edge of dsl.edges) {
     if (edgeIds.has(edge.id)) errors.push(`Duplicate edge id: ${edge.id}`);
     edgeIds.add(edge.id);
@@ -109,17 +109,9 @@ export function validateWorkflowDslStrict(dsl: WorkflowDsl): WorkflowValidationR
     }
   }
 
-  const start = startNodes[0];
-  if (start && schemaHasProperty(start.io.inputSchema, "repoPath")) {
-    errors.push(`${start.id}: Start input repoPath is not supported; configure cwd on each Agent node`);
-  }
-  if (start && schemaHasProperty(start.io.inputSchema, "folder")) {
-    errors.push(`${start.id}: Start input folder is not supported; configure cwd on each Agent node`);
-  }
-  if (start && dsl.edges.some((edge) => edge.to === start.id)) errors.push(`${start.id}: Start cannot have incoming edges`);
-  if (start) {
-    const reachable = collectReachable(dsl, start.id);
-    for (const node of dsl.nodes) if (!reachable.has(node.id)) warnings.push(`${node.id}: node is not reachable from Start`);
+  const reachable = new Set(runnableNodes.flatMap((node) => [...collectReachable(dsl, node.id)]));
+  for (const node of dsl.nodes) {
+    if (!reachable.has(node.id)) warnings.push(`${node.id}: node is not reachable from an Agent or Shell run entry`);
   }
 
   validateControlRegions(dsl, errors);
@@ -140,7 +132,7 @@ function validateBindings(dsl: WorkflowDsl, node: WorkflowNode, errors: string[]
     if (binding.value.kind === "path") validatePathBindingType(dsl, node, binding, errors);
     if (binding.value.kind === "template") validateTemplate(binding, node.id, errors);
   }
-  validateRequiredInputBindings(node, errors);
+  validateRequiredInputBindings(dsl, node, errors);
 }
 
 function validatePathBindingType(dsl: WorkflowDsl, node: WorkflowNode, binding: FieldBinding, errors: string[]) {
@@ -190,11 +182,6 @@ function schemaHasProperty(schema: JsonSchema, property: string) {
 
 function validateCurrentNodeContract(node: WorkflowNode, errors: string[]) {
   if ("harness" in node.config) errors.push(`${node.id}.config.harness: field is not supported`);
-  if (node.type === "start") {
-    if ("inputSchema" in node.config) errors.push(`${node.id}.config.inputSchema: field is not supported; use io.inputSchema`);
-    const output = recordValue(node.config.output);
-    if (output && "outputSchema" in output) errors.push(`${node.id}.config.output.outputSchema: field is not supported; use io.outputSchema`);
-  }
   if (node.type === "agent") {
     const input = recordValue(node.config.input);
     const result = recordValue(node.config.result);
@@ -292,8 +279,9 @@ function dataPathSegments(path: string) {
   return path.replace(/\[['"]([^'"]+)['"]\]/g, ".$1").replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
 }
 
-function validateRequiredInputBindings(node: WorkflowNode, errors: string[]) {
-  if (node.type === "start") return;
+function validateRequiredInputBindings(dsl: WorkflowDsl, node: WorkflowNode, errors: string[]) {
+  const hasIncomingEdge = dsl.edges.some((edge) => edge.to === node.id);
+  if (!hasIncomingEdge && (node.type === "agent" || node.type === "shell")) return;
   const required = Array.isArray(node.io.inputSchema.required) ? node.io.inputSchema.required.map(String) : [];
   const properties = node.io.inputSchema.properties && typeof node.io.inputSchema.properties === "object"
     ? node.io.inputSchema.properties as Record<string, unknown>

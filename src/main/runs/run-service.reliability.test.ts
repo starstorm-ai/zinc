@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NodeExecutionOutcome, NodeExecutor } from "../nodes/core/node-executor";
 import { NodeExecutorRegistry } from "../nodes/core/node-executor-registry";
-import { createMemoryStore, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
+import { createMemoryStore, waitFor, workflowGraph } from "../testing/runtime-fixtures";
 import { WorkflowService } from "../workflows/workflow-service";
 import { RunService } from "./run-service";
 
@@ -20,16 +20,15 @@ describe("RunService reliability", () => {
     };
     const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell", retry: { maxAttempts: 2 } }, { id: "done", type: "shell" }, { id: "failure", type: "shell" }],
+      nodes: [{ id: "work", type: "shell", retry: { maxAttempts: 2 } }, { id: "done", type: "shell" }, { id: "failure", type: "shell" }],
       edges: [
-        { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "done", outlet: "success" },
         { from: "work", to: "failure", outlet: "failure" }
       ]
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "work", payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
@@ -44,12 +43,12 @@ describe("RunService reliability", () => {
     const blocked: NodeExecutor = { nodeTypes: ["shell"], execute: () => new Promise(() => undefined) };
     const first = new RunService(store, workflows, new NodeExecutorRegistry([blocked]));
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell", retry: { maxAttempts: 2 }, io: { bindings: [{ target: "/command", value: { kind: "literal", value: "echo" } }] } }],
-      edges: [{ from: "start", to: "work", outlet: "default" }]
+      nodes: [{ id: "work", type: "shell", retry: { maxAttempts: 2 }, io: { bindings: [{ target: "/command", value: { kind: "literal", value: "echo" } }] } }],
+      edges: []
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await first.createAndStart({ workflowId: workflow.id, payload: {} });
+    const run = await first.createAndStart({ workflowId: workflow.id, startNodeId: "work", payload: {} });
     await waitFor(async () => (await store.load()).nodeExecutions.some((item) => item.workflowNodeId === "work" && item.status === "running"));
 
     const recovered: NodeExecutor = { nodeTypes: ["shell"], async execute() { return passed("recovered"); } };
@@ -61,7 +60,6 @@ describe("RunService reliability", () => {
     const attempts = snapshot.executions.filter((item) => item.workflowNodeId === "work");
     expect(attempts).toHaveLength(2);
     expect(snapshot.packets.find((item) => item.id === attempts[0].inputPacketId)?.valueJson).toEqual(snapshot.packets.find((item) => item.id === attempts[1].inputPacketId)?.valueJson);
-    expect(snapshot.executions.filter((item) => item.workflowNodeId === "start")).toHaveLength(1);
   });
 
   it("marks nodes that never ran as skipped after an unhandled failure", async () => {
@@ -70,15 +68,14 @@ describe("RunService reliability", () => {
     const executor: NodeExecutor = { nodeTypes: ["shell"], async execute() { return failed("terminal", false); } };
     const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
     const graph = workflowGraph({
-      nodes: [startNode(), { id: "work", type: "shell" }, { id: "later", type: "shell" }],
+      nodes: [{ id: "work", type: "shell" }, { id: "later", type: "shell" }],
       edges: [
-        { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "later", outlet: "success" }
       ]
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "work", payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "failed");
 
     const snapshot = await runs.getRunGraph(run.id);

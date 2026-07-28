@@ -5,7 +5,7 @@ import { NodeExecutorRegistry } from "../nodes/core/node-executor-registry";
 import { ShellNodeExecutor } from "../nodes/shell/shell-node-executor";
 import { RunService } from "../runs/run-service";
 import { ShellRunnerService } from "../shell/shell-runner-service";
-import { createMemoryStore, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
+import { createMemoryStore, waitFor, workflowGraph } from "../testing/runtime-fixtures";
 import { WorkflowService } from "../workflows/workflow-service";
 import { AgentRuntimeService } from "./agent-runtime-service";
 import { CodexAppServerConnector } from "./connectors/codex/connector";
@@ -21,7 +21,6 @@ describe("Codex App Server real E2E", () => {
     try {
       const graph = workflowGraph({
         nodes: [
-          startNode(),
           {
             id: "agent", type: "agent",
             timeoutSec: 90,
@@ -40,14 +39,13 @@ describe("Codex App Server real E2E", () => {
           }
         ],
         edges: [
-          { from: "start", to: "agent", outlet: "default" },
           { from: "agent", to: "downstream", outlet: "success" }
         ],
         maxConcurrency: 1
       });
       const workflow = await workflows.createDraft({ graph });
       await workflows.publish(workflow.id);
-      const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
+      const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "agent", payload: {} });
       await waitFor(async () => ["succeeded", "failed", "canceled"].includes((await store.load()).runs.find((item) => item.id === run.id)?.status ?? ""), 110_000);
       const snapshot = await runs.getRunGraph(run.id);
       const diagnostics = {

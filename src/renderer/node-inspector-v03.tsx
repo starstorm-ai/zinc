@@ -41,7 +41,6 @@ export function NodeInspectorV03({
         </div>
       </InspectorSection>
 
-      {node.type === "start" && <StartEditor node={node} onConfigPatch={onConfigPatch} updateIo={updateIo} />}
       {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {node.type === "shell" && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
       {node.type === "if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
@@ -50,7 +49,7 @@ export function NodeInspectorV03({
       {node.type === "loop" && <LoopEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
       {node.type === "approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
 
-      {node.type !== "start" && node.type !== "agent" && node.type !== "if" && node.type !== "loop" && (
+      {node.type !== "agent" && node.type !== "if" && node.type !== "loop" && (
         <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
           <InputParameterEditor nodeType={node.type} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
         </InspectorSection>
@@ -59,13 +58,13 @@ export function NodeInspectorV03({
       {advanced && (
         <>
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
-            <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: node.type === "start" ? withoutSchemaProperty(inputSchema as JsonSchema, "folder") : inputSchema as JsonSchema })} />
+            <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: inputSchema as JsonSchema })} />
           </InspectorSection>
           <InspectorSection title="Output parameters schema" description={node.type === "shell" ? "This schema is fixed by the Shell runtime and is read-only." : node.type === "if" || node.type === "loop" ? `${node.type === "if" ? "If" : "Loop"} only selects a control-flow path and has no output parameters.` : "Every execution writes output parameters using this schema."}>
             <JsonEditor
               value={node.io.outputSchema}
               readOnly={node.type === "shell" || node.type === "if" || node.type === "loop"}
-              onChange={(outputSchema) => updateIo({ outputSchema: node.type === "start" ? withoutSchemaProperty(outputSchema as JsonSchema, "folder") : outputSchema as JsonSchema })}
+              onChange={(outputSchema) => updateIo({ outputSchema: outputSchema as JsonSchema })}
             />
           </InspectorSection>
           <InspectorSection title="Shared data writes" description="Only explicit writes create a new shared data snapshot.">
@@ -77,30 +76,6 @@ export function NodeInspectorV03({
         </>
       )}
     </div>
-  );
-}
-
-function StartEditor({ node, onConfigPatch, updateIo }: EditorProps & { updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void }) {
-  const output = asRecord(node.config.output);
-  return (
-    <>
-      <InspectorSection title="Trigger">
-        <label>Starts from<select value={String(node.config.trigger ?? "manual")} onChange={(event) => onConfigPatch({ trigger: event.target.value })}>
-          <option value="manual">Run button</option><option value="api">API</option><option value="schedule">Schedule</option><option value="webhook">Webhook</option>
-        </select></label>
-      </InspectorSection>
-      <InspectorSection title="Input parameters" description="These parameters appear when a run starts.">
-        <SchemaFieldBuilder schema={node.io.inputSchema} onChange={(inputSchema) => {
-          const nextSchema = withoutSchemaProperty(inputSchema, "folder");
-          updateIo({ inputSchema: nextSchema, outputSchema: output.mode === "mapping" ? node.io.outputSchema : nextSchema });
-        }} fixedTextParameters={["task"]} />
-      </InspectorSection>
-      <InspectorSection title="Output parameters">
-        <label>Pass to the next step<select value={String(output.mode ?? "passthrough")} onChange={(event) => onConfigPatch({ output: { ...output, mode: event.target.value } })}>
-          <option value="passthrough">All input parameters</option><option value="mapping">Selected parameters</option>
-        </select></label>
-      </InspectorSection>
-    </>
   );
 }
 
@@ -450,7 +425,7 @@ function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
       <summary>Data source and expression help</summary>
       <div>
         <p><code>source.output</code> is the output from the step connected directly before this one.</p>
-        <p><code>steps["start"].output.task</code> reads a specific completed upstream step.</p>
+        <p><code>steps["agent"].output.result</code> reads a specific completed upstream step.</p>
         <p><code>state.run</code> is shared run data. <code>runtime.workspaceRoot</code> is the current folder.</p>
         <p>Expressions are read-only JavaScript, for example <code>source.output.count + 1</code>, <code>coalesce(source.output.task, "Fallback")</code>, or <code>len(source.output.items)</code>.</p>
         {nodeType === "agent" && <p>To include upstream values in the task, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
@@ -591,12 +566,6 @@ function bindingsForSchema(bindings: FieldBinding[], schema: JsonSchema) {
     const name = topLevelBindingName(binding.target);
     return name === undefined || names.has(name);
   });
-}
-function withoutSchemaProperty(schema: JsonSchema, property: string): JsonSchema {
-  const next = structuredClone(schema);
-  if (next.properties && typeof next.properties === "object" && !Array.isArray(next.properties)) delete (next.properties as Record<string, unknown>)[property];
-  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => name !== property);
-  return next;
 }
 function schemaWithProperties(schema: JsonSchema, included: string[]): JsonSchema {
   const next = structuredClone(schema);

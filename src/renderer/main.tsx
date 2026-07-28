@@ -107,6 +107,7 @@ function App() {
   const [runGraph, setRunGraph] = useState<RunGraphSnapshot | null>(null);
   const [agents, setAgents] = useState<AgentDetection[]>([]);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [runStartNodeId, setRunStartNodeId] = useState("");
   const [runPayload, setRunPayload] = useState<Record<string, JsonValue>>({});
   const [runError, setRunError] = useState("");
   const [dslText, setDslText] = useState("");
@@ -248,18 +249,22 @@ function App() {
   }
 
   function openRunDialog() {
-    if (!graph) return;
-    const start = graph.nodes.find((node) => node.type === "start");
-    setRunPayload(buildInitialRunPayload(start?.io.inputSchema ?? {}));
+    if (!selectedNode || !isRunnableNode(selectedNode)) return;
+    setRunStartNodeId(selectedNode.id);
+    setRunPayload(buildInitialRunPayload(selectedNode));
     setRunError("");
     setRunDialogOpen(true);
   }
 
   async function startRun(payload: Record<string, JsonValue>) {
-    if (!selectedWorkflowId) return;
+    if (!selectedWorkflowId || !runStartNodeId) return;
     try {
       await saveDraft();
-      const run = (await window.anyHarness.createAndStartRun({ workflowId: selectedWorkflowId, payload })) as RunRecord;
+      const run = (await window.anyHarness.createAndStartRun({
+        workflowId: selectedWorkflowId,
+        startNodeId: runStartNodeId,
+        payload
+      })) as RunRecord;
       setRunDialogOpen(false);
       setSelectedRunId(run.id);
       await loadRuns();
@@ -351,7 +356,7 @@ function App() {
   function deleteNodeById(nodeId: string) {
     if (!graph) return;
     const node = graph.nodes.find((item) => item.id === nodeId);
-    if (!node || node.type === "start") return;
+    if (!node) return;
     const nextGraph = {
       ...graph,
       nodes: graph.nodes.filter((item) => item.id !== nodeId),
@@ -499,6 +504,7 @@ function App() {
             <RunControlToast
               run={selectedRun}
               selectedNodeId={selectedNodeId}
+              canRun={isRunnableNode(selectedNode)}
               onRun={openRunDialog}
               onStep={stepFromSelection}
               onRetry={retrySelection}
@@ -534,6 +540,7 @@ function App() {
             <RunControlToast
               run={selectedRun}
               selectedNodeId={selectedNodeId}
+              canRun={isRunnableNode(selectedNode)}
               onRun={openRunDialog}
               onStep={stepFromSelection}
               onRetry={retrySelection}
@@ -639,10 +646,14 @@ function App() {
           </div>
         </section>
       )}
-      {runDialogOpen && graph && (
+      {runDialogOpen && graph && (() => {
+        const initialNode = graph.nodes.find((node) => node.id === runStartNodeId);
+        if (!initialNode || !isRunnableNode(initialNode)) return null;
+        return (
         <RunFormDialog
           workflowName={graph.name}
-          schema={graph.nodes.find((node) => node.type === "start")?.io.inputSchema ?? { type: "object" }}
+          nodeName={initialNode.name}
+          schema={initialNode.io.inputSchema}
           value={runPayload}
           error={runError}
           onChange={setRunPayload}
@@ -650,7 +661,8 @@ function App() {
           onClose={() => setRunDialogOpen(false)}
           onSubmit={() => void startRun(runPayload)}
         />
-      )}
+        );
+      })()}
     </main>
   );
 }
@@ -1035,7 +1047,7 @@ function WorkflowCanvas({
           badges: badgesForNode(node, agents),
           outlets: outletsForNode(node, graph.edges),
           pendingSource,
-          deletable: node.type !== "start",
+          deletable: true,
           onDelete: onDeleteNode,
           onHandleClick
         }
@@ -1064,7 +1076,7 @@ function WorkflowCanvas({
       onGraphChange({
         ...graph,
         nodes: graph.nodes
-          .filter((node) => !removed.has(node.id) || node.type === "start")
+          .filter((node) => !removed.has(node.id))
           .map((node) => {
             const position = positions.get(node.id);
             return position ? { ...node, x: Math.round(position.x), y: Math.round(position.y) } : node;
@@ -1274,6 +1286,7 @@ function WorkflowInspector({
 
 function RunFormDialog({
   workflowName,
+  nodeName,
   schema,
   value,
   error,
@@ -1283,6 +1296,7 @@ function RunFormDialog({
   onSubmit
 }: {
   workflowName: string;
+  nodeName: string;
   schema: JsonSchema;
   value: Record<string, JsonValue>;
   error: string;
@@ -1292,8 +1306,8 @@ function RunFormDialog({
   onSubmit: () => void;
 }) {
   const properties = asRecord(schema.properties);
-  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String).filter((name) => name !== "folder") : []);
-  const fields = Object.entries(properties).filter(([name]) => name !== "folder");
+  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
+  const fields = Object.entries(properties);
   const complete = [...required].every((name) => value[name] !== undefined && value[name] !== "");
   const update = (name: string, next: JsonValue | undefined) => {
     const payload = { ...value };
@@ -1306,11 +1320,11 @@ function RunFormDialog({
     <div className="modalBlanket" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="runFormDialog" role="dialog" aria-modal="true" aria-labelledby="run-form-title">
         <header className="modalHeader">
-          <div><h2 id="run-form-title">Run {workflowName}</h2><p>Enter the information this workflow needs to start.</p></div>
+          <div><h2 id="run-form-title">Run {nodeName}</h2><p>{workflowName} will start from this node.</p></div>
           <button className="iconButton" title="Close" aria-label="Close run form" onClick={onClose}><IconClose /></button>
         </header>
         <div className="runFormFields">
-          {fields.length === 0 && <p className="runFormEmpty">This workflow does not require any start information.</p>}
+          {fields.length === 0 && <p className="runFormEmpty">This node does not require any input.</p>}
           {fields.map(([name, definition]) => (
             <RunFormField
               key={name}
@@ -1397,6 +1411,7 @@ function RunJsonInput({ value, onChange }: { value: JsonValue; onChange: (value:
 function RunControlToast({
   run,
   selectedNodeId,
+  canRun,
   onRun,
   onStep,
   onRetry,
@@ -1404,6 +1419,7 @@ function RunControlToast({
 }: {
   run: RunRecord | undefined;
   selectedNodeId: string;
+  canRun: boolean;
   onRun: () => void;
   onStep: () => void;
   onRetry: () => void;
@@ -1412,7 +1428,7 @@ function RunControlToast({
   const isActive = run?.status === "running" || run?.status === "preparing" || run?.status === "waiting";
   return (
     <div className="runControlToast" aria-label="Run controls">
-      <button className="controlButton primaryControl" title="Run workflow" onClick={onRun}>
+      <button className="controlButton primaryControl" title={canRun ? "Run from selected node" : "Select an Agent or Shell node"} onClick={onRun} disabled={!canRun}>
         Run
       </button>
       <button className="controlButton" title="Resume from selected node" onClick={onStep} disabled={!run || !selectedNodeId}>
@@ -1463,7 +1479,6 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
     },
     bindings: [
       { target: "/systemPrompt", value: { kind: "literal", value: "" } },
-      { target: "/prompt", value: { kind: "path", source: "source.output.task" } },
       { target: "/skills", value: { kind: "literal", value: [] } },
       { target: "/mcp", value: { kind: "literal", value: {} } }
     ],
@@ -1478,13 +1493,17 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
   return { inputSchema: objectSchema, bindings: [], outputSchema: objectSchema };
 }
 
-function buildInitialRunPayload(schema: JsonSchema) {
+function buildInitialRunPayload(node: UiWorkflowGraph["nodes"][number]) {
   const result: Record<string, JsonValue> = {};
-  for (const [name, definition] of Object.entries(asRecord(schema.properties))) {
-    if (name === "folder") continue;
+  for (const [name, definition] of Object.entries(asRecord(node.io.inputSchema.properties))) {
     const field = asRecord(definition);
     if (isJsonValue(field.default)) result[name] = structuredClone(field.default);
     else if (field.type === "boolean") result[name] = false;
+  }
+  for (const binding of node.io.bindings) {
+    const match = binding.target.match(/^\/([^/]+)$/);
+    if (!match || binding.value.kind !== "literal") continue;
+    result[match[1].replace(/~1/g, "/").replace(/~0/g, "~")] = structuredClone(binding.value.value);
   }
   return result;
 }
@@ -1522,7 +1541,6 @@ function clampTraceHeight(height: number) {
 }
 
 function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
-  if (node.type === "start") return "Workflow entry trigger";
   if (node.type === "agent") return String((node.config.prompt as { template?: string } | undefined)?.template ?? "Task graph and tool plan").slice(0, 42);
   if (node.type === "shell") return "Execute scoped connector command";
   if (node.type === "if") return "Choose safe execution path";
@@ -1552,7 +1570,6 @@ function outletLabel(outlet: string) {
 
 function labelForType(type: WorkflowNodeType) {
   if (type === "shell") return "shell";
-  if (type === "start") return "trigger";
   return type;
 }
 
@@ -1575,7 +1592,6 @@ function colorForType(type: WorkflowNodeType) {
 
 function statusForNode(type: WorkflowNodeType, runStatus?: string) {
   if (runStatus) return runStatus;
-  if (type === "start") return "validated";
   if (type === "if" || type === "approval") return "review";
   if (type === "shell") return "awaiting";
   return "ready";
@@ -1592,6 +1608,10 @@ function statusClass(status?: string) {
   if (status === "failed" || status === "canceled" || status === "gated") return "stop";
   if (status === "review" || status === "waiting") return "warn";
   return "ready";
+}
+
+function isRunnableNode(node: UiWorkflowGraph["nodes"][number] | undefined): node is UiWorkflowGraph["nodes"][number] {
+  return node?.type === "agent" || node?.type === "shell";
 }
 
 function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDetection[]) {

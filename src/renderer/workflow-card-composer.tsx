@@ -92,20 +92,18 @@ export function WorkflowCardComposer({
                       }}
                     >
                       <span className={`cardIncomingRail ${incomingTone}`} aria-hidden="true" />
-                      {node.type !== "start" && (
-                        <button
-                          className="cardDeleteButton"
-                          type="button"
-                          title="Delete node"
-                          aria-label={`Delete ${node.name}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onDeleteNode(node.id);
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
+                      <button
+                        className="cardDeleteButton"
+                        type="button"
+                        title="Delete node"
+                        aria-label={`Delete ${node.name}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onDeleteNode(node.id);
+                        }}
+                      >
+                        ×
+                      </button>
 
                       <div className="composerNodeBody">
                         <div className="composerNodeMain">
@@ -174,7 +172,7 @@ export function WorkflowCardComposer({
                             <button type="button" aria-label="Close node menu" onClick={() => setAddMenu(undefined)}>×</button>
                           </header>
                           <div className="cardAddMenuGrid">
-                            {nodeTypes.filter((item) => item.type !== "start").map((item) => (
+                            {nodeTypes.map((item) => (
                               <button
                                 type="button"
                                 role="menuitem"
@@ -273,7 +271,7 @@ export function buildCardForest(graph: UiWorkflowGraph) {
   }
 
   const rootCandidates = graph.nodes
-    .filter((node) => node.type === "start" || incomingCount.get(node.id) === 0)
+    .filter((node) => incomingCount.get(node.id) === 0)
     .sort(compareNodes);
   const visited = new Set<string>();
 
@@ -319,8 +317,6 @@ function compareNodes(
   left: UiWorkflowGraph["nodes"][number],
   right: UiWorkflowGraph["nodes"][number]
 ) {
-  if (left.type === "start") return -1;
-  if (right.type === "start") return 1;
   return left.y - right.y || left.x - right.x || left.name.localeCompare(right.name);
 }
 
@@ -360,7 +356,6 @@ function outletLabel(outlet: string) {
 
 function labelForType(type: WorkflowNodeType) {
   if (type === "shell") return "Shell";
-  if (type === "start") return "Trigger";
   if (type === "if") return "Condition";
   return type;
 }
@@ -386,7 +381,6 @@ function iconForType(type: WorkflowNodeType): ReactNode {
   if (type === "loop") return "↻";
   if (type === "parallel") return "∥";
   if (type === "approval") return "✓";
-  if (type === "start") return "↯";
   return "↗";
 }
 
@@ -453,7 +447,6 @@ function colorForType(type: WorkflowNodeType) {
 }
 
 function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
-  if (node.type === "start") return "Workflow entry trigger";
   if (node.type === "agent") return "Define role, instructions, tools, and structured output";
   if (node.type === "shell") return "Execute a scoped command";
   if (node.type === "if") return "Choose an execution path from an expression";
@@ -471,7 +464,6 @@ function terminalPendingStatus(runGraph: RunGraphSnapshot | null, status?: strin
 
 function statusForNode(type: WorkflowNodeType, runStatus?: string) {
   if (runStatus) return runStatus;
-  if (type === "start") return "validated";
   if (type === "if" || type === "approval") return "review";
   if (type === "shell") return "awaiting";
   return "ready";

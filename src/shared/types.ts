@@ -20,7 +20,6 @@ export type RunStatus =
   | "canceled";
 
 export type WorkflowNodeType =
-  | "start"
   | "agent"
   | "shell"
   | "if"
@@ -160,8 +159,9 @@ export interface RunRecord {
   id: string;
   workflowId: string;
   workflowVersionId: string;
+  startNodeId: string;
   status: RunStatus;
-  startPayloadJson: JsonValue;
+  initialInputJson: JsonValue;
   workspaceRoot: string;
   createdAt: string;
   startedAt?: string;

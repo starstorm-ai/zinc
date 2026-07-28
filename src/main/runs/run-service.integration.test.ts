@@ -8,22 +8,20 @@ import type { NodeExecutor } from "../nodes/core/node-executor";
 import { NodeExecutorRegistry } from "../nodes/core/node-executor-registry";
 import { ShellNodeExecutor } from "../nodes/shell/shell-node-executor";
 import { ShellRunnerService } from "../shell/shell-runner-service";
-import { createMemoryStore, fakeProfile, startNode, waitFor, workflowGraph } from "../testing/runtime-fixtures";
+import { createMemoryStore, fakeProfile, waitFor, workflowGraph } from "../testing/runtime-fixtures";
 import { WorkflowService } from "../workflows/workflow-service";
 import { RunService } from "./run-service";
 
 describe("Workflow 0.3 end-to-end runtime", () => {
-  it("resolves Start -> Shell -> Agent bindings and persists packets, trace and Runtime MCP result", async () => {
+  it("starts from a Shell node, resolves downstream Agent bindings and persists packets, trace and Runtime MCP result", async () => {
     const store = createMemoryStore([fakeProfile]);
     const workflows = new WorkflowService(store);
     const runtimeMcp = new RuntimeMcpService(new AgentResultRepository(store), { listen: false });
     const agents = new AgentRuntimeService(store, [new FakeAgentServerConnector()], runtimeMcp);
     const executors = new NodeExecutorRegistry([new AgentNodeExecutor(agents), new ShellNodeExecutor(new ShellRunnerService())]);
     const runs = new RunService(store, workflows, executors);
-    const startSchema = { type: "object", properties: { task: { type: "string" } }, required: ["task"], additionalProperties: false };
     const graph = workflowGraph({
       nodes: [
-        startNode(startSchema),
         {
           id: "prepare", type: "shell",
           io: { bindings: [
@@ -36,20 +34,19 @@ describe("Workflow 0.3 end-to-end runtime", () => {
           id: "agent", type: "agent",
           config: { agentProfileId: "fake-default", result: { mode: "structuredRequired" } },
           io: { bindings: [
-            { target: "/prompt", value: { kind: "template", source: "Task: {{ steps[\"start\"].output.task }}. Shell: {{ source.output.stdout }}" } },
+            { target: "/prompt", value: { kind: "template", source: "Shell: {{ source.output.stdout }}" } },
             { target: "/cwd", value: { kind: "literal", value: process.cwd() } }
           ] }
         }
       ],
       edges: [
-        { from: "start", to: "prepare", outlet: "default" },
         { from: "prepare", to: "agent", outlet: "success" }
       ],
       maxConcurrency: 1
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: { task: "Implement retry guard" } });
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "prepare", payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
@@ -58,15 +55,15 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const agentInput = snapshot.packets.find((packet) => packet.id === agentExecution.inputPacketId)?.valueJson;
     expect(agentInput).toEqual({
       systemPrompt: "",
-      prompt: "Task: Implement retry guard. Shell: shell-ready",
+      prompt: "Shell: shell-ready",
       cwd: process.cwd(),
       skills: [],
       mcp: {}
     });
     expect(shellExecution.outputJson).toEqual({ exitCode: 0, processStatus: "completed", stdout: "shell-ready", stderr: "" });
     expect(snapshot.nodes.find((node) => node.workflowNodeId === "prepare")?.processStatus).toBe("completed");
-    expect(snapshot.packets.filter((packet) => packet.port === "nodeInput")).toHaveLength(3);
-    expect(snapshot.packets.filter((packet) => packet.port === "nodeOutput")).toHaveLength(3);
+    expect(snapshot.packets.filter((packet) => packet.port === "nodeInput")).toHaveLength(2);
+    expect(snapshot.packets.filter((packet) => packet.port === "nodeOutput")).toHaveLength(2);
     expect(agentExecution.outputJson).toEqual({ ok: true });
     expect(snapshot.nodes.find((node) => node.workflowNodeId === "agent")).toMatchObject({ status: "succeeded", agentReportedOutcome: "success" });
     expect((await store.load()).agentResultSubmissions.at(-1)).toMatchObject({ resultStatus: "pass", status: "finalized" });
@@ -96,7 +93,6 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const graph = workflowGraph({
       state: { channels: { lastError: { schema: { type: "string" }, scope: "run", reducer: { kind: "replace" }, initial: "" } } },
       nodes: [
-        startNode(),
         { id: "work", type: "shell", io: { stateWrites: [{ channel: "lastError", value: { kind: "path", source: "output.stderr" }, applyOn: ["failure"] }] } },
         { id: "recover", type: "shell", io: { bindings: [
           { target: "/command", value: { kind: "literal", value: "recover" } },
@@ -104,13 +100,12 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         ] } }
       ],
       edges: [
-        { from: "start", to: "work", outlet: "default" },
         { from: "work", to: "recover", outlet: "failure" }
       ]
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "work", payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
@@ -137,8 +132,8 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const graph = workflowGraph({
       state: { channels: { branchLog: { schema: { type: "array", items: { type: "string" } }, scope: "run", reducer: { kind: "append", input: "item" }, initial: ["base"] } } },
       nodes: [
-        startNode({ type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] }),
-        { id: "gate", type: "if", config: { condition: { mode: "expression", expression: { language: "javascript", source: "input.enabled === true" } } }, io: { bindings: [{ target: "/enabled", value: { kind: "path", source: "source.output.enabled" } }] } },
+        { id: "entry", type: "shell" },
+        { id: "gate", type: "if", config: { condition: { mode: "expression", expression: { language: "javascript", source: "input.enabled === 0" } } }, io: { bindings: [{ target: "/enabled", value: { kind: "path", source: "source.output.exitCode" } }] } },
         { id: "fork", type: "parallel", config: { joinId: "join", maxConcurrency: 2, failPolicy: "waitAll" } },
         { id: "left", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
         { id: "right", type: "shell", io: { stateWrites: [{ channel: "branchLog", value: { kind: "path", source: "output.stdout" } }] } },
@@ -147,7 +142,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
         { id: "body", type: "shell" }, { id: "done", type: "shell" }, { id: "disabled", type: "shell" }
       ],
       edges: [
-        { from: "start", to: "gate", outlet: "default" },
+        { from: "entry", to: "gate", outlet: "success" },
         { from: "gate", to: "fork", outlet: "true" }, { from: "gate", to: "disabled", outlet: "false" },
         { from: "fork", to: "left", outlet: "left" }, { from: "fork", to: "right", outlet: "right" },
         { from: "left", to: "join", outlet: "success" }, { from: "right", to: "join", outlet: "success" },
@@ -158,7 +153,7 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: { enabled: true } });
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "entry", payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await runs.getRunGraph(run.id);
@@ -191,20 +186,20 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const runs = new RunService(store, workflows, new NodeExecutorRegistry([terminal]));
     const graph = workflowGraph({
       nodes: [
-        startNode(),
+        { id: "entry", type: "shell" },
         { id: "review", type: "approval", config: { message: "Ship this change?", options: ["approved", "rejected"] } },
         { id: "ship", type: "shell" },
         { id: "revise", type: "shell" }
       ],
       edges: [
-        { from: "start", to: "review", outlet: "default" },
+        { from: "entry", to: "review", outlet: "success" },
         { from: "review", to: "ship", outlet: "approved" },
         { from: "review", to: "revise", outlet: "rejected" }
       ]
     });
     const workflow = await workflows.createDraft({ graph });
     await workflows.publish(workflow.id);
-    const run = await runs.createAndStart({ workflowId: workflow.id, payload: {} });
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "entry", payload: {} });
     await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "waiting");
 
     await runs.resolveApproval(run.id, "review", "rejected");
@@ -221,5 +216,82 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     const approvalPackets = snapshot.packets.filter((packet) => packet.executionId === snapshot.executions.find((item) => item.workflowNodeId === "review")?.id && packet.port === "nodeOutput");
     expect(approvalPackets).toHaveLength(2);
     expect(approvalPackets.at(-1)?.metadataJson?.supersedesPacketId).toBe(approvalPackets[0].id);
+  });
+
+  it("starts from a selected middle action, lets interactive input override bindings, and skips upstream nodes", async () => {
+    const store = createMemoryStore();
+    const workflows = new WorkflowService(store);
+    const observed: Array<{ nodeId: string; input: unknown }> = [];
+    const executor: NodeExecutor = {
+      nodeTypes: ["shell"],
+      async execute(context) {
+        observed.push({ nodeId: context.node.id, input: context.input });
+        return {
+          status: "succeeded",
+          output: { exitCode: 0, processStatus: "completed", stdout: context.node.id, stderr: "" },
+          selectedOutlets: ["success"]
+        };
+      }
+    };
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
+    const graph = workflowGraph({
+      nodes: [
+        { id: "upstream", type: "shell" },
+        { id: "middle", type: "shell", io: { bindings: [{ target: "/command", value: { kind: "literal", value: "configured" } }] } },
+        { id: "downstream", type: "shell", io: { bindings: [{ target: "/command", value: { kind: "literal", value: "downstream" } }] } }
+      ],
+      edges: [
+        { from: "upstream", to: "middle", outlet: "success" },
+        { from: "middle", to: "downstream", outlet: "success" }
+      ]
+    });
+    const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
+
+    const run = await runs.createAndStart({
+      workflowId: workflow.id,
+      startNodeId: "middle",
+      payload: { command: "interactive" }
+    });
+    await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
+
+    const snapshot = await runs.getRunGraph(run.id);
+    expect(observed).toEqual([
+      { nodeId: "middle", input: { command: "interactive" } },
+      { nodeId: "downstream", input: { command: "downstream" } }
+    ]);
+    expect(snapshot.run).toMatchObject({ startNodeId: "middle", initialInputJson: { command: "interactive" } });
+    expect(snapshot.nodes.find((node) => node.workflowNodeId === "upstream")?.status).toBe("skipped");
+    expect(snapshot.executions.map((execution) => execution.workflowNodeId)).toEqual(["middle", "downstream"]);
+  });
+
+  it("rejects unknown and control-flow run start nodes", async () => {
+    const store = createMemoryStore();
+    const workflows = new WorkflowService(store);
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([]));
+    const graph = workflowGraph({
+      nodes: [
+        { id: "action", type: "shell" },
+        {
+          id: "gate",
+          type: "if",
+          config: { condition: { mode: "expression", expression: { language: "javascript", source: "true" } } }
+        },
+        { id: "yes", type: "shell" },
+        { id: "no", type: "shell" }
+      ],
+      edges: [
+        { from: "action", to: "gate", outlet: "success" },
+        { from: "gate", to: "yes", outlet: "true" },
+        { from: "gate", to: "no", outlet: "false" }
+      ]
+    });
+    const workflow = await workflows.createDraft({ graph });
+    await workflows.publish(workflow.id);
+
+    await expect(runs.createAndStart({ workflowId: workflow.id, startNodeId: "missing", payload: {} }))
+      .rejects.toThrow("Run start node not found: missing");
+    await expect(runs.createAndStart({ workflowId: workflow.id, startNodeId: "gate", payload: {} }))
+      .rejects.toThrow("Run can only start from an Agent or Shell node: gate");
   });
 });

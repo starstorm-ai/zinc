@@ -16,14 +16,11 @@
 2. **Node Output**：该次执行产生且通过 Schema 校验的数据。
 3. **State Snapshot**：跨节点共享状态在某个确定版本的只读视图。
 
-外部调用参数只属于 Start Node 的 Input。系统没有顶层 `workflow.input`，下游节点不能绕过 Start 读取原始请求。Start 必须通过 Output 显式公开允许下游使用的数据。
+每次 Run 明确选择一个 Agent 或 Shell 节点，并把交互输入解析成该节点的首次 Node Input。系统没有合成 Start 节点，也没有顶层 `workflow.input`；首次节点之后仍只通过 Output、Binding 和 State 传递数据。
 
 ```mermaid
 flowchart LR
-    CLIENT["用户或 API"] -->|"Run 请求"| SI["Start Input"]
-    SI --> START["Start Execution"]
-    START --> SO["Start Output"]
-    SO -->|"Binding"| AI["Agent Input"]
+    CLIENT["聊天框或命令窗"] -->|"startNodeId + payload"| AI["Agent / Shell Input"]
     STATE["State Snapshot"] -->|"Binding"| AI
     AI --> AGENT["Agent Execution"]
     AGENT --> AO["Agent Output"]
@@ -101,60 +98,45 @@ flowchart TB
     OUTLET --> EDGE
 ```
 
-## 4. Start Node 是唯一外部输入边界
+## 4. Run 从选定的 Agent 或 Shell 节点开始
 
-Run API 可以接收 `payload`，但该 payload 不是 Workflow 全局变量，而是 Start Execution 的 Input。
+Run API 必须接收 `startNodeId`。目标节点只能是 Agent 或 Shell，`payload` 用于构造该节点的首次 Input Packet。
 
 ```ts
 interface CreateRunRequest {
-  workflowVersionId: string;
-  startNodeId?: string;
+  workflowId: string;
+  startNodeId: string;
   payload: JsonValue;
-  idempotencyKey?: string;
 }
 ```
 
-Start Node 定义如何校验、过滤和导出这份数据：
-
-```ts
-interface StartNodeConfig {
-  trigger: "manual" | "api" | "schedule" | "webhook";
-  inputSchema: JsonSchema;
-  output:
-    | { mode: "passthrough" }
-    | {
-        mode: "mapping";
-        outputSchema: JsonSchema;
-        bindings: OutputBinding[];
-      };
-}
-```
-
-- `passthrough`：Start Output 等于通过校验的 Start Input。
-- `mapping`：Start 使用自己的 Input 生成经过筛选或重命名的 Output。
-- Run Service 在 Start Input 校验前应用 JSON Schema default，并把默认值一并保存进 Input Packet。
-- trigger metadata 保存到 Execution metadata，不自动污染业务 Output。
-- State 只能用静态 initial value 初始化；若需要从启动参数初始化 State，由 Start 的 `stateWrites` 完成。
+- `payload` 中显式提供的字段优先。
+- 未提供的字段可由节点的 literal/default binding 补齐。
+- 合并结果必须通过目标节点的 `io.inputSchema` 校验。
+- Run 只创建目标节点的首次 Execution；没有 Start Execution 或 Start Output。
+- 从中间节点启动时，上游节点不会执行，Run 结束时投影为 `skipped`。
+- 后续节点仍通过 Edge Token 和 Input Binding 激活。
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant R as Run Service
-    participant S as Start Executor
-    participant N as Next Node
+    participant N as Selected Agent / Shell
+    participant D as Downstream Node
 
-    C->>R: createRun(payload)
-    R->>R: 按 Start inputSchema 校验
-    R->>R: 保存 Start Input Packet
-    R->>S: execute(input)
-    S-->>R: Start Output
+    C->>R: createRun(startNodeId, payload)
+    R->>R: 合并节点 bindings 与 payload
+    R->>R: 按目标节点 inputSchema 校验
+    R->>R: 保存首次 Input Packet
+    R->>N: execute(input)
+    N-->>R: Node Output
     R->>R: 校验并保存 Output Packet
     R->>R: 创建指向下游的 Token
     R->>R: 用 Binding 构造下游 Input
-    R->>N: execute(input)
+    R->>D: execute(input)
 ```
 
-这样做的好处是：Start 可以隐藏 webhook header、签名字段或内部参数；下游只依赖 Start 的稳定 Output Contract，而不依赖某种启动方式。
+聊天框负责形成 Agent 输入，命令窗负责形成 Shell 输入。运行器只依赖节点 Input Contract，因此后续替换具体交互界面不会改变调度协议。
 
 ## 5. DSL `0.3` 顶层结构
 
@@ -201,7 +183,7 @@ interface WorkflowEdgeV03 {
 }
 ```
 
-顶层没有 Input Schema。Start Node 是一个普通但受系统约束的节点，它拥有自己的 Input 和 Output Schema。
+顶层没有 Input Schema。每次 Run 使用被选中 Agent 或 Shell 节点的 Input Schema。
 
 Workflow DSL 是可提交到项目仓库的唯一 Workflow 文件格式，同时包含运行契约、画布坐标和 Workflow 元信息。导入时保留 `id`、`version`、时间戳和节点坐标，不生成新的身份。DSL 不嵌入历史版本、Run 或数据库记录包装层。
 
@@ -325,9 +307,9 @@ Binding 可以读取：
 - `branch`、`loop`、`runtime`：只读运行元数据。
 - literal、default 和白名单 JavaScript expression。
 
-Binding 不存在 `workflow.input` source。启动数据必须先成为 Start Output。
+Binding 不存在 `workflow.input` source。首次节点直接接收 Run payload；后续节点通过 Binding 读取上游 Output。
 
-示例：Agent 节点从 Start Output 构造 Input。
+示例：下游 Agent 节点从前一个节点的 Output 构造 Input。
 
 ```json
 {
@@ -394,7 +376,6 @@ interface EvaluationContext {
 | 阶段 | 可读取 |
 |---|---|
 | Input Binding | `source`、`steps`、`state`、`branch`、`loop`、`runtime` |
-| Start Output Mapping | `input`、`runtime` |
 | Node Logic | `input`、`state`、`branch`、`loop`、`runtime` |
 | State Writes | `input`、`output`、`state`、`branch`、`loop`、`runtime` |
 | Join Mapping | arrivals、`state`、`runtime` |
@@ -488,7 +469,7 @@ interface FlowTokenRecord {
 }
 ```
 
-Start 没有入边，也没有 Root Token。`createRun` 直接创建 pending Start Execution 及其 Input Packet；Token 只在已完成节点沿普通 Edge 推进时产生。
+`createRun` 直接为 `startNodeId` 指向的 Agent 或 Shell 创建 ready Execution 及其 Input Packet，不创建 Root Token。Token 只在已完成节点沿普通 Edge 推进时产生。
 
 节点 Handler 返回 selected outlet。Run Service 从 Published Version 查找 `edge.from + edge.outlet`，为每条匹配边创建一个 Token，Token 直接保存 `targetNodeId`。
 
@@ -565,7 +546,7 @@ flowchart LR
 4. 建立 control dependency 与 data dependency graph。
 5. 检查路径可达性、支配关系、Parallel scope 和多 execution 歧义。
 6. 检查 source schema 到 target schema 的可赋值性。
-7. 检查非 Start 节点 Input Schema 的每个必填顶层字段都有非 optional Binding。
+7. 对存在入边的节点，检查 Input Schema 的每个必填顶层字段都有非 optional Binding；无入边的 Agent/Shell 可由交互输入提供。
 8. 检查所有 outlet 都有合法定义，Join/Loop region 闭合。
 9. 计算 DSL、Schema、Expression hash，写入 immutable version。
 
@@ -582,9 +563,9 @@ sequenceDiagram
     UI->>W: publish draft
     W->>W: compile and validate
     W->>DB: immutable Workflow Version
-    UI->>R: createRun(payload)
-    R->>DB: Run + initial State + Start Execution/Input
-    R->>DB: claim pending Start Execution
+    UI->>R: createRun(startNodeId, payload)
+    R->>DB: Run + initial State + selected Node Execution/Input
+    R->>DB: claim ready selected Node Execution
     R->>H: execute(validated input)
     H-->>R: typed outcome and output
     R->>R: validate output and evaluate stateWrites
@@ -641,7 +622,7 @@ interface AgentNodeInput {
 - `mcp` 是可选的 MCP server JSON 对象，key 是 server name，value 是对应的 thread-scoped server config。`any-harness-runtime` 是保留名称，节点输入不能覆盖它。
 - `conversation` 用于显式延续会话，不能从隐藏全局变量推断。
 
-Agent Input 不再支持 `data`、`workspace` 或 `metadata`。Start Input 也不承担工作目录配置；每个 Agent 节点独立声明自己的 `cwd`。`systemPrompt / prompt / skills / mcp` 均由 `io.inputSchema + io.bindings` 保存和解析，不在 `node.config` 中维护第二份配置。
+Agent Input 不再支持 `data`、`workspace` 或 `metadata`。每个 Agent 节点独立声明自己的 `cwd`；从 Agent 直接启动时，聊天输入也可以提供它。`systemPrompt / prompt / skills / mcp` 均由 `io.inputSchema + io.bindings` 保存和解析，不在 `node.config` 中维护第二份配置。
 
 Handler 收到的是统一 `AgentNodeInput`，不直接解析 Inspector 的 prompt source 模式。
 
@@ -918,45 +899,6 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
   },
   "nodes": [
     {
-      "id": "start",
-      "type": "start",
-      "name": "Manual start",
-      "config": {
-        "trigger": "manual",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "message": { "type": "string" },
-            "riskThreshold": { "type": "number", "default": 80 }
-          },
-          "required": ["message"],
-          "additionalProperties": false
-        },
-        "output": { "mode": "passthrough" }
-      },
-      "io": {
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "message": { "type": "string" },
-            "riskThreshold": { "type": "number" }
-          },
-          "required": ["message", "riskThreshold"],
-          "additionalProperties": false
-        },
-        "bindings": [],
-        "outputSchema": {
-          "type": "object",
-          "properties": {
-            "message": { "type": "string" },
-            "riskThreshold": { "type": "number" }
-          },
-          "required": ["message", "riskThreshold"],
-          "additionalProperties": false
-        }
-      }
-    },
-    {
       "id": "security_agent",
       "type": "agent",
       "name": "Security agent",
@@ -978,13 +920,6 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           "additionalProperties": false
         },
         "bindings": [
-          {
-            "target": "/prompt",
-            "value": {
-              "kind": "template",
-              "source": "{{ source.output.message }}"
-            }
-          },
           {
             "target": "/cwd",
             "value": { "kind": "literal", "value": "/Users/example/project" }
@@ -1049,8 +984,8 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
           {
             "target": "/threshold",
             "value": {
-              "kind": "path",
-              "source": "steps[\"start\"].output.riskThreshold"
+              "kind": "literal",
+              "value": 80
             }
           }
         ],
@@ -1116,12 +1051,6 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
     }
   ],
   "edges": [
-    {
-      "id": "start_to_agent",
-      "from": "start",
-      "to": "security_agent",
-      "outlet": "default"
-    },
     {
       "id": "agent_to_gate",
       "from": "security_agent",
@@ -1199,8 +1128,8 @@ Input/Output Packet 和 Snapshot 是数据真相；Trace 是可查询投影，�
 
 | Deprecated | `0.3` 替代方案 |
 |---|---|
-| 顶层 Workflow 输入 | Start Node Input 与 Output |
-| `workflow.input.x` | `source.output.x` 或 `steps["start"].output.x` |
+| 顶层 Workflow 输入 | Run payload 与选中节点的 Input Schema |
+| `workflow.input.x` | 首次节点 Input，或后续的 `source.output.x` |
 | Token payload | Source Execution Output Packet |
 | Edge mapping | 目标节点 Input Binding |
 | 可变 Global Object | State Snapshot + stateWrites + reducer |

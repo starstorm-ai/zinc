@@ -24,7 +24,7 @@ const nodeExecutors = new NodeExecutorRegistry([
 ]);
 const runService = new RunService(store, workflowService, nodeExecutors);
 
-const workflowNodeTypeSchema = z.enum(["start", "agent", "shell", "if", "parallel", "join", "loop", "approval"]);
+const workflowNodeTypeSchema = z.enum(["agent", "shell", "if", "parallel", "join", "loop", "approval"]);
 const workflowNodeDraftSchema = z.object({
   id: z.string(),
   type: workflowNodeTypeSchema,
@@ -161,7 +161,14 @@ ipcMain.handle(
 );
 ipcMain.handle(
   "runs:createAndStart",
-  safeHandle(z.tuple([z.object({ workflowId: z.string(), payload: z.unknown() })]), ([input]) => runService.createAndStart({ workflowId: input.workflowId, payload: input.payload as import("../shared/types").JsonValue }))
+  safeHandle(
+    z.tuple([z.object({ workflowId: z.string(), startNodeId: z.string().min(1), payload: z.unknown() })]),
+    ([input]) => runService.createAndStart({
+      workflowId: input.workflowId,
+      startNodeId: input.startNodeId,
+      payload: input.payload as import("../shared/types").JsonValue
+    })
+  )
 );
 ipcMain.handle("runs:list", () => runService.listRuns());
 ipcMain.handle("runs:getGraph", safeHandle(z.tuple([z.string()]), ([runId]) => runService.getRunGraph(runId)));

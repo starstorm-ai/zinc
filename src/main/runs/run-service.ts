@@ -36,27 +36,35 @@ export class RunService {
     private readonly nodeExecutors: NodeExecutorPort
   ) {}
 
-  async createAndStart(input: { workflowId: string; payload: JsonValue }) {
+  async createAndStart(input: { workflowId: string; startNodeId: string; payload: JsonValue }) {
     const version = await this.workflows.getRunnableVersion(input.workflowId);
-    const start = version.dslJson.nodes.find((node) => node.type === "start");
-    if (!start) throw new Error("Published workflow has no Start node.");
-    const startInput = validateJsonValue(start.io.inputSchema, input.payload, "START_INPUT_INVALID");
+    const initialNode = version.dslJson.nodes.find((node) => node.id === input.startNodeId);
+    if (!initialNode) throw new Error(`Run start node not found: ${input.startNodeId}`);
+    if (initialNode.type !== "agent" && initialNode.type !== "shell") {
+      throw new Error(`Run can only start from an Agent or Shell node: ${input.startNodeId}`);
+    }
+    const initialInput = resolveInitialNodeInput(initialNode, input.payload);
     const runtimeRoot = process.cwd();
     const created = await this.store.mutate((data) => {
       const now = nowIso();
       const run: RunRecord = {
         id: createId("run"), workflowId: version.workflowId, workflowVersionId: version.id,
-        status: "created", startPayloadJson: input.payload, workspaceRoot: runtimeRoot, createdAt: now
+        startNodeId: initialNode.id, status: "created", initialInputJson: initialInput,
+        workspaceRoot: runtimeRoot, createdAt: now
       };
       const rootScope: ControlScopeRecord = { id: createId("scope"), runId: run.id, kind: "root", status: "open", createdAt: now };
       const stateSnapshot = createInitialStateSnapshot(run.id, rootScope.id, version.dslJson, now);
       const executionId = createId("nex");
-      const packet = createPacket(run.id, executionId, rootScope.id, "nodeInput", startInput, start.io.inputSchema, { source: "run.start" });
       const execution: NodeExecutionRecord = {
-        id: executionId, runId: run.id, workflowNodeId: start.id, inputPacketId: packet.id,
-        activationKey: `start:${start.id}`, scopeId: rootScope.id, attempt: 1,
+        id: executionId, runId: run.id, workflowNodeId: initialNode.id, inputPacketId: "",
+        activationKey: `run:${run.id}:${initialNode.id}`, scopeId: rootScope.id, attempt: 1,
         stateSnapshotId: stateSnapshot.id, status: "ready", createdAt: now
       };
+      const packet = createPacket(run.id, executionId, rootScope.id, "nodeInput", initialInput, initialNode.io.inputSchema, {
+        source: "run.input",
+        startNodeId: initialNode.id
+      });
+      execution.inputPacketId = packet.id;
       data.runs.unshift(run);
       data.controlScopes.push(rootScope);
       data.stateSnapshots.push(stateSnapshot);
@@ -65,10 +73,17 @@ export class RunService {
       for (const node of version.dslJson.nodes) {
         data.runNodes.push({
           id: createId("rn"), runId: run.id, workflowNodeId: node.id, name: node.name, type: node.type,
-          status: node.type === "start" ? "ready" : "pending", attempt: 0
+          status: node.id === initialNode.id ? "ready" : "pending", attempt: 0
         });
       }
-      return { run, event: appendEvent(data, run.id, start.id, "run.created", { rootScopeId: rootScope.id, startExecutionId: execution.id }) };
+      return {
+        run,
+        event: appendEvent(data, run.id, initialNode.id, "run.created", {
+          rootScopeId: rootScope.id,
+          startNodeId: initialNode.id,
+          initialExecutionId: execution.id
+        })
+      };
     });
     this.publishEvents([created.event]);
 
@@ -93,8 +108,9 @@ export class RunService {
           execution.status = "failed";
           execution.errorJson = { code: "ORCHESTRATOR_RESTARTED", message: "Execution was interrupted by application restart." };
           execution.endedAt = nowIso();
-          const node = requireWorkflowNode(workflow, execution.workflowNodeId);
-          if (execution.attempt < (node.retry?.maxAttempts ?? 1)) createRetryExecution(data, execution, node);
+          const node = workflow.nodes.find((item) => item.id === execution.workflowNodeId);
+          if (!node) execution.failureDisposition = "unhandled";
+          else if (execution.attempt < (node.retry?.maxAttempts ?? 1)) createRetryExecution(data, execution, node);
           else execution.failureDisposition = "unhandled";
         }
         events.push(appendEvent(data, run.id, undefined, "run.recovered", {}));
@@ -272,7 +288,6 @@ export class RunService {
     const node = requireWorkflowNode(graph.workflow, execution.workflowNodeId);
     const input = requirePacketValue(graph.packets, execution.inputPacketId);
     try {
-      if (node.type === "start") return void await this.executeStart(execution, node, graph, input);
       if (node.type === "if") return void await this.executeIf(execution, node, graph, input);
       if (node.type === "parallel") return void await this.executeParallel(execution, node, graph, input);
       if (node.type === "join") return void await this.executeJoin(execution, node, graph);
@@ -298,14 +313,6 @@ export class RunService {
         error: { code: "NODE_EXECUTION_ERROR", message }, retryable: false, selectedOutlets: ["failure"]
       });
     }
-  }
-
-  private async executeStart(execution: NodeExecutionRecord, node: WorkflowNode, graph: RunGraphSnapshot, input: JsonValue) {
-    const outputConfig = (node.config.output as { mode?: string; bindings?: WorkflowNode["io"]["bindings"] } | undefined) ?? { mode: "passthrough" };
-    const output = outputConfig.mode === "mapping"
-      ? resolveBindings(outputConfig.bindings ?? [], buildEvaluationContextFromGraph(graph, execution, input))
-      : input;
-    await this.finish(execution.id, { status: "succeeded", output, selectedOutlets: ["default"] });
   }
 
   private async executeIf(execution: NodeExecutionRecord, node: WorkflowNode, graph: RunGraphSnapshot, input: JsonValue) {
@@ -669,6 +676,46 @@ function createExecutionFromToken(data: HarnessStoreShape, run: RunRecord, workf
   data.dataPackets.push(packet);
   data.nodeExecutions.push(shell);
   return shell;
+}
+
+function resolveInitialNodeInput(node: WorkflowNode, payload: JsonValue) {
+  let resolved = structuredClone(payload);
+  for (const binding of node.io.bindings) {
+    if (binding.value.kind !== "literal") continue;
+    if (jsonPointerHasValue(resolved, binding.target)) continue;
+    resolved = setJsonPointer(resolved, binding.target, binding.value.value);
+  }
+  return validateJsonValue(node.io.inputSchema, resolved, "INITIAL_NODE_INPUT_INVALID");
+}
+
+function jsonPointerHasValue(value: JsonValue, pointer: string) {
+  if (pointer === "") return value !== null && (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 0);
+  if (!pointer.startsWith("/")) return false;
+  let current: unknown = value;
+  for (const segment of jsonPointerSegments(pointer)) {
+    if (!current || typeof current !== "object" || Array.isArray(current) || !(segment in current)) return false;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current !== undefined;
+}
+
+function setJsonPointer(root: JsonValue, pointer: string, value: JsonValue): JsonValue {
+  if (pointer === "") return structuredClone(value);
+  const result = root && typeof root === "object" && !Array.isArray(root) ? structuredClone(root) : {};
+  const segments = jsonPointerSegments(pointer);
+  let current = result as Record<string, JsonValue>;
+  for (const segment of segments.slice(0, -1)) {
+    const next = current[segment];
+    if (!next || typeof next !== "object" || Array.isArray(next)) current[segment] = {};
+    current = current[segment] as Record<string, JsonValue>;
+  }
+  current[segments.at(-1)!] = structuredClone(value);
+  return result;
+}
+
+function jsonPointerSegments(pointer: string) {
+  if (!pointer.startsWith("/")) throw new Error(`INVALID_JSON_POINTER: ${pointer}`);
+  return pointer.slice(1).split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
 }
 
 function markStarted(data: HarnessStoreShape, execution: NodeExecutionRecord, events: RunEvent[]) {

@@ -444,7 +444,6 @@ flowchart TD
     }
   ],
   "edges": [
-    { "from": "start", "to": "plan" },
     { "from": "plan", "to": "parallel_impl" }
   ]
 }

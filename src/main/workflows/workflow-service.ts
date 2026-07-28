@@ -119,7 +119,6 @@ export class WorkflowService {
       const graph = normalizeUiGraph(workflow.draftGraphJson);
       const node = graph.nodes.find((item) => item.id === nodeId);
       if (!node) throw new Error(`Node not found: ${nodeId}`);
-      if (node.type === "start") throw new Error("Start node cannot be deleted");
       graph.nodes = graph.nodes.filter((item) => item.id !== nodeId);
       graph.edges = graph.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
       workflow.draftGraphJson = graph;
@@ -381,24 +380,19 @@ function normalizeDslContracts(dsl: WorkflowDsl): WorkflowDsl {
 
 function normalizeGraphContracts(graph: UiWorkflowGraph): UiWorkflowGraph {
   const next = structuredClone(graph);
+  const hadLegacyStart = (next.nodes ?? []).some((node) => String(node.type) === "start");
+  next.nodes = (next.nodes ?? []).filter((node) =>
+    ["agent", "shell", "if", "parallel", "join", "loop", "approval"].includes(String(node.type))
+  );
+  if (hadLegacyStart && !next.nodes.length) next.nodes.push(createDefaultWorkflowGraph().nodes[0]);
+  const nodeIds = new Set(next.nodes.map((node) => node.id));
+  next.edges = (next.edges ?? []).filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to));
   for (const node of next.nodes ?? []) {
-    if (node.type === "start") {
-      node.io.inputSchema = stripSchemaProperty(node.io.inputSchema, "folder");
-      node.io.outputSchema = stripSchemaProperty(node.io.outputSchema, "folder");
-      node.io.bindings = node.io.bindings.filter((binding) => binding.target !== "/folder" && !binding.target.startsWith("/folder/"));
-    }
     if (node.type === "agent") {
       node.io = normalizeAgentInputContract(node.io);
       node.io.outputSchema = agentBusinessOutputSchema(node.io.outputSchema, node.config);
     }
   }
-  return next;
-}
-
-function stripSchemaProperty(schema: JsonSchema, property: string): JsonSchema {
-  const next = structuredClone(schema);
-  if (next.properties && typeof next.properties === "object" && !Array.isArray(next.properties)) delete (next.properties as Record<string, unknown>)[property];
-  if (Array.isArray(next.required)) next.required = next.required.map(String).filter((name) => name !== property);
   return next;
 }
 
@@ -424,10 +418,6 @@ function stableJson(value: unknown): string {
 function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {
   const definitions = createDefaultNodeDefinitions();
   const nodes = (graph.nodes ?? []).filter(isSupportedNodeDraft).map((node) => normalizeUiNode(node, definitions));
-  if (!nodes.some((node) => node.type === "start")) {
-    const start = createDefaultWorkflowGraph().nodes[0];
-    nodes.unshift(start);
-  }
   const nodeIds = new Set(nodes.map((node) => node.id));
   return {
     id: String(graph.id || createId("wf")),
@@ -453,12 +443,7 @@ function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPor
     timeoutSec: node.timeoutSec,
     retry: node.retry
   });
-  const io = normalized.type === "start" ? {
-    ...normalized.io,
-    inputSchema: stripSchemaProperty(normalized.io.inputSchema, "folder"),
-    outputSchema: stripSchemaProperty(normalized.io.outputSchema, "folder"),
-    bindings: normalized.io.bindings.filter((binding) => binding.target !== "/folder" && !binding.target.startsWith("/folder/"))
-  } : normalized.type === "agent" ? {
+  const io = normalized.type === "agent" ? {
     ...normalizeAgentInputContract(normalized.io),
     outputSchema: agentBusinessOutputSchema(normalized.io.outputSchema, normalized.config)
   } : normalized.io;
@@ -505,7 +490,7 @@ function normalizeEdge(edge: WorkflowEdgeDraft): WorkflowEdge {
 }
 
 function isSupportedNodeDraft(node: WorkflowNodeDraft): node is WorkflowNodeDraft {
-  return ["start", "agent", "shell", "if", "parallel", "join", "loop", "approval"].includes(String(node.type));
+  return ["agent", "shell", "if", "parallel", "join", "loop", "approval"].includes(String(node.type));
 }
 
 function findWorkflow(workflows: WorkflowRecord[], workflowId: string) {

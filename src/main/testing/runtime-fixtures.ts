@@ -1,4 +1,4 @@
-import type { AgentProfile, JsonSchema, NodeIoContract, UiWorkflowGraph, WorkflowNodeType } from "../../shared/types";
+import type { AgentProfile, NodeIoContract, UiWorkflowGraph, WorkflowNodeType } from "../../shared/types";
 import { createDefaultNodeDefinitions } from "../nodes/core/node-definitions";
 import { createEmptyStoreShape, type HarnessStoreShape } from "../store/json-store";
 
@@ -37,14 +37,6 @@ export function workflowGraph(input: {
     edges: input.edges.map((edge, index) => ({ id: edge.id ?? `edge_${index}`, ...edge })),
     state: input.state,
     settings: { maxConcurrency: input.maxConcurrency ?? 4, defaultTimeoutSec: 5, workspaceMode: "shared" }
-  };
-}
-
-export function startNode(inputSchema: JsonSchema = { type: "object", additionalProperties: true }) {
-  return {
-    id: "start", type: "start" as const, name: "Start",
-    config: { trigger: "manual", output: { mode: "passthrough" } },
-    io: { inputSchema, bindings: [], outputSchema: inputSchema }
   };
 }
 

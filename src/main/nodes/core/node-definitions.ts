@@ -46,7 +46,6 @@ export const agentInputSchema = (): JsonSchema => ({
 
 export const agentDefaultBindings = (): NodeIoContract["bindings"] => [
   { target: "/systemPrompt", value: { kind: "literal", value: "" } },
-  { target: "/prompt", value: { kind: "path", source: "source.output.task" } },
   { target: "/skills", value: { kind: "literal", value: [] } },
   { target: "/mcp", value: { kind: "literal", value: {} } }
 ];
@@ -164,11 +163,6 @@ export class NodeDefinitionRegistry implements NodeDefinitionPort {
 
 export function createDefaultNodeDefinitions(): NodeDefinitionPort {
   return new NodeDefinitionRegistry([
-    new BuiltinDefinition("start", (config) => ({ trigger: "manual", output: { mode: "passthrough" }, ...config }), () => ({
-      inputSchema: objectSchema(),
-      bindings: [],
-      outputSchema: objectSchema()
-    }), () => ["default"]),
     new BuiltinDefinition("agent", (config) => ({
       agentProfileId: "codex-default",
       executionMode: "oneshot",

@@ -151,7 +151,7 @@ Import、Export、版本历史放入更多菜单，不占据主操作区。
 stateDiagram-v2
     [*] --> Idle
     Idle --> Preparing: Run
-    Preparing --> Running: Start input validated
+    Preparing --> Running: selected node input validated
     Running --> Waiting: Node needs input
     Waiting --> Running: Resume
     Running --> Succeeded: Run completed
@@ -442,7 +442,7 @@ Agent Runtime 只收到 resolved prompt；Run Trace 保存原始 Template、最�
 
 ## 9. Field Builder 与 Schema
 
-普通用户通过字段表定义 Start Input、Agent structured result、Shell parsed JSON 和 Shared Data。
+普通用户通过字段表定义 Agent/Shell 输入、Agent structured result、Shell parsed JSON 和 Shared Data。
 
 | UI 类型 | JSON Schema |
 |---|---|
@@ -469,27 +469,15 @@ UI metadata 使用扩展字段，不改变业务 Schema：
 }
 ```
 
-## 10. Start Node Inspector
+## 10. 交互式运行入口
 
-Start 是唯一外部输入入口。
+Workflow 没有单独的 Start 节点。用户选中 Agent 或 Shell 后点击 Run，本次 Run 就从该节点开始。
 
-### Simple
-
-1. Trigger：Manual、API、Schedule、Webhook。
-2. Run form：Field Builder。
-3. Output：默认 `Pass through all fields`。
-
-当用户关闭 pass-through 时，显示 `Choose fields to expose`，用于隐藏 webhook header、签名或内部参数。
-
-### Advanced
-
-- 原始 Input Schema。
-- Output Mapping。
-- Trigger-specific settings。
-- Start stateWrites。
-- Idempotency key source。
-
-Workflow Inspector 不再出现 Task Input。Start Field Builder 只定义运行参数，不定义仓库或工作目录；Agent 的工作目录由各 Agent 节点自己的 `cwd` 配置。
+- Agent 使用聊天输入；当前通用 Run Form 读取 Agent Input Schema，后续由聊天框替换。
+- Shell 使用命令输入；当前通用 Run Form 读取 Shell Input Schema，后续由命令窗替换。
+- If、Loop、Parallel、Join 和 Approval 不能作为首次节点。
+- 从中间节点运行时只执行该节点及其下游，上游节点显示为 `skipped`。
+- 节点配置中的 literal/default binding 会补齐交互界面未提供的字段。
 
 ## 11. Agent Node Inspector
 
@@ -674,14 +662,14 @@ Reducer 使用自然语言选项：
 
 ## 17. Run 启动界面
 
-点击 Run 后打开由 Start Input Schema 生成的表单，不显示“Workflow Input”概念。
+选中 Agent 或 Shell 后点击 Run，打开由该节点 Input Schema 生成的输入界面。
 
 ```mermaid
 flowchart LR
-    START_SCHEMA["Start Input Fields"] --> FORM["Run Form"]
+    START_SCHEMA["Selected Node Input Fields"] --> FORM["Run Form"]
     FORM --> VALIDATE["Inline Validation"]
-    VALIDATE --> INPUT_PACKET["Start Input Packet"]
-    INPUT_PACKET --> START["Start Execution"]
+    VALIDATE --> INPUT_PACKET["Initial Node Input Packet"]
+    INPUT_PACKET --> START["Selected Node Execution"]
 ```
 
 Run Form：
@@ -894,11 +882,11 @@ flowchart LR
 - Agent/Shell Trace 投影：`src/renderer/run-trace-model.ts`。
 - Atlassian 类 surface、border、spacing、稳定 Trace 和响应式样式：`src/renderer/styles.css`。
 
-Run Form 只读取 Start Node Input Schema；Workflow Inspector 不保存顶层运行输入。Agent result 字段编辑会同步更新 Agent Output Schema。Canvas 节点出口由节点语义或 Parallel branch 配置生成。
+Run Form 读取当前选中 Agent 或 Shell 的 Input Schema，并随 Run 请求提交 `startNodeId`。Workflow Inspector 不保存顶层运行输入。Agent result 字段编辑会同步更新 Agent Output Schema。Canvas 节点出口由节点语义或 Parallel branch 配置生成。
 
 ## 27. 验收标准
 
-- 普通用户不打开 Advanced 即可完成 Start → Agent → Shell Workflow。
+- 普通用户不打开 Advanced 即可从任意 Agent 或 Shell 启动 Workflow。
 - Run Control Toast 保持 Canvas 底部居中、状态切换不跳动，Run/Stop 始终可见。
 - UI 颜色、字体、间距、圆角、Elevation 和状态均来自 `design.md` token mapping。
 - 页面不存在渐变、玻璃拟态、无语义饱和色或 Inspector 内嵌套浮动 Card。
@@ -906,7 +894,7 @@ Run Form 只读取 Start Node Input Schema；Workflow Inspector 不保存顶层�
 - Workflow Inspector 不再出现顶层 Task/Repo 输入。
 - Agent/Shell 节点卡片显示 Success/Failure 控制出口，且能连接不同节点。
 - Edge Inspector 不包含字段 Mapping。
-- Prompt 可通过 Insert data 使用 Start Output、Previous Output 和 Shared Data。
+- Prompt 可通过 Insert data 使用 Previous Output、指定上游 Output 和 Shared Data。
 - Agent 默认 Run Detail 使用 Semi AI 对话组件展示消息、Tool、MCP 和 Completion Result。
 - Shell stdout/stderr 等高、独立滚动，切换节点不改变 Trace 高度。
 - Validation 可以从问题列表跳到节点和字段。
