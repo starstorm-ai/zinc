@@ -392,6 +392,7 @@ function normalizeGraphContracts(graph: UiWorkflowGraph): UiWorkflowGraph {
       node.io = normalizeAgentInputContract(node.io);
       node.io.outputSchema = agentBusinessOutputSchema(node.io.outputSchema, node.config);
     }
+    if (node.type === "shell") node.io = normalizeShellInputContract(node.io);
   }
   return next;
 }
@@ -446,7 +447,7 @@ function normalizeUiNode(node: WorkflowNodeDraft, definitions: NodeDefinitionPor
   const io = normalized.type === "agent" ? {
     ...normalizeAgentInputContract(normalized.io),
     outputSchema: agentBusinessOutputSchema(normalized.io.outputSchema, normalized.config)
-  } : normalized.io;
+  } : normalized.type === "shell" ? normalizeShellInputContract(normalized.io) : normalized.io;
   return {
     ...normalized,
     io,
@@ -477,6 +478,23 @@ function normalizeAgentInputContract(io: NodeIoContract): NodeIoContract {
       additionalProperties: false
     },
     bindings
+  };
+}
+
+function normalizeShellInputContract(io: NodeIoContract): NodeIoContract {
+  const properties = io.inputSchema.properties && typeof io.inputSchema.properties === "object" && !Array.isArray(io.inputSchema.properties)
+    ? io.inputSchema.properties as Record<string, unknown>
+    : {};
+  return {
+    ...io,
+    inputSchema: {
+      ...io.inputSchema,
+      type: "object",
+      properties: {
+        commandLine: { type: "string", minLength: 1 },
+        ...properties
+      }
+    }
   };
 }
 

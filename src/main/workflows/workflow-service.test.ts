@@ -438,4 +438,30 @@ describe("WorkflowService DSL 0.3", () => {
       { target: "/mcp", value: { kind: "literal", value: {} } }
     ]));
   });
+
+  it("adds commandLine to strict legacy Shell input schemas", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const draft = await service.createDraft({ graph: workflowGraph({
+      nodes: [{
+        id: "shell",
+        type: "shell",
+        io: {
+          inputSchema: {
+            type: "object",
+            properties: { command: { type: "string" } },
+            required: ["command"],
+            additionalProperties: false
+          },
+          bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }],
+          outputSchema: {}
+        }
+      }],
+      edges: []
+    }) });
+
+    expect(draft.draftGraphJson.nodes[0].io.inputSchema.properties).toMatchObject({
+      command: { type: "string" },
+      commandLine: { type: "string", minLength: 1 }
+    });
+  });
 });

@@ -6,6 +6,7 @@ import type { NodeExecutionContext, NodeExecutionOutcome, NodeExecutor } from ".
 
 interface ShellNodeInput {
   command: string;
+  commandLine?: string;
   args?: string[];
   cwd?: string;
   stdin?: string;
@@ -26,28 +27,34 @@ export class ShellNodeExecutor implements NodeExecutor {
 
   async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<ShellOutput>> {
     const input = context.input as unknown as ShellNodeInput;
-    if (!input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command is required", false, emptyOutput());
+    const commandLine = input.commandLine?.trim();
+    if (!commandLine && !input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command or input.commandLine is required", false, emptyOutput());
     const cwd = resolveCwd(input.cwd);
-    const permission = evaluatePermission(context, [input.command, ...(input.args ?? [])].join(" "));
-    await context.emit("command.prepared", { command: input.command, args: input.args ?? [], cwd, destructive: permission.destructive, policy: permission.policy });
-    if (permission.decision === "deny") return failure("COMMAND_DENIED", `Command blocked by policy: ${input.command}`, false, emptyOutput());
+    const displayCommand = commandLine || [input.command, ...(input.args ?? [])].join(" ");
+    const permission = evaluatePermission(context, displayCommand);
+    await context.emit("command.prepared", { command: displayCommand, args: commandLine ? [] : input.args ?? [], cwd, destructive: permission.destructive, policy: permission.policy });
+    if (permission.decision === "deny") return failure("COMMAND_DENIED", `Command blocked by policy: ${displayCommand}`, false, emptyOutput());
     if (permission.decision === "ask") {
-      const details = { kind: "command", message: `Approve command: ${input.command}`, options: ["approved", "rejected"], destructive: permission.destructive };
+      const details = { kind: "command", message: `Approve command: ${displayCommand}`, options: ["approved", "rejected"], destructive: permission.destructive };
       await context.emit("approval.requested", details);
       return { status: "waiting", reason: "command_approval", details, selectedOutlets: [] };
     }
 
     const outputConfig = (context.node.config.output as { maxOutputBytes?: number; stripAnsi?: boolean } | undefined) ?? {};
     const successPolicy = (context.node.config.successPolicy as { exitCodes?: number[]; failOnStderr?: boolean } | undefined) ?? {};
-    const shell = shellKind(context.node.config.shell);
+    const invocation = commandLine ? interactiveInvocation(commandLine) : {
+      command: input.command,
+      args: input.args ?? [],
+      shell: shellKind(context.node.config.shell)
+    };
     let eventWrites = Promise.resolve();
     const runtime = await this.shell.run({
       runId: context.runId,
       nodeId: context.node.id,
       executionId: context.executionId,
-      command: input.command,
-      args: input.args ?? [],
-      shell,
+      command: invocation.command,
+      args: invocation.args,
+      shell: invocation.shell,
       cwd,
       env: input.env,
       stdin: input.stdin,
@@ -77,6 +84,13 @@ export class ShellNodeExecutor implements NodeExecutor {
 
   cancelExecution(executionId: string, reason?: string) { return this.shell.stopExecution(executionId, reason); }
   cancelRun(runId: string, reason?: string) { return this.shell.stopRun(runId, reason); }
+}
+
+function interactiveInvocation(commandLine: string): { command: string; args: string[]; shell: ShellKind } {
+  if (process.platform === "win32") {
+    return { command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", commandLine], shell: "direct" };
+  }
+  return { command: process.env.SHELL || "/bin/bash", args: ["-lc", commandLine], shell: "direct" };
 }
 
 function shellKind(value: unknown): ShellKind {

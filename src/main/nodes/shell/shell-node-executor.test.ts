@@ -42,6 +42,21 @@ describe("ShellNodeExecutor", () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ shell: "git-bash" }));
   });
 
+  it("runs interactive command lines through the platform shell", async () => {
+    const run = vi.fn(async () => ({ sessionId: "shell", exitCode: 0, processStatus: "completed" as const, stdout: "hello", stderr: "" }));
+    const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);
+
+    await executor.execute(context({ command: "node", args: ["--version"], commandLine: "printf hello | tr a-z A-Z" }));
+
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({
+      command: process.platform === "win32" ? expect.stringMatching(/cmd/i) : expect.stringMatching(/(bash|zsh|sh)$/),
+      args: process.platform === "win32"
+        ? ["/d", "/s", "/c", "printf hello | tr a-z A-Z"]
+        : ["-lc", "printf hello | tr a-z A-Z"],
+      shell: "direct"
+    }));
+  });
+
   it("uses its own cwd without constraining it to the Run workspace", async () => {
     const run = vi.fn(async () => ({ sessionId: "shell", exitCode: 0, processStatus: "completed" as const, stdout: "ok", stderr: "" }));
     const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);

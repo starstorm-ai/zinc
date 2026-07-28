@@ -265,6 +265,30 @@ describe("Workflow 0.3 end-to-end runtime", () => {
     expect(snapshot.executions.map((execution) => execution.workflowNodeId)).toEqual(["middle", "downstream"]);
   });
 
+  it("fills the runtime working directory when an Agent is started from chat input", async () => {
+    const store = createMemoryStore();
+    const workflows = new WorkflowService(store);
+    let observedInput: unknown;
+    const executor: NodeExecutor = {
+      nodeTypes: ["agent"],
+      async execute(context) {
+        observedInput = context.input;
+        return { status: "succeeded", output: {}, selectedOutlets: ["success"] };
+      }
+    };
+    const runs = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
+    const workflow = await workflows.createDraft({ graph: workflowGraph({
+      nodes: [{ id: "agent", type: "agent" }],
+      edges: []
+    }) });
+    await workflows.publish(workflow.id);
+
+    const run = await runs.createAndStart({ workflowId: workflow.id, startNodeId: "agent", payload: { prompt: "Start here" } });
+    await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
+
+    expect(observedInput).toMatchObject({ prompt: "Start here", cwd: process.cwd() });
+  });
+
   it("rejects unknown and control-flow run start nodes", async () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);

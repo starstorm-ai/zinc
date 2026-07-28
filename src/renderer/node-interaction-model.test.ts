@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../shared/types";
-import { buildAgentDialogue, collectShellOutput } from "./run-trace-model";
+import { buildAgentDialogue, collectShellTranscript } from "./node-interaction-model";
 
-describe("run trace model", () => {
+describe("node interaction model", () => {
   it("maps agent messages, tool calls, and MCP calls into Semi dialogue content", () => {
     const chats = buildAgentDialogue([
       event(1, "agent.message", { itemId: "input-1", role: "user", content: "Inspect the project." }),
@@ -23,15 +23,19 @@ describe("run trace model", () => {
     expect((chats[1].content as unknown[]).filter((item) => (item as { type?: string }).type === "function_call")).toHaveLength(1);
   });
 
-  it("keeps stdout and stderr separate and ordered", () => {
-    const output = collectShellOutput([
+  it("keeps shell output in terminal order and preserves its stream", () => {
+    const output = collectShellTranscript([
       event(1, "node.stdout", { chunk: "hello" }, "shell-1"),
       event(2, "node.stderr", { chunk: "warn\n" }, "shell-1"),
       event(3, "node.stdout", { chunk: " world\n" }, "shell-1"),
       event(4, "node.stdout", { chunk: "ignored" }, "shell-2")
     ], "shell-1");
 
-    expect(output).toEqual({ stdout: "hello world\n", stderr: "warn\n" });
+    expect(output).toEqual([
+      { id: "event-1", stream: "stdout", chunk: "hello" },
+      { id: "event-2", stream: "stderr", chunk: "warn\n" },
+      { id: "event-3", stream: "stdout", chunk: " world\n" }
+    ]);
   });
 });
 

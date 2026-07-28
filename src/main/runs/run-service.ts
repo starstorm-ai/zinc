@@ -43,8 +43,8 @@ export class RunService {
     if (initialNode.type !== "agent" && initialNode.type !== "shell") {
       throw new Error(`Run can only start from an Agent or Shell node: ${input.startNodeId}`);
     }
-    const initialInput = resolveInitialNodeInput(initialNode, input.payload);
     const runtimeRoot = process.cwd();
+    const initialInput = resolveInitialNodeInput(initialNode, input.payload, runtimeRoot);
     const created = await this.store.mutate((data) => {
       const now = nowIso();
       const run: RunRecord = {
@@ -678,12 +678,16 @@ function createExecutionFromToken(data: HarnessStoreShape, run: RunRecord, workf
   return shell;
 }
 
-function resolveInitialNodeInput(node: WorkflowNode, payload: JsonValue) {
+function resolveInitialNodeInput(node: WorkflowNode, payload: JsonValue, runtimeRoot: string) {
   let resolved = structuredClone(payload);
   for (const binding of node.io.bindings) {
     if (binding.value.kind !== "literal") continue;
     if (jsonPointerHasValue(resolved, binding.target)) continue;
     resolved = setJsonPointer(resolved, binding.target, binding.value.value);
+  }
+  const cwd = resolved && typeof resolved === "object" && !Array.isArray(resolved) ? resolved.cwd : undefined;
+  if (node.type === "agent" && (typeof cwd !== "string" || !cwd.trim())) {
+    resolved = setJsonPointer(resolved, "/cwd", runtimeRoot);
   }
   return validateJsonValue(node.io.inputSchema, resolved, "INITIAL_NODE_INPUT_INVALID");
 }

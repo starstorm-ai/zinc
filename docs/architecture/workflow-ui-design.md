@@ -17,12 +17,12 @@ Workflow UI 面向两类用户：
 
 设计目标：
 
-- 第一次使用时，只配置 Start、Agent Prompt 和连线就能运行。
-- 新建 Agent 默认将 Start 输出的 `task` 作为 Prompt；用户可在 Task 区改成固定文本、模板或其他数据源。
+- 第一次使用时，选中任意 Agent 或 Shell，直接输入消息或命令就能运行。
+- Workflow 没有独立 Start 节点；运行入口只能是用户主动输入的 Agent 或 Shell。
 - 复杂能力在需要时出现，不让所有节点默认展示十几个配置面板。
 - 用户始终知道当前选中了什么、数据从哪里来、成功和失败会走向哪里。
 - Run 在上游失败时，尚未执行的节点显示 `skipped`；点击 Agent 会显示阻止其运行的错误，不继续显示误导性的 `pending`。
-- 编辑态和运行态保持同一画布位置，Run Trace 不抢占 Inspector。
+- 编辑态和运行态保持同一画布位置，节点交互区不抢占 Inspector。
 - 所有节点使用一致的字段编辑、数据来源选择、校验和运行结果查看方式。
 
 ## 2. 基本原则
@@ -85,7 +85,7 @@ flowchart LR
 - 所有间距遵循 8px rhythm；紧凑控件内部可以使用对应的半步 token，不手写任意间距。
 - Product UI 使用 Atlassian Sans；表达式、路径、stdout/stderr 和 JSON 使用 Atlassian Mono。
 - Input、Button、Select 使用 `radius-medium`；Node、Inspector、Toast 和 Popup 使用 `radius-large`；Modal 使用 `radius-xlarge`。
-- 默认使用边框和留白分组。只有可移动 Node、Overlay Inspector、Run Control Toast、Popover 和 Modal 使用匹配的 elevation token。
+- 默认使用边框和留白分组。只有可移动 Node、Overlay Inspector、Popover 和 Modal 使用匹配的 elevation token。
 - 不使用渐变、光晕、玻璃卡片、装饰性大阴影和嵌套 Card。
 - 不使用 Unicode 字符充当图标；优先使用 Atlassian 风格图标，现有 Semi icon 必须保持统一的 16px 尺寸和 `currentColor`。
 
@@ -102,7 +102,7 @@ flowchart LR
 
 ## 3. 整体布局
 
-保留当前产品已经建立的三部分布局：Canvas、右侧 Inspector、底部可拖拽 Run Trace。
+工作区由 Canvas、右侧 Inspector 和底部节点交互区组成。产品不展示全局运行记录。
 
 ```mermaid
 flowchart TB
@@ -113,7 +113,7 @@ flowchart TB
         CANVAS["Workflow canvas"]
         INSPECTOR["Inspector"]
     end
-    BODY --> TRACE["Resizable Run Trace"]
+    BODY --> INTERACTION["Agent chat / Shell terminal"]
 ```
 
 ### 3.1 Top Bar
@@ -131,58 +131,21 @@ Import、Export、版本历史放入更多菜单，不占据主操作区。
 ### 3.2 Canvas
 
 - Canvas 是第一视觉中心。
-- Node Library 使用紧凑 Dock，按 Start、Action、Logic、Utility 分组。
+- Node Library 使用紧凑 Dock，按 Action、Logic、Utility 分组。
 - MiniMap 和 Zoom Controls 保留在左下角。
-- Run Control Toast 固定在 Canvas 底部中央，不随 Inspector 滚动。
 - Inspector 浮在 Canvas 右侧，桌面宽度建议 `384-416px`。
 
-### 3.3 Run Trace
+### 3.3 节点交互区
 
-- 默认高度稳定，切换 Canvas、Agent、Shell 或 Logic 节点时不改变高度。
-- 支持鼠标和键盘向上、向下调整。
-- 内容独立滚动，标题栏保持固定。
-- 用户设置的高度持久化。
+- 选中 Agent 时显示 Semi Design `AIChatDialogue + AIChatInput`。
+- 选中 Shell 时显示可输入整行命令的终端窗口，支持管道、重定向等系统 shell 语义。
+- 从输入所在节点创建 Run，该节点即 `startNodeId`。
+- Run 活跃期间禁用输入，并在交互区提供 Stop。
+- 选择其他类型节点或 Canvas 时只显示入口提示，不显示运行记录。
 
-### 3.4 Run Control Toast
+### 3.4 运行控制
 
-保留现有 Run Control Toast 的产品特征：它是 Canvas 上持续存在的紧凑运行控制，不是顶栏按钮，也不是自动消失的通知。
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Preparing: Run
-    Preparing --> Running: selected node input validated
-    Running --> Waiting: Node needs input
-    Waiting --> Running: Resume
-    Running --> Succeeded: Run completed
-    Running --> Failed: Unhandled failure
-    Running --> Canceled: Stop run
-    Succeeded --> Idle: Start another run
-    Failed --> Idle: Start another run
-    Canceled --> Idle: Start another run
-```
-
-视觉和布局：
-
-- 使用 `surface-overlay`、1px neutral border、`radius-large` 和 `shadow-overlay`。
-- 桌面居中悬浮在 Canvas 底部，建议宽度 `400-560px`，必须避开右侧 Inspector。
-- 使用不透明或接近不透明的 overlay surface；不依赖 backdrop blur 制造玻璃效果。
-- 内部采用单行 8px rhythm：状态、当前节点、主命令、次要命令。
-- 每个状态保持相同最小高度，Loading、Running、Failed 切换不造成布局跳动。
-- 窄屏变为左右保留 12-16px 的底部浮动条，命令可收进 More menu，但 Run/Stop 始终可见。
-
-命令层级：
-
-- Idle：`Run` 是唯一 primary action。
-- Preparing：显示 spinner 和 `Preparing run`，允许 Cancel。
-- Running：显示当前节点与 elapsed time；`Stop run` 使用 danger appearance，Step/Retry 仅在上下文允许时出现。
-- Waiting：显示 warning lozenge 和 `Resume` primary action。
-- Succeeded：显示 success lozenge 与 `Run again`，不大面积使用绿色背景。
-- Failed：显示 danger lozenge、失败节点和 `Retry`；错误详情仍在 Trace，不把长错误塞进 Toast。
-
-Run 按钮打开 Start Schema 生成的 Run Form。提交后 Modal 关闭，Toast 进入 Preparing/Running；Toast 本身不展开成复杂表单。
-
-普通保存、发布成功等瞬时反馈使用 Atlassian Flag/Toast 语义，并与 Run Control Toast 分开。动态状态通过 `aria-live=polite` 宣布，真正阻断执行的错误才使用 assertive。
+不提供全局 Run、Step、Retry 控制，也不弹出启动表单。Agent 的发送动作或 Shell 的回车/Run 动作启动 Workflow；运行中由当前交互区的 Stop 终止。
 
 ### 3.5 Surface 与 Elevation 分工
 
@@ -193,15 +156,14 @@ Run 按钮打开 Start Schema 生成的 Run Form。提交后 Modal 关闭，Toas
 | Node | `surface` | Default；拖动时 Raised | 默认用 border，拖动时才强调深度 |
 | Node Library | `surface-overlay` | Overlay | 紧凑浮动工具条 |
 | Inspector | `surface-overlay` | Overlay | 单一浮动面板，内部 Section 平铺 |
-| Run Control Toast | `surface-overlay` | Overlay | 保留现有底部悬浮感 |
-| Run Trace | `surface` | Default | 通过 top border 与 Canvas 分隔 |
-| Modal / SideSheet | `surface-overlay` | Overlay + blanket | Schema、Expression、Run Form |
+| Node interaction | `surface` | Default | 通过 top border 与 Canvas 分隔 |
+| Modal / SideSheet | `surface-overlay` | Overlay + blanket | Schema、Expression |
 
 同一区域不重复叠加 raised card。Inspector 内的 Inputs、Result、Permissions 使用 Section 和 divider，不再各自带阴影。
 
 ## 4. 选择模型
 
-选择对象决定 Inspector 和 Run Trace 的内容：
+选择对象决定 Inspector 和节点交互区的内容：
 
 ```mermaid
 stateDiagram-v2
@@ -213,12 +175,12 @@ stateDiagram-v2
     EdgeSelected --> WorkflowSelected: 点击空白 Canvas
 ```
 
-| 当前选择 | Inspector | Run Trace |
+| 当前选择 | Inspector | 节点交互区 |
 |---|---|---|
-| Canvas / Workflow | Workflow 设置 | 整体 Run Trace |
-| Node | 当前节点配置 | 当前节点运行详情 |
-| Edge | From、Outcome、To、删除 | 整体 Run Trace |
-| 多个 Node | 对齐、删除等批量操作 | 整体 Run Trace |
+| Canvas / Workflow | Workflow 设置 | 入口提示 |
+| Agent | 当前节点配置 | 对话与消息输入 |
+| Shell | 当前节点配置 | 命令输出与命令输入 |
+| 其他 Node / Edge / 多选 | 对应配置或批量操作 | 入口提示 |
 
 Inspector 标题区始终显示图标、名称、类型和校验状态。关闭按钮等价于点击 Canvas 空白处。
 
@@ -438,7 +400,7 @@ flowchart LR
 - Dependency list。
 - Missing value policy。
 
-Agent Runtime 只收到 resolved prompt；Run Trace 保存原始 Template、最终 Prompt 和数据来源。
+Agent Runtime 只收到 resolved prompt；运行时内部仍保留输入与事件，UI 只把它们投影为对话消息。
 
 ## 9. Field Builder 与 Schema
 
@@ -471,10 +433,10 @@ UI metadata 使用扩展字段，不改变业务 Schema：
 
 ## 10. 交互式运行入口
 
-Workflow 没有单独的 Start 节点。用户选中 Agent 或 Shell 后点击 Run，本次 Run 就从该节点开始。
+Workflow 没有单独的 Start 节点。用户选中 Agent 或 Shell 后主动输入，本次 Run 就从该节点开始。
 
-- Agent 使用聊天输入；当前通用 Run Form 读取 Agent Input Schema，后续由聊天框替换。
-- Shell 使用命令输入；当前通用 Run Form 读取 Shell Input Schema，后续由命令窗替换。
+- Agent 使用 Semi Design 聊天输入发送 `prompt`。
+- Shell 使用终端输入发送 `commandLine`。
 - If、Loop、Parallel、Join 和 Approval 不能作为首次节点。
 - 从中间节点运行时只执行该节点及其下游，上游节点显示为 `skipped`。
 - 节点配置中的 literal/default binding 会补齐交互界面未提供的字段。
@@ -506,7 +468,7 @@ Agent 默认只展示完成一次运行所需的内容。
 
 - `Text only / Structured data`。
 - Structured data 使用 Field Builder，直接编辑 Agent `io.outputSchema` 的顶层业务字段。
-- Runtime MCP 的 Status、Summary、Result 容器、Error、Blocking 和 Artifacts 不在 Inspector 展示；它们只出现在 Run Trace。
+- Runtime MCP 的 Tool/MCP 调用作为 Agent 对话内容块展示，不进入 Inspector。
 - Agent 提交的 `result` 通过 `io.outputSchema` 校验后会被解包为 Node Output；下游看到业务字段本身，不会看到外层 `result`。
 
 #### Paths
@@ -658,53 +620,37 @@ Reducer 使用自然语言选项：
 
 节点 Inspector 的 `Save to shared data` 只选择目标、来源和 Success/Failure 时机。并发冲突在 Validate 时定位到具体字段和 branch。
 
-运行态的 Advanced Trace 可以查看某次 Execution 读取的 Snapshot version 和产生的 Patch；基础模式只显示 Shared Data 的当前值。
+运行时 Snapshot 与 Patch 保留在内部执行记录中；基础 UI 只显示 Shared Data 的当前值。
 
-## 17. Run 启动界面
+## 17. 节点启动界面
 
-选中 Agent 或 Shell 后点击 Run，打开由该节点 Input Schema 生成的输入界面。
+选中 Agent 或 Shell 后直接在节点交互区输入。
 
 ```mermaid
 flowchart LR
-    START_SCHEMA["Selected Node Input Fields"] --> FORM["Run Form"]
-    FORM --> VALIDATE["Inline Validation"]
+    INPUT["Agent message / Shell command"] --> VALIDATE["Input validation"]
     VALIDATE --> INPUT_PACKET["Initial Node Input Packet"]
     INPUT_PACKET --> START["Selected Node Execution"]
 ```
 
-Run Form：
+- Agent 发送非空 `prompt`；未配置 `cwd` 时使用应用当前工作目录。
+- Shell 发送非空 `commandLine`，由平台 shell 执行整行命令。
+- 节点 literal/default binding 补齐其余输入。
+- 活跃 Run 期间两个输入控件均 disabled。
 
-- 直接使用 property key 作为 label，description 作为辅助文案或 Tooltip。
-- File/Folder 使用图标按钮打开系统 Picker。
-- Required、default、enum 和 format 自动生成对应控件。
-- Advanced 提供 `Form / JSON` Tab，普通用户默认永远在 Form。
-- 记住用户上一次值必须显式开启，并排除 sensitive 字段。
-- 点击 Run 前展示当前 Published Version；Draft 有修改时先 Validate 并提示 Publish。
-
-## 18. Run Trace 与节点运行详情
+## 18. 节点交互内容
 
 ### 18.1 未选节点
 
-显示整个 Run Trace：Time、Node、Status、Observation、Duration。Token、executionId、schemaHash 等技术列放入 Advanced。
-
-Trace 使用 flat surface 和表格 border，不套在装饰性 Card 中。表头可 sticky，但只使用 clip-edge border；水平溢出时才使用 overflow shadow。
+显示“选择 Agent 或 Shell 作为入口”的简短提示，不显示全局运行记录。
 
 ### 18.2 Agent
-
-默认 Tab：
-
-- Conversation。
-- Result。
-- Input。
-
-Advanced 增加 Tool Calls、MCP、Raw Events、Schema。
 
 Conversation 使用 Semi Design `AIChatDialogue`：
 
 - User item 显示 resolved Agent Input prompt。
 - Assistant item 显示 Agent 消息。
 - Tool call 和 MCP call 使用各自的结构化内容块。
-- Runtime MCP completion result 显示 Status、Summary、Structured Result 和 Artifacts。
 - 不展示或伪造隐藏思考过程。
 
 ```mermaid
@@ -717,13 +663,11 @@ flowchart LR
 
 ### 18.3 Shell
 
-默认显示等高 stdout/stderr 区域：
+显示单一 Codex 风格终端：
 
-- 两部分共享 Trace 可用高度。
-- stdout 与 stderr 独立滚动。
-- 切换 Agent/Shell 不改变 Trace 高度。
-- Header 显示字符数、exit code 和 process status。
-- Result Tab 展示 parsed JSON 和 Success/Failure 判断。
+- stdout/stderr 按执行顺序投影到终端窗口，stderr 使用错误色。
+- 输入行支持普通系统 shell 命令语义。
+- Header 显示 ready/running 状态；运行中可 Stop。
 
 ### 18.4 Logic Node
 
@@ -759,8 +703,8 @@ Warnings 不阻止保存 Draft。Publish 只被 errors 阻止；未连接 Failur
 ## 20. 空状态、加载和权限
 
 - 没有 Workflow：显示 New Workflow 命令，不显示营销页面。
-- 没有节点：Canvas 保留 Start，并聚焦 Node Library。
-- 没有 Run：Trace 使用简短 Empty state。
+- 没有节点：Canvas 聚焦 Node Library。
+- 没有 Run：交互区显示简短 Empty state。
 - Agent profile 不可用：保留选择值并显示 unavailable，不悄悄切换 connector。
 - 无目录权限：在 Project field 就地提示并提供重新选择按钮。
 - Schema/Expression Preview 加载时保持控件尺寸稳定。
@@ -774,12 +718,12 @@ Warnings 不阻止保存 Draft。Publish 只被 errors 阻止；未连接 Failur
 - RadioGroup 或分段控制：Simple/Advanced、Text/Structured、Rules/Expression。
 - Switch/Checkbox：二元设置。
 - Collapse：Advanced section，不嵌套多层 Card。
-- Tabs：Run Detail 和 Schema Fields/JSON。
+- Tabs：Schema Fields/JSON。
 - TreeSelect/Cascader：数据来源字段树。
 - SideSheet：大尺寸 Schema、Expression、Import/Export 编辑。
 - Tooltip：Outlet 图标和技术路径。
 - Banner：Validate summary 和运行阻塞。
-- AIChatDialogue：Agent Conversation。
+- AIChatDialogue + AIChatInput：Agent Conversation 与输入。
 - Tag/Badge：短状态，不作为主要命令按钮。
 
 Semi 组件通过统一 Theme/Token adapter 对齐 `design.md`，不在单个组件上散落覆盖色值。组件 appearance、hover、pressed、focus、disabled 和 loading 均映射到 Atlassian semantic tokens；Loading 和 invalid 状态不得造成尺寸变化。
@@ -790,11 +734,10 @@ Semi 组件通过统一 Theme/Token adapter 对齐 `design.md`，不在单个组
 
 ## 22. 键盘与可访问性
 
-- Tab 可以遍历 Node、Outlet、Inspector 字段和 Trace resize handle。
+- Tab 可以遍历 Node、Outlet、Inspector 字段和节点输入。
 - Enter 打开节点或确认选择，Escape 关闭 Popover/SideSheet。
-- Delete 删除选中 Node/Edge，但 Start 不可删除。
+- Delete 删除选中 Node/Edge。
 - Outlet 可通过键盘进入“选择目标节点”模式。
-- Trace resize handle 支持 ArrowUp/ArrowDown。
 - Error Summary 使用可聚焦链接跳到字段。
 - 不使用颜色作为唯一状态信号。
 - 文本和按钮在 `320px` Inspector 宽度仍不截断关键单词。
@@ -803,11 +746,11 @@ Semi 组件通过统一 Theme/Token adapter 对齐 `design.md`，不在单个组
 
 桌面是主要目标：
 
-- `>= 1200px`：右侧浮动 Inspector，底部 Trace。
+- `>= 1200px`：右侧浮动 Inspector，底部节点交互区。
 - `800-1199px`：Inspector 缩窄，Node Library 横向滚动。
-- `< 800px`：Inspector 变为 Canvas 上方可拖拽 Sheet；Trace 仍保持独立区域。
+- `< 800px`：Inspector 变为 Canvas 上方可拖拽 Sheet；节点交互区仍保持独立区域。
 
-任何宽度都不能通过缩放字体适配。使用稳定 grid、min/max width 和独立滚动区域，避免 Inspector、Canvas 和 Trace 相互覆盖。
+任何宽度都不能通过缩放字体适配。使用稳定 grid、min/max width 和独立滚动区域，避免 Inspector、Canvas 和节点交互区相互覆盖。
 
 ## 24. UI View Model 边界
 
@@ -877,17 +820,17 @@ flowchart LR
 
 ## 26. 实现位置
 
-- 主工作区、Canvas、Run Form、Run Control Toast 与 Run Trace：`src/renderer/main.tsx`。
+- 主工作区、Canvas、Agent 聊天与 Shell 终端：`src/renderer/main.tsx`。
 - DSL `0.3` 节点 Inspector、字段 Schema、Binding 与高级配置：`src/renderer/node-inspector-v03.tsx`。
-- Agent/Shell Trace 投影：`src/renderer/run-trace-model.ts`。
-- Atlassian 类 surface、border、spacing、稳定 Trace 和响应式样式：`src/renderer/styles.css`。
+- Agent/Shell 运行事件到对话/输出的投影：`src/renderer/node-interaction-model.ts`。
+- Atlassian 类 surface、border、spacing 和响应式样式：`src/renderer/styles.css`。
 
-Run Form 读取当前选中 Agent 或 Shell 的 Input Schema，并随 Run 请求提交 `startNodeId`。Workflow Inspector 不保存顶层运行输入。Agent result 字段编辑会同步更新 Agent Output Schema。Canvas 节点出口由节点语义或 Parallel branch 配置生成。
+Agent/Shell 输入随 Run 请求提交当前节点 `startNodeId`。Workflow Inspector 不保存顶层运行输入。Agent result 字段编辑会同步更新 Agent Output Schema。Canvas 节点出口由节点语义或 Parallel branch 配置生成。
 
 ## 27. 验收标准
 
 - 普通用户不打开 Advanced 即可从任意 Agent 或 Shell 启动 Workflow。
-- Run Control Toast 保持 Canvas 底部居中、状态切换不跳动，Run/Stop 始终可见。
+- Agent/Shell 可通过输入从任意节点启动，运行中输入禁用且 Stop 可见。
 - UI 颜色、字体、间距、圆角、Elevation 和状态均来自 `design.md` token mapping。
 - 页面不存在渐变、玻璃拟态、无语义饱和色或 Inspector 内嵌套浮动 Card。
 - 普通用户无需编辑 JSON 即可定义 Agent structured result 和 If 条件。
@@ -895,9 +838,9 @@ Run Form 读取当前选中 Agent 或 Shell 的 Input Schema，并随 Run 请求
 - Agent/Shell 节点卡片显示 Success/Failure 控制出口，且能连接不同节点。
 - Edge Inspector 不包含字段 Mapping。
 - Prompt 可通过 Insert data 使用 Previous Output、指定上游 Output 和 Shared Data。
-- Agent 默认 Run Detail 使用 Semi AI 对话组件展示消息、Tool、MCP 和 Completion Result。
-- Shell stdout/stderr 等高、独立滚动，切换节点不改变 Trace 高度。
+- Agent 使用 Semi AI 对话组件展示消息、Tool、MCP，并使用 Semi AIChatInput 输入。
+- Shell 使用单一命令窗显示输出和输入命令。
 - Validation 可以从问题列表跳到节点和字段。
 - Advanced 可以编辑 Expression 和 JSON Schema，但非法内容不能 Publish。
 - 320px Inspector、常见桌面宽度和窄屏 Sheet 均无文字或控件重叠。
-- 键盘可以完成节点选择、Outlet 连线、Inspector 编辑和 Trace 调整。
+- 键盘可以完成节点选择、Outlet 连线、Inspector 编辑和节点输入。

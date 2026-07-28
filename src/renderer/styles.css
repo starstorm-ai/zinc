@@ -346,10 +346,10 @@ button.primary:hover {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(460px, 1fr);
-  grid-template-rows: minmax(260px, 1fr) var(--trace-height, 184px);
+  grid-template-rows: minmax(260px, 1fr) 300px;
   grid-template-areas:
     "canvas"
-    "trace";
+    "interaction";
   overflow: hidden;
 }
 
@@ -997,31 +997,6 @@ button.primary:hover {
   white-space: nowrap;
 }
 
-.cardTopbar > .runControlToast {
-  position: static;
-  min-width: 0;
-  max-width: none;
-  padding: 4px;
-  border-color: #e1e4de;
-  border-radius: 9px;
-  background: #fafbf8;
-  box-shadow: none;
-  transform: none;
-}
-
-.cardTopbar > .runControlToast .controlButton {
-  min-width: 48px;
-  min-height: 28px;
-  padding: 4px 8px;
-  font-size: 10px;
-}
-
-.cardTopbar > .runControlToast .status {
-  min-height: 20px;
-  padding: 0 7px;
-  font-size: 9px;
-}
-
 .cardInspectorPanel {
   grid-area: inspector;
   min-width: 0;
@@ -1054,20 +1029,14 @@ button.primary:hover {
   background: #fff;
 }
 
-.cardAgentPanel .embeddedTrace {
+.cardAgentPanel .embeddedInteraction {
   width: 100%;
   height: 100%;
   border-top: 0;
   background: #fff;
 }
 
-.embeddedTrace .traceHead {
-  min-height: 46px;
-  padding: 7px 20px;
-  background: #fafbf8;
-}
-
-.embeddedTrace .traceEmpty {
+.embeddedInteraction .interactionEmpty {
   background:
     linear-gradient(#ffffffdd, #ffffffdd),
     radial-gradient(circle at 10% 20%, #e6f5ea, transparent 32%);
@@ -1554,7 +1523,7 @@ button.primary:hover {
   z-index: 9;
   top: 68px;
   right: 16px;
-  bottom: calc(var(--trace-height, 184px) + 84px);
+  bottom: 16px;
   width: 348px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2118,173 +2087,126 @@ textarea {
   font-size: 11px;
 }
 
-.runControlToast {
-  position: absolute;
-  z-index: 12;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  min-width: 390px;
-  max-width: calc(100% - 440px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: var(--shadow-overlay);
-  padding: 8px;
-}
-
-.controlButton {
-  min-width: 68px;
-  font-weight: 650;
-}
-
-.primaryControl {
-  color: var(--text-inverse);
-  background: var(--brand);
-  border-color: var(--brand);
-}
-
-.primaryControl:hover {
-  background: var(--brand-hover);
-}
-
-.stopControl {
-  color: var(--red);
-  border-color: #fd9891;
-}
-
-.trace {
-  grid-area: trace;
+.nodeInteraction {
+  grid-area: interaction;
   position: relative;
   border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-rows: 44px 1fr;
   min-height: 0;
+  overflow: hidden;
   background: var(--bg);
 }
 
-.traceResizeHandle {
-  position: absolute;
-  z-index: 30;
-  top: -7px;
-  left: 0;
+.interactionEmpty {
   width: 100%;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: ns-resize;
-  touch-action: none;
-  outline: none;
-}
-
-.traceResizeHandle span {
-  width: 44px;
-  height: 4px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: #a5a8ae;
-  box-shadow: 0 1px 2px #1e1f2133;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.traceResizeHandle:hover span,
-.traceResizeHandle:focus-visible span {
-  border-color: var(--brand);
-  background: var(--brand);
-}
-
-body.resizingTrace,
-body.resizingTrace * {
-  cursor: ns-resize !important;
-  user-select: none !important;
-}
-
-.traceHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.traceTitle {
-  min-width: 0;
-  flex-wrap: nowrap;
-}
-
-.traceTitle > .semi-icon {
-  flex: 0 0 auto;
-  color: var(--brand);
-}
-
-.traceTitle h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.traceTable {
-  overflow: auto;
-}
-
-.traceEmpty {
-  min-height: 0;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   color: var(--text-subtlest);
-}
-
-.traceEmpty.traceError {
-  color: var(--red);
-  padding: 16px;
+  padding: 20px;
   text-align: center;
 }
 
-.agentRunDetail {
+.interactionHeader {
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: #fafbf8;
+}
+
+.interactionIdentity {
   min-height: 0;
-  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.interactionIdentity > .semi-icon {
+  color: var(--brand);
+}
+
+.interactionHeader > .status {
+  margin-left: auto;
+}
+
+.interactionStop {
+  min-height: 26px;
+  padding: 3px 9px;
+  border-color: #fd9891;
+  color: var(--red);
+  font-size: 11px;
+}
+
+.agentChat {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr) auto auto;
   background: var(--bg);
 }
 
-.agentRunDetail .semi-ai-chat-dialogue {
+.agentMessages {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.agentMessages .semi-ai-chat-dialogue {
   height: 100%;
 }
 
-.agentRunDetail .semi-ai-chat-dialogue-list {
+.agentMessages .semi-ai-chat-dialogue-list {
   padding: 6px 0 12px;
   scrollbar-width: thin;
 }
 
-.agentRunDetail .semi-ai-chat-dialogue-wrapper {
+.agentMessages .semi-ai-chat-dialogue-wrapper {
   align-items: flex-start;
   padding: 6px 16px;
   column-gap: 10px;
 }
 
-.agentRunDetail .semi-ai-chat-dialogue-title {
+.agentMessages .semi-ai-chat-dialogue-title {
   color: var(--text-subtle);
   font-size: 12px;
   line-height: 16px;
   font-weight: 700;
 }
 
-.agentRunDetail .semi-ai-chat-dialogue-content {
+.agentMessages .semi-ai-chat-dialogue-content {
   color: var(--text);
   font-size: 13px;
 }
 
-.agentRunDetail .semi-markdownRender {
+.agentMessages .semi-markdownRender {
   color: var(--text);
   font-size: 13px;
   line-height: 19px;
+}
+
+.agentChatInput {
+  margin: 8px 12px 10px;
+  min-height: 76px;
+  max-height: 140px;
+}
+
+.agentChatInput.disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.interactionError {
+  margin: 0 12px;
+  border-left: 3px solid var(--red);
+  background: var(--red-bg);
+  color: var(--red);
+  padding: 6px 9px;
+  font-size: 12px;
 }
 
 .aiRuntimeAvatar {
@@ -2376,202 +2298,104 @@ body.resizingTrace * {
   color: var(--red);
 }
 
-.shellRunDetail {
+.shellTerminal {
+  height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 1px;
+  grid-template-rows: 44px minmax(0, 1fr);
   overflow: hidden;
-  background: var(--border);
+  background: #fff;
+  color: #24262a;
 }
 
-.nodeExecutionDetail {
+.shellTerminal .interactionHeader {
+  border-color: #eceeeb;
+  background: #fff;
+  color: #4a4e4b;
+}
+
+.shellTerminal .interactionIdentity,
+.shellTerminal .interactionIdentity > .semi-icon {
+  color: #343735;
+}
+
+.terminalViewport {
   min-height: 0;
   overflow: auto;
-  padding: 0 16px 12px;
+  padding: 14px 34px 24px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 15px;
+  line-height: 22px;
+  scrollbar-color: #c8ccc8 #fff;
 }
 
-.executionRecord {
-  border-bottom: 1px solid var(--border);
-  padding: 12px 0;
+.terminalViewport pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.executionRecord > header {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.terminalOutput {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.executionContext {
-  min-width: 0;
-  margin-left: auto;
-  color: var(--text-subtlest);
+.terminalOutput span {
+  display: inline;
+}
+
+.terminalCommand {
+  color: #24262a;
+  margin-bottom: 4px;
+}
+
+.terminalCommand span,
+.terminalInputLine > span {
+  color: #202322;
+}
+
+.terminalInputLine > span {
+  max-width: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.executionPayloads {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 10px;
+.terminalErrorOutput,
+.terminalExit.failed {
+  color: #b42318;
 }
 
-.executionPayloads .runtimeValue {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px;
+.terminalExit {
+  color: #777d78;
 }
 
-.modalBlanket {
-  position: fixed;
-  z-index: 100;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: #091e427d;
-}
-
-.runFormDialog {
-  width: min(560px, 100%);
-  max-height: min(760px, calc(100vh - 48px));
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
-  box-shadow: var(--shadow-overlay);
-  overflow: hidden;
-}
-
-.modalHeader,
-.modalActions {
+.terminalInputLine {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 20px;
+  align-items: baseline;
+  gap: 9px;
+  min-height: 22px;
+  color: #202322;
 }
 
-.modalHeader {
-  border-bottom: 1px solid var(--border);
+.terminalInputLine.disabled {
+  opacity: 0.45;
 }
 
-.modalHeader p {
-  margin: 4px 0 0;
-  color: var(--text-subtlest);
-  font-size: 12px;
-}
-
-.modalHeader .iconButton {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+.terminalInputLine input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
   padding: 0;
-}
-
-.runFormFields {
-  display: grid;
-  gap: 16px;
-  overflow: auto;
-  padding: 20px;
-}
-
-.runFormField {
-  display: grid;
-  gap: 5px;
-}
-
-.runFieldLabel {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text);
-}
-
-.runFieldLabel b {
-  color: var(--red);
-  font-size: 10px;
-  font-weight: 650;
-}
-
-.runFormField small,
-.runFormEmpty {
-  margin: 0;
-  color: var(--text-subtlest);
-  font-weight: 400;
-}
-
-.runFormField textarea.invalid {
-  border-color: var(--red);
-}
-
-.runFormError {
-  border-left: 3px solid var(--red);
-  background: var(--red-bg);
-  color: var(--red);
-  padding: 8px 10px;
-  font-size: 12px;
-}
-
-.modalActions {
-  justify-content: flex-end;
-  border-top: 1px solid var(--border);
-}
-
-.terminalStream {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: 34px 1fr;
-  overflow: hidden;
-  background: #171b21;
-  color: #e8edf3;
-}
-
-.terminalStream header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 12px;
-  border-bottom: 1px solid #ffffff1f;
-  color: #aeb8c5;
-  font-size: 12px;
-}
-
-.terminalStream header span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #dce4ed;
-  font-weight: 700;
-}
-
-.terminalStream pre {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  margin: 0;
-  padding: 12px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #202322;
+  caret-color: #202322;
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 18px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.stderrStream {
-  background: #21191c;
-}
-
-.stderrStream pre {
-  color: #ffd7d2;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 table {
@@ -2673,14 +2497,8 @@ td strong {
     padding: 14px;
   }
 
-  .cardTopbar > .runControlToast .controlButton {
-    min-width: 40px;
-    padding-right: 6px;
-    padding-left: 6px;
-  }
-
   .layout {
-    grid-template-rows: 720px var(--trace-height, 240px);
+    grid-template-rows: 720px 300px;
     overflow: visible;
   }
 
@@ -2693,7 +2511,7 @@ td strong {
     top: auto;
     left: 12px;
     right: 12px;
-    bottom: calc(var(--trace-height, 240px) + 92px);
+    bottom: 16px;
     width: auto;
     max-height: 280px;
   }
@@ -2734,20 +2552,8 @@ td strong {
     flex: 0 0 86px;
   }
 
-  .runControlToast {
-    left: 12px;
-    right: 12px;
-    bottom: 12px;
-    transform: none;
-    min-width: 0;
-    max-width: none;
-    overflow-x: auto;
-    justify-content: flex-start;
-  }
-
   .inlineFields,
-  .checkGrid,
-  .executionPayloads {
+  .checkGrid {
     grid-template-columns: 1fr;
   }
 }

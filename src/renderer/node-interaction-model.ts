@@ -125,16 +125,15 @@ export function buildAgentInputDialogue(graph: RunGraphSnapshot, nodeId: string)
   return [{ id: `agent-input-${execution?.id ?? nodeId}`, role: "user", content: prompt, status: "completed", createdAt: Date.parse(execution?.createdAt ?? graph.run.createdAt) }];
 }
 
-export function collectShellOutput(events: RunEvent[], nodeId: string) {
-  let stdout = "";
-  let stderr = "";
-  for (const event of events) {
-    if (event.nodeId !== nodeId || (event.type !== "node.stdout" && event.type !== "node.stderr")) continue;
-    const chunk = String(asRecord(event.payload).chunk ?? "");
-    if (event.type === "node.stdout") stdout += chunk;
-    else stderr += chunk;
-  }
-  return { stdout, stderr };
+export function collectShellTranscript(events: RunEvent[], nodeId: string) {
+  return events
+    .filter((event) => event.nodeId === nodeId && (event.type === "node.stdout" || event.type === "node.stderr"))
+    .map((event) => ({
+      id: event.id,
+      stream: event.type === "node.stderr" ? "stderr" as const : "stdout" as const,
+      chunk: String(asRecord(event.payload).chunk ?? "")
+    }))
+    .filter((item) => item.chunk.length > 0);
 }
 
 export function formatRuntimeValue(value: unknown) {

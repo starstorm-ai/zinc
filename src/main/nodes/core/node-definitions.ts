@@ -177,7 +177,7 @@ export function createDefaultNodeDefinitions(): NodeDefinitionPort {
       };
     }, () => ["success", "failure"], validateAgentConfig),
     new BuiltinDefinition("shell", (config) => ({ shell: { kind: "direct" }, successPolicy: { exitCodes: [0], failOnStderr: false }, output: {}, ...config }), () => ({
-      inputSchema: objectSchema({ command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, ["command"]),
+      inputSchema: objectSchema({ command: { type: "string" }, commandLine: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, ["command"]),
       bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
       outputSchema: shellOutputSchema()
     }), () => ["success", "failure"], validateShellConfig),

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AIChatDialogue, Tag } from "@douyinfe/semi-ui";
-import { IconClose, IconCode, IconFolderOpen, IconServer, IconTerminal, IconUser, IconWrench } from "@douyinfe/semi-icons";
+import { AIChatDialogue, AIChatInput, Tag } from "@douyinfe/semi-ui";
+import { IconCode, IconServer, IconTerminal, IconUser, IconWrench } from "@douyinfe/semi-icons";
 import {
   Background,
   Controls,
@@ -22,9 +22,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type {
   AgentProfile,
-  JsonSchema,
   JsonValue,
-  RunEvent,
   RunGraphSnapshot,
   RunRecord,
   UiWorkflowGraph,
@@ -33,7 +31,7 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
-import { buildAgentDialogue, buildAgentInputDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
+import { buildAgentDialogue, buildAgentInputDialogue, collectShellTranscript, formatRuntimeValue } from "./node-interaction-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
 import { WorkflowCardComposer } from "./workflow-card-composer";
 import "./styles.css";
@@ -55,11 +53,6 @@ type WorkflowFlowNodeData = {
 type WorkflowFlowNode = Node<WorkflowFlowNodeData>;
 type WorkflowFlowEdge = Edge;
 
-const traceHeightStorageKey = "any-harness.trace-height";
-const defaultTraceHeight = 184;
-const minTraceHeight = 144;
-const minCanvasHeight = 260;
-const appHeaderHeight = 48;
 const workflowViewStorageKey = "any-harness.workflow-view";
 type WorkflowViewMode = "canvas" | "cards";
 
@@ -106,31 +99,25 @@ function App() {
   const [selectedRunId, setSelectedRunId] = useState("");
   const [runGraph, setRunGraph] = useState<RunGraphSnapshot | null>(null);
   const [agents, setAgents] = useState<AgentDetection[]>([]);
-  const [runDialogOpen, setRunDialogOpen] = useState(false);
-  const [runStartNodeId, setRunStartNodeId] = useState("");
-  const [runPayload, setRunPayload] = useState<Record<string, JsonValue>>({});
-  const [runError, setRunError] = useState("");
+  const [interactionError, setInteractionError] = useState("");
+  const [startingRun, setStartingRun] = useState(false);
   const [dslText, setDslText] = useState("");
-  const [traceHeight, setTraceHeight] = useState(readStoredTraceHeight);
   const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
     window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
   );
   const inspectorRef = useRef<HTMLElement>(null);
+  const startingRunRef = useRef(false);
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = graph?.edges.find((edge) => edge.id === selectedEdgeId);
-  const runNodes = runGraph?.nodes ?? [];
-  const traceRows = runGraph?.events.slice(-16) ?? [];
-  const selectedRun = runs.find((run) => run.id === selectedRunId);
+  const selectedRun = runs.find((run) => run.id === selectedRunId && run.workflowId === selectedWorkflowId);
+  const visibleRunGraph = runGraph?.run.workflowId === selectedWorkflowId ? runGraph : null;
+  const isRunActive = isActiveRun(selectedRun);
 
   useEffect(() => {
     void bootstrap();
   }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(traceHeightStorageKey, String(traceHeight));
-  }, [traceHeight]);
 
   useEffect(() => {
     window.localStorage.setItem(workflowViewStorageKey, viewMode);
@@ -138,13 +125,8 @@ function App() {
 
   useEffect(() => {
     inspectorRef.current?.scrollTo({ top: 0 });
+    setInteractionError("");
   }, [selectedWorkflowId, selectedNodeId, selectedEdgeId]);
-
-  useEffect(() => {
-    const constrainTraceHeight = () => setTraceHeight((height) => clampTraceHeight(height));
-    window.addEventListener("resize", constrainTraceHeight);
-    return () => window.removeEventListener("resize", constrainTraceHeight);
-  }, []);
 
   useEffect(() => {
     const offEvent = window.anyHarness.onRunEvent(() => {
@@ -248,51 +230,42 @@ function App() {
     await loadWorkflows(graph.id);
   }
 
-  function openRunDialog() {
-    if (!selectedNode || !isRunnableNode(selectedNode)) return;
-    setRunStartNodeId(selectedNode.id);
-    setRunPayload(buildInitialRunPayload(selectedNode));
-    setRunError("");
-    setRunDialogOpen(true);
-  }
-
-  async function startRun(payload: Record<string, JsonValue>) {
-    if (!selectedWorkflowId || !runStartNodeId) return;
+  async function startFromNode(node: UiWorkflowGraph["nodes"][number], payload: Record<string, JsonValue>) {
+    if (!selectedWorkflowId || !isRunnableNode(node) || isRunActive || startingRunRef.current) return;
     try {
+      startingRunRef.current = true;
+      setStartingRun(true);
+      setInteractionError("");
       await saveDraft();
       const run = (await window.anyHarness.createAndStartRun({
         workflowId: selectedWorkflowId,
-        startNodeId: runStartNodeId,
+        startNodeId: node.id,
         payload
       })) as RunRecord;
-      setRunDialogOpen(false);
       setSelectedRunId(run.id);
       await loadRuns();
       await refreshRunState(run.id);
     } catch (error) {
-      setRunError(error instanceof Error ? error.message : String(error));
+      setInteractionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      startingRunRef.current = false;
+      setStartingRun(false);
     }
   }
 
-  async function selectRepoDirectory(currentPath: string) {
-    return (await window.anyHarness.selectDirectory(currentPath)) ?? "";
+  async function startAgent(prompt: string) {
+    if (!selectedNode || selectedNode.type !== "agent") return;
+    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), prompt });
   }
 
-  async function stepFromSelection() {
-    if (!selectedRunId || !selectedNodeId) return;
-    await window.anyHarness.resumeFromNode({ runId: selectedRunId, nodeId: selectedNodeId });
-    await refreshRunState(selectedRunId);
-  }
-
-  async function retrySelection() {
-    if (!selectedRunId || !selectedNodeId) return;
-    await window.anyHarness.retryNode({ runId: selectedRunId, nodeId: selectedNodeId });
-    await refreshRunState(selectedRunId);
+  async function startShell(commandLine: string) {
+    if (!selectedNode || selectedNode.type !== "shell") return;
+    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), commandLine });
   }
 
   async function stopRun() {
     if (!selectedRunId) return;
-    await window.anyHarness.cancelRun({ runId: selectedRunId, reason: "Stopped from workflow controls" });
+    await window.anyHarness.cancelRun({ runId: selectedRunId, reason: "Stopped from node interaction" });
     await refreshRunState(selectedRunId);
   }
 
@@ -501,27 +474,18 @@ function App() {
               <span><strong>{graph?.edges.length ?? 0}</strong> routes</span>
               <span className="savedState"><i />local draft</span>
             </div>
-            <RunControlToast
-              run={selectedRun}
-              selectedNodeId={selectedNodeId}
-              canRun={isRunnableNode(selectedNode)}
-              onRun={openRunDialog}
-              onStep={stepFromSelection}
-              onRetry={retrySelection}
-              onStop={stopRun}
-            />
           </>
         )}
       </header>
 
       {viewMode === "canvas" ? (
-        <section className="layout" style={{ "--trace-height": `${traceHeight}px` } as React.CSSProperties}>
+        <section className="layout">
           <section className="canvas" aria-label="Flow canvas">
             <WorkflowCanvas
               graph={graph}
               selectedNodeId={selectedNodeId}
               selectedNodeIds={selectedNodeIds}
-              runGraph={runGraph}
+              runGraph={visibleRunGraph}
               agents={agents}
               onSelectNode={(id, ids = [id].filter(Boolean)) => {
                 setSelectedNodeId(id);
@@ -535,16 +499,6 @@ function App() {
               }}
               onGraphChange={setGraph}
               onDeleteNode={deleteNodeById}
-            />
-
-            <RunControlToast
-              run={selectedRun}
-              selectedNodeId={selectedNodeId}
-              canRun={isRunnableNode(selectedNode)}
-              onRun={openRunDialog}
-              onStep={stepFromSelection}
-              onRetry={retrySelection}
-              onStop={stopRun}
             />
 
             <div className="workflowCards" aria-label="Workflow list">
@@ -584,14 +538,14 @@ function App() {
             {inspectorContent}
           </aside>
 
-          <RunTracePanel
+          <NodeInteractionPanel
             selectedNode={selectedNode}
-            runGraph={runGraph}
-            selectedRunId={selectedRunId}
-            traceRows={traceRows}
-            runNodes={runNodes}
-            height={traceHeight}
-            onHeightChange={setTraceHeight}
+            runGraph={visibleRunGraph}
+            active={isRunActive || startingRun}
+            error={interactionError}
+            onAgentSend={startAgent}
+            onShellSend={startShell}
+            onStop={stopRun}
           />
         </section>
       ) : (
@@ -607,7 +561,7 @@ function App() {
             <WorkflowCardComposer
               graph={graph}
               selectedNodeId={selectedNodeId}
-              runGraph={runGraph}
+              runGraph={visibleRunGraph}
               nodeTypes={nodeTemplates}
               agentProfiles={agents.map((agent) => agent.profile)}
               onSelectNode={(id) => {
@@ -633,36 +587,19 @@ function App() {
             {inspectorContent}
           </aside>
           <div className="cardAgentPanel">
-            <RunTracePanel
+            <NodeInteractionPanel
               selectedNode={selectedNode}
-              runGraph={runGraph}
-              selectedRunId={selectedRunId}
-              traceRows={traceRows}
-              runNodes={runNodes}
-              height={traceHeight}
-              onHeightChange={setTraceHeight}
+              runGraph={visibleRunGraph}
+              active={isRunActive || startingRun}
+              error={interactionError}
+              onAgentSend={startAgent}
+              onShellSend={startShell}
+              onStop={stopRun}
               embedded
             />
           </div>
         </section>
       )}
-      {runDialogOpen && graph && (() => {
-        const initialNode = graph.nodes.find((node) => node.id === runStartNodeId);
-        if (!initialNode || !isRunnableNode(initialNode)) return null;
-        return (
-        <RunFormDialog
-          workflowName={graph.name}
-          nodeName={initialNode.name}
-          schema={initialNode.io.inputSchema}
-          value={runPayload}
-          error={runError}
-          onChange={setRunPayload}
-          onSelectDirectory={selectRepoDirectory}
-          onClose={() => setRunDialogOpen(false)}
-          onSubmit={() => void startRun(runPayload)}
-        />
-        );
-      })()}
     </main>
   );
 }
@@ -721,209 +658,126 @@ function WorkflowTabs({
   );
 }
 
-function RunTracePanel({
+function NodeInteractionPanel({
   selectedNode,
   runGraph,
-  selectedRunId,
-  traceRows,
-  runNodes,
-  height,
-  onHeightChange,
+  active,
+  error,
+  onAgentSend,
+  onShellSend,
+  onStop,
   embedded = false
 }: {
   selectedNode?: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
-  selectedRunId: string;
-  traceRows: RunEvent[];
-  runNodes: RunGraphSnapshot["nodes"];
-  height: number;
-  onHeightChange: (height: number) => void;
+  active: boolean;
+  error: string;
+  onAgentSend: (prompt: string) => Promise<void>;
+  onShellSend: (commandLine: string) => Promise<void>;
+  onStop: () => Promise<void>;
   embedded?: boolean;
 }) {
-  const isAgent = selectedNode?.type === "agent";
-  const isShell = selectedNode?.type === "shell";
-  const isNodeDetail = Boolean(selectedNode);
-  const runNode = selectedNode ? runNodes.find((node) => node.workflowNodeId === selectedNode.id) : undefined;
-  const title = isAgent ? selectedNode?.name ?? "Agent messages" : isShell ? selectedNode?.name ?? "Shell output" : "Run trace";
+  const runNode = selectedNode ? runGraph?.nodes.find((node) => node.workflowNodeId === selectedNode.id) : undefined;
 
   return (
-    <section className={`trace ${embedded ? "embeddedTrace" : ""}`} aria-label={isAgent ? "Agent messages" : isShell ? "Shell output" : "Run trace"}>
-      {!embedded && <TraceResizeHandle height={height} onHeightChange={onHeightChange} />}
-      <div className="traceHead">
-        <div className="sectionHead compact traceTitle">
-          {isAgent ? <IconCode /> : isShell ? <IconTerminal /> : null}
-          <h2>{title}</h2>
-          {isAgent && <Tag size="small" color="indigo" type="light">Agent</Tag>}
-          {isShell && <Tag size="small" color="teal" type="light">Shell</Tag>}
-          {selectedRunId ? <span className="chip mono">{selectedRunId}</span> : <span className="chip">No run selected</span>}
-          {runNode && <span className={`status ${statusClass(runNode.status)}`}>{runNode.status}</span>}
-        </div>
-      </div>
-
-      {isAgent && selectedNode ? (
-        <AgentNodeRunDetail node={selectedNode} runGraph={runGraph} />
-      ) : isShell && selectedNode ? (
-        <ShellNodeRunDetail nodeId={selectedNode.id} events={runGraph?.events ?? []} runNode={runNode} />
-      ) : isNodeDetail && selectedNode ? (
-        <NodeExecutionDetail node={selectedNode} runGraph={runGraph} />
+    <section className={`nodeInteraction ${embedded ? "embeddedInteraction" : ""}`} aria-label="Node interaction">
+      {selectedNode?.type === "agent" ? (
+        <AgentNodeChat
+          node={selectedNode}
+          runGraph={runGraph}
+          runNodeStatus={runNode?.status}
+          active={active}
+          error={error}
+          onSend={onAgentSend}
+          onStop={onStop}
+        />
+      ) : selectedNode?.type === "shell" ? (
+        <ShellNodeTerminal
+          node={selectedNode}
+          runGraph={runGraph}
+          runNode={runNode}
+          active={active}
+          error={error}
+          onSend={onShellSend}
+          onStop={onStop}
+        />
       ) : (
-        <RunTraceTable runGraph={runGraph} traceRows={traceRows} runNodes={runNodes} />
+        <div className="interactionEmpty">
+          <IconTerminal size="extra-large" />
+          <span>Select an Agent or Shell node to start the workflow.</span>
+        </div>
       )}
     </section>
   );
 }
 
-function TraceResizeHandle({ height, onHeightChange }: { height: number; onHeightChange: (height: number) => void }) {
-  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const pointerId = event.pointerId;
-    const startY = event.clientY;
-    const startHeight = height;
-
-    const resize = (pointerEvent: PointerEvent) => {
-      if (pointerEvent.pointerId !== pointerId) return;
-      onHeightChange(clampTraceHeight(startHeight + startY - pointerEvent.clientY));
-    };
-    const stopResize = (pointerEvent: PointerEvent) => {
-      if (pointerEvent.pointerId !== pointerId) return;
-      document.body.classList.remove("resizingTrace");
-      window.removeEventListener("pointermove", resize);
-      window.removeEventListener("pointerup", stopResize);
-      window.removeEventListener("pointercancel", stopResize);
-    };
-
-    document.body.classList.add("resizingTrace");
-    window.addEventListener("pointermove", resize);
-    window.addEventListener("pointerup", stopResize);
-    window.addEventListener("pointercancel", stopResize);
-  };
-
-  const resizeWithKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 64 : 24;
-    let nextHeight: number | undefined;
-    if (event.key === "ArrowUp") nextHeight = height + step;
-    if (event.key === "ArrowDown") nextHeight = height - step;
-    if (event.key === "Home") nextHeight = minTraceHeight;
-    if (event.key === "End") nextHeight = traceHeightBounds().max;
-    if (nextHeight === undefined) return;
-    event.preventDefault();
-    onHeightChange(clampTraceHeight(nextHeight));
-  };
-
-  return (
-    <div
-      className="traceResizeHandle"
-      role="separator"
-      aria-label="Resize run trace"
-      aria-orientation="horizontal"
-      aria-valuemin={minTraceHeight}
-      aria-valuemax={traceHeightBounds().max}
-      aria-valuenow={height}
-      tabIndex={0}
-      onPointerDown={startResize}
-      onKeyDown={resizeWithKeyboard}
-    >
-      <span aria-hidden="true" />
-    </div>
-  );
-}
-
-function RunTraceTable({
+function AgentNodeChat({
+  node,
   runGraph,
-  traceRows,
-  runNodes
+  runNodeStatus,
+  active,
+  error,
+  onSend,
+  onStop
 }: {
+  node: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
-  traceRows: RunEvent[];
-  runNodes: RunGraphSnapshot["nodes"];
+  runNodeStatus?: string;
+  active: boolean;
+  error: string;
+  onSend: (prompt: string) => Promise<void>;
+  onStop: () => Promise<void>;
 }) {
-  if (!runGraph) {
-    return <div className="traceEmpty"><span>Select a run to view its trace.</span></div>;
-  }
-  if (traceRows.length === 0) {
-    return <div className="traceEmpty"><span>No trace events for this run yet.</span></div>;
-  }
-  return (
-    <div className="traceTable">
-      <table>
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Block</th>
-            <th>Status</th>
-            <th>Observation</th>
-            <th>Tokens</th>
-          </tr>
-        </thead>
-        <tbody>
-          {traceRows.map((event) => <TraceRow key={event.id} event={event} runNodes={runNodes} />)}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function AgentNodeRunDetail({ node, runGraph }: { node: UiWorkflowGraph["nodes"][number]; runGraph: RunGraphSnapshot | null }) {
   const chats = useMemo(() => runGraph ? [...buildAgentInputDialogue(runGraph, node.id), ...buildAgentDialogue(runGraph.events, node.id)] : [], [runGraph, node.id]);
-  if (chats.length === 0) {
-    const runNode = runGraph?.nodes.find((item) => item.workflowNodeId === node.id);
-    const runError = asRecord(runGraph?.run.errorJson);
-    const didNotRun = runGraph?.run.status === "failed" && (runNode?.status === "pending" || runNode?.status === "skipped");
-    return <div className={`traceEmpty ${didNotRun ? "traceError" : ""}`}><IconCode size="extra-large" /><span>{didNotRun ? `This step did not run. ${String(runError.message ?? "The run failed before this step was scheduled.")}` : "No agent messages for this run yet."}</span></div>;
-  }
   return (
-    <div className="agentRunDetail">
-      <AIChatDialogue
-        chats={chats}
-        align="leftAlign"
-        mode="noBubble"
-        roleConfig={{
-          assistant: { name: node.name, color: "indigo" },
-          user: { name: "Input", color: "blue" },
-          system: { name: "Runtime", color: "grey" }
+    <div className="agentChat">
+      <InteractionHeader icon={<IconCode />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
+      <div className="agentMessages">
+        {chats.length > 0 ? (
+          <AIChatDialogue
+            chats={chats}
+            align="leftAlign"
+            mode="noBubble"
+            roleConfig={{
+              assistant: { name: node.name, color: "indigo" },
+              user: { name: "You", color: "blue" },
+              system: { name: "Runtime", color: "grey" }
+            }}
+            dialogueRenderConfig={{
+              renderDialogueAction: () => null,
+              renderDialogueAvatar: ({ message }) => (
+                <span className={`aiRuntimeAvatar ${message?.role ?? "assistant"}`}>
+                  {message?.role === "system" ? <IconServer /> : message?.role === "user" ? <IconUser /> : <IconCode />}
+                </span>
+              )
+            }}
+            renderDialogueContentItem={{
+              function_call: (item) => <RuntimeCallBlock kind="tool" item={asRecord(item)} />,
+              mcp_call: (item) => <RuntimeCallBlock kind="mcp" item={asRecord(item)} />
+            }}
+          />
+        ) : (
+          <div className="interactionEmpty"><IconCode size="extra-large" /><span>Send a message to start this workflow from {node.name}.</span></div>
+        )}
+      </div>
+      {error && <div className="interactionError" role="alert">{error}</div>}
+      <AIChatInput
+        className={`agentChatInput ${active ? "disabled" : ""}`}
+        keepSkillAfterSend={false}
+        placeholder={active ? "Workflow is running…" : `Message ${node.name}`}
+        generating={runNodeStatus === "running"}
+        canSend={!active}
+        showUploadButton={false}
+        showReference={false}
+        showTemplateButton={false}
+        sendHotKey="enter"
+        onContentChange={() => undefined}
+        onMessageSend={({ inputContents }) => {
+          const prompt = (inputContents ?? []).map((item) => typeof item.text === "string" ? item.text : "").join("").trim();
+          if (prompt) void onSend(prompt);
         }}
-        dialogueRenderConfig={{
-          renderDialogueAction: () => null,
-          renderDialogueAvatar: ({ message }) => (
-            <span className={`aiRuntimeAvatar ${message?.role ?? "assistant"}`}>
-              {message?.role === "system" ? <IconServer /> : message?.role === "user" ? <IconUser /> : <IconCode />}
-            </span>
-          )
-        }}
-        renderDialogueContentItem={{
-          function_call: (item) => <RuntimeCallBlock kind="tool" item={asRecord(item)} />,
-          mcp_call: (item) => <RuntimeCallBlock kind="mcp" item={asRecord(item)} />
-        }}
+        onStopGenerate={() => void onStop()}
       />
-    </div>
-  );
-}
-
-function NodeExecutionDetail({ node, runGraph }: { node: UiWorkflowGraph["nodes"][number]; runGraph: RunGraphSnapshot | null }) {
-  const executions = runGraph?.executions.filter((item) => item.workflowNodeId === node.id) ?? [];
-  if (!runGraph || executions.length === 0) return <div className="traceEmpty"><span>No execution details for this step yet.</span></div>;
-  return (
-    <div className="nodeExecutionDetail">
-      {[...executions].reverse().map((execution) => {
-        const input = runGraph.packets.find((packet) => packet.id === execution.inputPacketId);
-        const output = runGraph.packets.find((packet) => packet.id === execution.outputPacketId);
-        return (
-          <section key={execution.id} className="executionRecord">
-            <header>
-              <strong>Attempt {execution.attempt}</strong>
-              <span className={`status ${statusClass(execution.status)}`}>{execution.status}</span>
-              {execution.selectedOutlets?.map((outlet) => <span className="chip" key={outlet}>{outletLabel(outlet)}</span>)}
-              <span className="mono executionContext">{execution.branchId ? `branch ${execution.branchId}` : `scope ${execution.scopeId}`}{execution.iteration !== undefined ? ` · iteration ${execution.iteration}` : ""}</span>
-            </header>
-            <div className="executionPayloads">
-              <RuntimeValue label="Input packet" value={input?.valueJson} />
-              <RuntimeValue label="Output packet" value={output?.valueJson ?? execution.outputJson} tone={execution.status === "failed" ? "error" : undefined} />
-              <RuntimeValue label="State snapshot" value={{ before: execution.stateSnapshotId, after: execution.outputStateSnapshotId ?? execution.stateSnapshotId }} />
-            </div>
-          </section>
-        );
-      })}
     </div>
   );
 }
@@ -961,26 +815,102 @@ function RuntimeValue({ label, value, tone }: { label: string; value: unknown; t
   );
 }
 
-function ShellNodeRunDetail({
-  nodeId,
-  events,
-  runNode
+function InteractionHeader({
+  icon,
+  name,
+  kind,
+  status,
+  workflowActive,
+  onStop
 }: {
-  nodeId: string;
-  events: RunEvent[];
-  runNode?: RunGraphSnapshot["nodes"][number];
+  icon: React.ReactNode;
+  name: string;
+  kind: "Agent" | "Shell";
+  status?: string;
+  workflowActive: boolean;
+  onStop: () => Promise<void>;
 }) {
-  const output = useMemo(() => collectShellOutput(events, nodeId), [events, nodeId]);
+  const displayStatus = status ?? (workflowActive ? "starting" : "ready");
   return (
-    <div className="shellRunDetail">
-      <section className="terminalStream stdoutStream">
-        <header><span><IconTerminal /> stdout</span><span className="mono">{output.stdout.length} chars</span></header>
-        <pre>{output.stdout || "No stdout captured."}</pre>
-      </section>
-      <section className="terminalStream stderrStream">
-        <header><span><IconTerminal /> stderr</span><span className="mono">{output.stderr.length} chars</span></header>
-        <pre>{output.stderr || (runNode?.status === "running" ? "Waiting for stderr..." : "No stderr captured.")}</pre>
-      </section>
+    <header className="interactionHeader">
+      <span className="interactionIdentity">{icon}<strong>{name}</strong></span>
+      <Tag size="small" color={kind === "Agent" ? "indigo" : "teal"} type="light">{kind}</Tag>
+      <span className={`status ${statusClass(displayStatus)}`}>{displayStatus}</span>
+      {workflowActive && <button className="interactionStop" type="button" onClick={() => void onStop()}>Stop</button>}
+    </header>
+  );
+}
+
+function ShellNodeTerminal({
+  node,
+  runGraph,
+  runNode,
+  active,
+  error,
+  onSend,
+  onStop
+}: {
+  node: UiWorkflowGraph["nodes"][number];
+  runGraph: RunGraphSnapshot | null;
+  runNode?: RunGraphSnapshot["nodes"][number];
+  active: boolean;
+  error: string;
+  onSend: (commandLine: string) => Promise<void>;
+  onStop: () => Promise<void>;
+}) {
+  const [command, setCommand] = useState("");
+  const commandInputRef = useRef<HTMLInputElement>(null);
+  const transcript = useMemo(() => collectShellTranscript(runGraph?.events ?? [], node.id), [runGraph, node.id]);
+  const latestExecution = [...(runGraph?.executions ?? [])].reverse().find((execution) => execution.workflowNodeId === node.id);
+  const inputPacket = runGraph?.packets.find((packet) => packet.id === latestExecution?.inputPacketId);
+  const resolvedInput = asRecord(inputPacket?.valueJson);
+  const commandLine = String(resolvedInput.commandLine ?? "");
+  const configuredCwd = literalBindingValue(node, "/cwd");
+  const cwd = typeof resolvedInput.cwd === "string" && resolvedInput.cwd.trim()
+    ? resolvedInput.cwd.trim()
+    : typeof configuredCwd === "string" && configuredCwd.trim()
+      ? configuredCwd.trim()
+      : "~";
+  const prompt = `${cwd} %`;
+  const submit = () => {
+    const next = command.trim();
+    if (!next || active) return;
+    setCommand("");
+    void onSend(next);
+  };
+  return (
+    <div className="shellTerminal">
+      <InteractionHeader icon={<IconTerminal />} name={node.name} kind="Shell" status={runNode?.status} workflowActive={active} onStop={onStop} />
+      <div className="terminalViewport" role="log" aria-live="polite" onClick={() => commandInputRef.current?.focus()}>
+        {commandLine && <div className="terminalCommand"><span>{prompt}</span> {commandLine}</div>}
+        {transcript.length > 0 && (
+          <div className="terminalOutput">
+            {transcript.map((item) => <span key={item.id} className={item.stream === "stderr" ? "terminalErrorOutput" : ""}>{item.chunk}</span>)}
+          </div>
+        )}
+        {!active && runNode?.status === "succeeded" && <div className="terminalExit">Process exited successfully.</div>}
+        {!active && runNode?.status === "failed" && <div className="terminalExit failed">Process failed.</div>}
+        {error && <div className="terminalExit failed">{error}</div>}
+        <div className={`terminalInputLine ${active ? "disabled" : ""}`}>
+          <span title={cwd}>{prompt}</span>
+          <input
+            ref={commandInputRef}
+            aria-label={`Command for ${node.name}`}
+            autoComplete="off"
+            autoFocus
+            spellCheck={false}
+            value={command}
+            disabled={active}
+            onChange={(event) => setCommand(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -1284,184 +1214,6 @@ function WorkflowInspector({
   );
 }
 
-function RunFormDialog({
-  workflowName,
-  nodeName,
-  schema,
-  value,
-  error,
-  onChange,
-  onSelectDirectory,
-  onClose,
-  onSubmit
-}: {
-  workflowName: string;
-  nodeName: string;
-  schema: JsonSchema;
-  value: Record<string, JsonValue>;
-  error: string;
-  onChange: (value: Record<string, JsonValue>) => void;
-  onSelectDirectory: (currentPath: string) => Promise<string>;
-  onClose: () => void;
-  onSubmit: () => void;
-}) {
-  const properties = asRecord(schema.properties);
-  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
-  const fields = Object.entries(properties);
-  const complete = [...required].every((name) => value[name] !== undefined && value[name] !== "");
-  const update = (name: string, next: JsonValue | undefined) => {
-    const payload = { ...value };
-    if (next === undefined || next === "") delete payload[name];
-    else payload[name] = next;
-    onChange(payload);
-  };
-
-  return (
-    <div className="modalBlanket" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="runFormDialog" role="dialog" aria-modal="true" aria-labelledby="run-form-title">
-        <header className="modalHeader">
-          <div><h2 id="run-form-title">Run {nodeName}</h2><p>{workflowName} will start from this node.</p></div>
-          <button className="iconButton" title="Close" aria-label="Close run form" onClick={onClose}><IconClose /></button>
-        </header>
-        <div className="runFormFields">
-          {fields.length === 0 && <p className="runFormEmpty">This node does not require any input.</p>}
-          {fields.map(([name, definition]) => (
-            <RunFormField
-              key={name}
-              name={name}
-              definition={asRecord(definition)}
-              required={required.has(name)}
-              value={value[name]}
-              onChange={(next) => update(name, next)}
-              onSelectDirectory={onSelectDirectory}
-            />
-          ))}
-          {error && <div className="runFormError" role="alert">{error}</div>}
-        </div>
-        <footer className="modalActions">
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!complete} onClick={onSubmit}>Start run</button>
-        </footer>
-      </section>
-    </div>
-  );
-}
-
-function RunFormField({
-  name,
-  definition,
-  required,
-  value,
-  onChange,
-  onSelectDirectory
-}: {
-  name: string;
-  definition: Record<string, unknown>;
-  required: boolean;
-  value: JsonValue | undefined;
-  onChange: (value: JsonValue | undefined) => void;
-  onSelectDirectory: (currentPath: string) => Promise<string>;
-}) {
-  const type = String(definition.type ?? "string");
-  const label = name;
-  const description = typeof definition.description === "string" ? definition.description : "";
-  const pathLike = type === "string" && /(path|directory|folder|workspace|repository|repo|cwd)/i.test(name);
-  const choices = Array.isArray(definition.enum) ? definition.enum.filter(isJsonValue) : [];
-  return (
-    <div className="runFormField">
-      <span className="runFieldLabel">{label}{required && <b aria-label="required">Required</b>}</span>
-      {description && <small>{description}</small>}
-      {choices.length ? (
-        <select aria-label={label} value={value === undefined ? "" : String(value)} onChange={(event) => onChange(choices.find((item) => String(item) === event.target.value))}>
-          <option value="" disabled>Select {label.toLowerCase()}</option>
-          {choices.map((choice) => <option key={String(choice)} value={String(choice)}>{String(choice)}</option>)}
-        </select>
-      ) : type === "boolean" ? (
-        <label className="checkLine"><input aria-label={label} type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />Enabled</label>
-      ) : type === "number" || type === "integer" ? (
-        <input aria-label={label} type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
-      ) : type === "object" || type === "array" ? (
-        <RunJsonInput value={value ?? (type === "array" ? [] : {})} onChange={onChange} />
-      ) : pathLike ? (
-        <span className="pathPicker">
-          <input aria-label={label} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />
-          <button type="button" className="iconButton" title="Select directory" aria-label={`Select ${label}`} onClick={() => void onSelectDirectory(typeof value === "string" ? value : "").then((path) => path && onChange(path))}><IconFolderOpen /></button>
-        </span>
-      ) : (
-        <textarea aria-label={label} rows={name.toLowerCase().includes("task") || name.toLowerCase().includes("prompt") ? 4 : 2} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />
-      )}
-    </div>
-  );
-}
-
-function RunJsonInput({ value, onChange }: { value: JsonValue; onChange: (value: JsonValue | undefined) => void }) {
-  const [text, setText] = useState(() => JSON.stringify(value, null, 2));
-  const [invalid, setInvalid] = useState(false);
-  return <><textarea className={`mono ${invalid ? "invalid" : ""}`} rows={5} value={text} onChange={(event) => {
-    setText(event.target.value);
-    try {
-      const next = JSON.parse(event.target.value);
-      if (!isJsonValue(next)) throw new Error("Value must be JSON.");
-      setInvalid(false);
-      onChange(next);
-    } catch { setInvalid(true); }
-  }} />{invalid && <small className="errorText">Enter valid JSON.</small>}</>;
-}
-
-function RunControlToast({
-  run,
-  selectedNodeId,
-  canRun,
-  onRun,
-  onStep,
-  onRetry,
-  onStop
-}: {
-  run: RunRecord | undefined;
-  selectedNodeId: string;
-  canRun: boolean;
-  onRun: () => void;
-  onStep: () => void;
-  onRetry: () => void;
-  onStop: () => void;
-}) {
-  const isActive = run?.status === "running" || run?.status === "preparing" || run?.status === "waiting";
-  return (
-    <div className="runControlToast" aria-label="Run controls">
-      <button className="controlButton primaryControl" title={canRun ? "Run from selected node" : "Select an Agent or Shell node"} onClick={onRun} disabled={!canRun}>
-        Run
-      </button>
-      <button className="controlButton" title="Resume from selected node" onClick={onStep} disabled={!run || !selectedNodeId}>
-        Step
-      </button>
-      <button className="controlButton" title="Retry selected node" onClick={onRetry} disabled={!run || !selectedNodeId}>
-        Retry
-      </button>
-      <button className="controlButton stopControl" title="Stop current run" onClick={onStop} disabled={!isActive}>
-        Stop
-      </button>
-      <span className={`status ${statusClass(run?.status)}`}>{run?.status ?? "idle"}</span>
-    </div>
-  );
-}
-
-function TraceRow({ event, runNodes }: { event: RunEvent; runNodes: RunGraphSnapshot["nodes"] }) {
-  const node = runNodes.find((item) => item.workflowNodeId === event.nodeId);
-  return (
-    <tr>
-      <td className="mono">{new Date(event.createdAt).toISOString().slice(14, 23)}</td>
-      <td>
-        <strong>{node?.name ?? event.nodeId ?? "Run"}</strong>
-      </td>
-      <td>
-        <span className={`status ${statusClass(node?.status)}`}>{node?.status ?? event.type}</span>
-      </td>
-      <td>{event.type}</td>
-      <td className="mono">{event.sequence}</td>
-    </tr>
-  );
-}
-
 function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number]["io"] {
   const objectSchema = { type: "object", additionalProperties: true };
   if (type === "agent") return {
@@ -1485,7 +1237,7 @@ function createNodeIo(type: WorkflowNodeType): UiWorkflowGraph["nodes"][number][
     outputSchema: {}
   };
   if (type === "shell") return {
-    inputSchema: { type: "object", properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, required: ["command"], additionalProperties: true },
+    inputSchema: { type: "object", properties: { command: { type: "string" }, commandLine: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, required: ["command"], additionalProperties: true },
     bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
     outputSchema: { type: "object", properties: { exitCode: { type: ["integer", "null"] }, processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] }, stdout: { type: "string" }, stderr: { type: "string" } }, required: ["exitCode", "processStatus", "stdout", "stderr"], additionalProperties: false }
   };
@@ -1521,23 +1273,6 @@ function humanizeFieldName(value: string) {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-function readStoredTraceHeight() {
-  const stored = Number(window.localStorage.getItem(traceHeightStorageKey));
-  return clampTraceHeight(Number.isFinite(stored) && stored > 0 ? stored : defaultTraceHeight);
-}
-
-function traceHeightBounds() {
-  return {
-    min: minTraceHeight,
-    max: Math.max(minTraceHeight, window.innerHeight - appHeaderHeight - minCanvasHeight)
-  };
-}
-
-function clampTraceHeight(height: number) {
-  const bounds = traceHeightBounds();
-  return Math.min(bounds.max, Math.max(bounds.min, Math.round(height)));
 }
 
 function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
@@ -1612,6 +1347,10 @@ function statusClass(status?: string) {
 
 function isRunnableNode(node: UiWorkflowGraph["nodes"][number] | undefined): node is UiWorkflowGraph["nodes"][number] {
   return node?.type === "agent" || node?.type === "shell";
+}
+
+function isActiveRun(run: RunRecord | undefined) {
+  return run?.status === "created" || run?.status === "preparing" || run?.status === "running" || run?.status === "waiting";
 }
 
 function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDetection[]) {
