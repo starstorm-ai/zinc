@@ -88,11 +88,17 @@ button.primary:hover {
   background: var(--bg-sunken);
 }
 
+.app.cardApp {
+  grid-template-rows: 68px minmax(0, 1fr);
+  background: #f2f3ef;
+}
+
 .topbar {
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
+  gap: 18px;
   padding: 0 18px;
 }
 
@@ -120,6 +126,219 @@ button.primary:hover {
   place-items: center;
   font-weight: 700;
   box-shadow: var(--shadow-raised);
+}
+
+.workflowViewSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-sunken);
+}
+
+.workflowViewSwitch button {
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-subtlest);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.workflowViewSwitch button.active {
+  background: var(--bg);
+  color: var(--brand);
+  box-shadow: var(--shadow-raised);
+}
+
+.cardTopbar {
+  gap: 20px;
+  padding: 0 24px;
+  border-bottom-color: #dfe2dc;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 1px 0 rgba(26, 31, 27, 0.025);
+}
+
+.cardTopbarMeta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid #eceee9;
+  border-radius: 10px;
+  background: #fafbf8;
+  color: #7c817d;
+  font-size: 10px;
+}
+
+.cardTopbarMeta > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.cardTopbarMeta strong {
+  color: #292d29;
+  font-size: 14px;
+}
+
+.cardTopbarMeta > i {
+  width: 1px;
+  height: 16px;
+  background: #e1e4de;
+}
+
+.cardTopbarMeta .savedState {
+  gap: 6px;
+}
+
+.savedState i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22a447;
+  box-shadow: 0 0 0 3px #e6f5ea;
+}
+
+.cardEditorLayout {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: 44px minmax(260px, 1fr) 260px;
+  grid-template-areas:
+    "tabs tabs"
+    "workspace inspector"
+    "agent inspector";
+  overflow: hidden;
+  border-top: 1px solid #eceee9;
+}
+
+.workflowTabs {
+  grid-area: tabs;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 6px 12px 0;
+  border-bottom: 1px solid #dfe2dc;
+  background: #e9ebe6;
+}
+
+.workflowTabList {
+  display: flex;
+  align-items: end;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workflowTabList::-webkit-scrollbar {
+  display: none;
+}
+
+.workflowTab {
+  position: relative;
+  flex: 0 1 220px;
+  min-width: 130px;
+  max-width: 240px;
+  height: 38px;
+  min-height: 38px;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 0 9px 0 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  background: transparent;
+  color: #717771;
+}
+
+.workflowTab:hover {
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.workflowTab.active {
+  border-color: #dfe2dc;
+  background: #fff;
+  color: #292d29;
+  box-shadow: 0 -2px 8px rgba(30, 36, 31, 0.035);
+}
+
+.workflowTab strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflowTabDot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #aeb3ad;
+}
+
+.workflowTab.active .workflowTabDot {
+  background: #22a447;
+  box-shadow: 0 0 0 3px #e6f5ea;
+}
+
+.workflowTab i {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  border-radius: 50%;
+  font-style: normal;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.workflowTab i:hover {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.workflowTabAdd {
+  width: 34px;
+  height: 32px;
+  min-height: 32px;
+  margin: 0 0 3px 2px;
+  padding: 0;
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.48);
+  color: #646b65;
+  font-size: 18px;
+}
+
+.workflowTabHint {
+  flex: 0 0 auto;
+  padding: 0 4px 10px 16px;
+  color: #8c918c;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cardWorkspacePanel {
+  grid-area: workspace;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #f4f5f1;
 }
 
 .layout {
@@ -155,6 +374,710 @@ button.primary:hover {
   inset: 0;
   min-width: 0;
   min-height: 0;
+}
+
+.cardComposer {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background:
+    radial-gradient(circle at 12% 12%, rgba(33, 110, 78, 0.055), transparent 24%),
+    var(--bg-sunken);
+}
+
+.cardComposerScroll {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #f4f5f1;
+}
+
+.cardFlowFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 22px;
+  background:
+    radial-gradient(circle at 0 0, rgba(34, 164, 71, 0.045), transparent 25%),
+    #fafbf8;
+}
+
+.cardWorkflowForest {
+  display: grid;
+  gap: clamp(6px, 1vw, 14px);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cardWorkflowSubtree {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(6px, 1vw, 14px);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cardWorkflowSubtree.children-0 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cardBranchChildren {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(6px, 1vw, 14px);
+  min-width: 0;
+  min-height: 100%;
+}
+
+.cardBranchGroup {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  gap: clamp(6px, 1vw, 14px);
+}
+
+.cardWorkflowSubtree:has(.cardAddMenu),
+.cardBranchChildren:has(.cardAddMenu),
+.cardBranchGroup:has(.cardAddMenu) {
+  z-index: 100;
+}
+
+.composerNodeCard:has(.cardAddMenu) {
+  z-index: 200;
+}
+
+.composerNodeCard {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: visible;
+  border: 1px solid #d9dcd6;
+  border-radius: 15px;
+  background: var(--bg);
+  box-shadow:
+    0 8px 22px rgba(30, 36, 31, 0.06),
+    0 1px 2px rgba(30, 36, 31, 0.05);
+  cursor: pointer;
+  container-name: composer-card;
+  container-type: size;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.composerNodeCard:hover {
+  transform: translateY(-1px);
+  border-color: #b8bdb6;
+  box-shadow:
+    0 12px 28px rgba(30, 36, 31, 0.09),
+    0 2px 4px rgba(30, 36, 31, 0.05);
+}
+
+.composerNodeCard.selected {
+  border-color: var(--brand);
+  box-shadow:
+    0 0 0 3px var(--brand-subtler),
+    0 14px 32px rgba(30, 36, 31, 0.1);
+}
+
+.cardIncomingRail {
+  flex: 0 0 8px;
+  width: 8px;
+  min-height: 100%;
+  border-radius: 14px 0 0 14px;
+  background: #59605a;
+}
+
+.cardIncomingRail.success {
+  background: #22a447;
+}
+
+.cardIncomingRail.failure {
+  background: #ef4444;
+}
+
+.composerNodeBody {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 17px 25px 14px 16px;
+}
+
+.composerNodeMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.composerNodeIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.composerNodeIcon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.composerNodeIcon.detailed {
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+}
+
+.composerNodeIcon.detailed svg {
+  width: 24px;
+  height: 24px;
+}
+
+.composerNodeIcon.blue {
+  color: var(--brand);
+  background: var(--brand-subtle);
+  border-color: var(--brand-subtler);
+}
+
+.composerNodeIcon.green {
+  color: var(--green);
+  background: var(--green-bg);
+  border-color: #7ee2b8;
+}
+
+.composerNodeIcon.orange {
+  color: var(--orange);
+  background: var(--orange-bg);
+  border-color: #fbc828;
+}
+
+.composerNodeIcon.purple {
+  color: var(--purple);
+  background: var(--purple-bg);
+  border-color: #d8a0f7;
+}
+
+.composerNodeIcon.teal {
+  color: var(--teal);
+  background: var(--teal-bg);
+  border-color: #9dd9ee;
+}
+
+.composerNodeCopy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.composerNodeEyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 18px;
+  margin-bottom: 3px;
+  color: #7a807b;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.composerNodeStatus {
+  min-height: 18px;
+  padding: 2px 6px;
+  font-size: 8px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.composerNodeCopy h3 {
+  margin: 0;
+  overflow: hidden;
+  color: #252925;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composerNodeCopy p {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: #777c77;
+  font-size: 10px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.composerNodeBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.composerNodeBadge {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 3px 7px;
+  border: 1px solid #e1e4de;
+  border-radius: 999px;
+  background: #f5f6f3;
+  color: #626862;
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composerNodeFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #eff0ed;
+}
+
+.composerNodeId {
+  min-width: 0;
+  overflow: hidden;
+  color: #9a9f9a;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardDeleteButton {
+  position: absolute;
+  z-index: 5;
+  top: -7px;
+  right: -7px;
+  width: 21px;
+  height: 21px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-subtlest);
+  box-shadow: var(--shadow-raised);
+}
+
+.cardDeleteButton:hover {
+  border-color: #fd9891;
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.cardBranchRail {
+  position: absolute;
+  z-index: 4;
+  top: -1px;
+  right: -1px;
+  bottom: -1px;
+  display: grid;
+  width: 8px;
+  overflow: visible;
+}
+
+.cardBranchAction {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #59605a;
+  color: #fff;
+}
+
+.cardBranchAction:first-child {
+  border-radius: 0 14px 0 0;
+}
+
+.cardBranchAction:last-child {
+  border-radius: 0 0 14px 0;
+}
+
+.cardBranchAction:only-child {
+  border-radius: 0 14px 14px 0;
+}
+
+.cardBranchAction.success {
+  background: #22a447;
+}
+
+.cardBranchAction.failure {
+  background: #ef4444;
+}
+
+.cardBranchAction.active {
+  filter: brightness(0.78);
+  box-shadow: 0 0 0 3px rgba(24, 104, 219, 0.18);
+}
+
+.cardBranchAction > span {
+  opacity: 0;
+  font-size: 13px;
+  font-weight: 700;
+  transition: opacity 140ms ease;
+}
+
+.cardBranchAction:hover > span,
+.cardBranchAction:focus-visible > span,
+.cardBranchAction.active > span {
+  opacity: 1;
+}
+
+.cardBranchAction small {
+  position: absolute;
+  z-index: 20;
+  top: 50%;
+  left: calc(100% + 8px);
+  width: max-content;
+  max-width: 140px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #252925;
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(4px, -50%);
+  font-size: 9px;
+  font-weight: 600;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.cardBranchAction:hover small,
+.cardBranchAction:focus-visible small {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+@container composer-card (max-width: 300px) {
+  .composerNodeBody {
+    padding: 14px 20px 13px 14px;
+  }
+
+  .composerNodeMain {
+    gap: 9px;
+  }
+
+  .composerNodeMain .composerNodeIcon {
+    width: 31px;
+    height: 31px;
+    border-radius: 9px;
+    font-size: 15px;
+  }
+
+  .composerNodeCopy h3 {
+    font-size: 11px;
+  }
+
+  .composerNodeCopy p {
+    font-size: 9px;
+    -webkit-line-clamp: 2;
+  }
+
+}
+
+@container composer-card (max-width: 220px) {
+  .composerNodeBody {
+    padding: 11px 17px 10px 11px;
+  }
+
+  .composerNodeMain .composerNodeIcon {
+    width: 27px;
+    height: 27px;
+    font-size: 13px;
+  }
+
+  .composerNodeEyebrow {
+    margin-bottom: 2px;
+    font-size: 7px;
+    letter-spacing: 0.04em;
+  }
+
+  .composerNodeCopy h3 {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 10px;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .composerNodeCopy p,
+  .composerNodeBadges,
+  .composerNodeFooter {
+    display: none;
+  }
+
+  .composerNodeStatus {
+    padding: 2px 4px;
+    font-size: 7px;
+  }
+}
+
+@container composer-card (max-width: 150px) {
+  .composerNodeMain .composerNodeIcon {
+    display: none;
+  }
+
+  .composerNodeCopy h3 {
+    font-size: 9px;
+  }
+
+  .composerNodeEyebrow > span:first-child {
+    display: none;
+  }
+}
+
+@container composer-card (max-height: 150px) {
+  .composerNodeBody {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  .composerNodeCopy p,
+  .composerNodeBadges,
+  .composerNodeFooter {
+    display: none;
+  }
+}
+
+@container composer-card (max-height: 90px) {
+  .composerNodeMain .composerNodeIcon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    font-size: 12px;
+  }
+
+  .composerNodeEyebrow {
+    display: none;
+  }
+
+  .composerNodeCopy h3 {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 9px;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .cardDeleteButton {
+    top: -4px;
+    right: -4px;
+    width: 16px;
+    height: 16px;
+    font-size: 11px;
+  }
+}
+
+.cardAddMenu {
+  position: absolute;
+  z-index: 40;
+  top: 24px;
+  right: 18px;
+  width: 282px;
+  overflow: hidden;
+  border: 1px solid #d7dbd4;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(30, 36, 31, 0.16);
+  cursor: default;
+}
+
+.cardAddMenu.success {
+  border-top: 3px solid #22a447;
+}
+
+.cardAddMenu.failure {
+  border-top: 3px solid #ef4444;
+}
+
+.cardAddMenu > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 7px 13px;
+  border-bottom: 1px solid #eceeea;
+  color: #626862;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cardAddMenu > header button {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+}
+
+.cardAddMenuGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 9px;
+}
+
+.cardAddMenuGrid > button {
+  min-width: 0;
+  min-height: 52px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-color: #e5e8e1;
+  background: #fafbf8;
+}
+
+.cardAddMenuGrid > button:hover:not(:disabled) {
+  border-color: #c8cec5;
+  background: #f2f5ef;
+}
+
+.cardAddMenuGrid .composerNodeIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.cardAddMenuGrid strong {
+  min-width: 0;
+  overflow: hidden;
+  color: #3f4540;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardTopbar > .runControlToast {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  padding: 4px;
+  border-color: #e1e4de;
+  border-radius: 9px;
+  background: #fafbf8;
+  box-shadow: none;
+  transform: none;
+}
+
+.cardTopbar > .runControlToast .controlButton {
+  min-width: 48px;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 10px;
+}
+
+.cardTopbar > .runControlToast .status {
+  min-height: 20px;
+  padding: 0 7px;
+  font-size: 9px;
+}
+
+.cardInspectorPanel {
+  grid-area: inspector;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  border-left: 1px solid #dfe2dc;
+  background: #fff;
+  box-shadow: -7px 0 28px rgba(33, 38, 34, 0.025);
+  scrollbar-width: thin;
+}
+
+.cardInspectorPanel > .sectionHead {
+  position: sticky;
+  z-index: 4;
+  top: -20px;
+  margin: -20px -20px 12px;
+  padding: 20px 20px 14px;
+  border-bottom: 1px solid #eceeea;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(12px);
+}
+
+.cardAgentPanel {
+  grid-area: agent;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid #dfe2dc;
+  background: #fff;
+}
+
+.cardAgentPanel .embeddedTrace {
+  width: 100%;
+  height: 100%;
+  border-top: 0;
+  background: #fff;
+}
+
+.embeddedTrace .traceHead {
+  min-height: 46px;
+  padding: 7px 20px;
+  background: #fafbf8;
+}
+
+.embeddedTrace .traceEmpty {
+  background:
+    linear-gradient(#ffffffdd, #ffffffdd),
+    radial-gradient(circle at 10% 20%, #e6f5ea, transparent 32%);
+}
+
+.dangerButton {
+  border-color: #fd9891;
+  background: var(--red-bg);
+  color: var(--red);
+  font-weight: 650;
 }
 
 .react-flow {
@@ -1708,6 +2631,11 @@ td strong {
     width: 520px;
     min-width: 0;
   }
+
+  .cardEditorLayout {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+
 }
 
 @media (max-width: 860px) {
@@ -1718,6 +2646,37 @@ td strong {
   .app {
     min-height: 100vh;
     height: auto;
+  }
+
+  .app.cardApp {
+    height: 100vh;
+    min-height: 720px;
+  }
+
+  .cardTopbarMeta,
+  .workflowTabHint {
+    display: none;
+  }
+
+  .cardEditorLayout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: 44px minmax(300px, 1fr) 240px;
+  }
+
+  .cardInspectorPanel {
+    padding: 14px;
+  }
+
+  .cardInspectorPanel > .sectionHead {
+    top: -14px;
+    margin: -14px -14px 12px;
+    padding: 14px;
+  }
+
+  .cardTopbar > .runControlToast .controlButton {
+    min-width: 40px;
+    padding-right: 6px;
+    padding-left: 6px;
   }
 
   .layout {

@@ -35,6 +35,7 @@ import type {
 } from "../shared/types";
 import { buildAgentDialogue, buildAgentInputDialogue, collectShellOutput, formatRuntimeValue } from "./run-trace-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
+import { WorkflowCardComposer } from "./workflow-card-composer";
 import "./styles.css";
 
 type AgentDetection = { profile: AgentProfile; installed: boolean; modes: string[] };
@@ -59,6 +60,8 @@ const defaultTraceHeight = 184;
 const minTraceHeight = 144;
 const minCanvasHeight = 260;
 const appHeaderHeight = 48;
+const workflowViewStorageKey = "any-harness.workflow-view";
+type WorkflowViewMode = "canvas" | "cards";
 
 type NodeTemplate = { type: WorkflowNodeType; name: string; description: string; config: Record<string, unknown>; disabled?: boolean };
 
@@ -108,6 +111,9 @@ function App() {
   const [runError, setRunError] = useState("");
   const [dslText, setDslText] = useState("");
   const [traceHeight, setTraceHeight] = useState(readStoredTraceHeight);
+  const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
+    window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
+  );
   const inspectorRef = useRef<HTMLElement>(null);
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
@@ -124,6 +130,10 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem(traceHeightStorageKey, String(traceHeight));
   }, [traceHeight]);
+
+  useEffect(() => {
+    window.localStorage.setItem(workflowViewStorageKey, viewMode);
+  }, [viewMode]);
 
   useEffect(() => {
     inspectorRef.current?.scrollTo({ top: 0 });
@@ -306,9 +316,11 @@ function App() {
     });
   }
 
-  function addWorkflowNode(template: NodeTemplate) {
+  function addWorkflowNode(template: NodeTemplate, connection?: { sourceId: string; outlet: string }) {
     if (!graph || template.disabled) return;
     const id = `${template.type}_${Date.now().toString(36)}`;
+    const source = connection ? graph.nodes.find((node) => node.id === connection.sourceId) : undefined;
+    const outgoingCount = source ? graph.edges.filter((edge) => edge.from === source.id).length : 0;
     const column = graph.nodes.length % 3;
     const row = Math.floor(graph.nodes.length / 3);
     const node = {
@@ -317,10 +329,20 @@ function App() {
       name: template.name,
       config: structuredClone(template.config),
       io: createNodeIo(template.type),
-      x: 72 + column * 292,
-      y: 108 + row * 176
+      x: source ? source.x + 292 : 72 + column * 292,
+      y: source ? source.y + outgoingCount * 176 : 108 + row * 176
     };
-    setGraph({ ...graph, nodes: [...graph.nodes, node] });
+    const edge = connection ? {
+      id: `e_${connection.sourceId}_${id}_${Date.now().toString(36)}`,
+      from: connection.sourceId,
+      to: id,
+      outlet: connection.outlet
+    } : undefined;
+    setGraph({
+      ...graph,
+      nodes: [...graph.nodes, node],
+      edges: edge ? [...graph.edges, edge] : graph.edges
+    });
     setSelectedNodeId(id);
     setSelectedNodeIds([id]);
     setSelectedEdgeId("");
@@ -382,133 +404,241 @@ function App() {
     setGraph({ ...graph, edges: graph.edges.map((edge) => (edge.id === selectedEdge.id ? { ...edge, outlet: outlet || "default" } : edge)) });
   }
 
+  function deleteSelectedEdge() {
+    if (!graph || !selectedEdge) return;
+    setGraph({ ...graph, edges: graph.edges.filter((edge) => edge.id !== selectedEdge.id) });
+    setSelectedEdgeId("");
+  }
+
+  const inspectorContent = (
+    <>
+      <div className="sectionHead">
+        <h2>{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</h2>
+        <span className={`status ${validation ? (validation.ok ? "pass" : "stop") : "ready"}`}>{validation ? (validation.ok ? "valid" : "needs review") : "not validated"}</span>
+      </div>
+
+      {selectedNode ? (
+        <NodeInspectorV03
+          node={selectedNode}
+          graph={graph}
+          runGraph={runGraph}
+          agents={agents}
+          onPatch={updateSelectedNode}
+          onConfigPatch={updateSelectedNodeConfig}
+        />
+      ) : selectedEdge ? (
+        <div className="fieldStack">
+          <label>
+            Edge outlet
+            <select value={selectedEdge.outlet ?? "default"} onChange={(event) => updateSelectedEdgeOutlet(event.target.value)}>
+              <option value="default">default</option>
+              <option value="success">success</option>
+              <option value="failure">failure</option>
+              <option value="true">true</option>
+              <option value="false">false</option>
+              <option value="body">body</option>
+              <option value="done">done</option>
+              <option value="approved">approved</option>
+              <option value="rejected">rejected</option>
+            </select>
+          </label>
+          <button className="dangerButton" type="button" onClick={deleteSelectedEdge}>Delete connection</button>
+        </div>
+      ) : (
+        <WorkflowInspector
+          workflow={selectedWorkflow}
+          graph={graph}
+          validation={validation}
+          dslText={dslText}
+          onMeta={updateWorkflowMeta}
+          onSave={saveDraft}
+          onValidate={validateDraft}
+          onPublish={publishDraft}
+          onExportDsl={exportDraftDsl}
+          onImportDsl={importWorkflowDsl}
+        />
+      )}
+    </>
+  );
+
   return (
-    <main className="app">
-      <header className="topbar">
+    <main className={`app ${viewMode === "cards" ? "cardApp" : ""}`}>
+      <header className={`topbar ${viewMode === "cards" ? "cardTopbar" : ""}`}>
         <div className="brand">
           <div className="mark">A</div>
           <strong>any harness</strong>
         </div>
+        <div className="workflowViewSwitch" role="tablist" aria-label="Workflow editor view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "canvas"}
+            className={viewMode === "canvas" ? "active" : ""}
+            onClick={() => setViewMode("canvas")}
+          >
+            Canvas
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "cards"}
+            className={viewMode === "cards" ? "active" : ""}
+            onClick={() => setViewMode("cards")}
+          >
+            Cards
+          </button>
+        </div>
+        {viewMode === "cards" && (
+          <>
+            <div className="cardTopbarMeta">
+              <span><strong>{graph?.nodes.length ?? 0}</strong> nodes</span>
+              <i />
+              <span><strong>{graph?.edges.length ?? 0}</strong> routes</span>
+              <span className="savedState"><i />local draft</span>
+            </div>
+            <RunControlToast
+              run={selectedRun}
+              selectedNodeId={selectedNodeId}
+              onRun={openRunDialog}
+              onStep={stepFromSelection}
+              onRetry={retrySelection}
+              onStop={stopRun}
+            />
+          </>
+        )}
       </header>
 
-      <section className="layout" style={{ "--trace-height": `${traceHeight}px` } as React.CSSProperties}>
-        <section className="canvas" aria-label="Flow canvas">
-          <WorkflowCanvas
-            graph={graph}
-            selectedNodeId={selectedNodeId}
-            selectedNodeIds={selectedNodeIds}
-            runGraph={runGraph}
-            agents={agents}
-            onSelectNode={(id, ids = [id].filter(Boolean)) => {
-              setSelectedNodeId(id);
-              setSelectedNodeIds(ids);
-              setSelectedEdgeId("");
-            }}
-            onSelectEdge={(id) => {
-              setSelectedEdgeId(id);
-              setSelectedNodeId("");
-              setSelectedNodeIds([]);
-            }}
-            onGraphChange={setGraph}
-            onDeleteNode={deleteNodeById}
-          />
+      {viewMode === "canvas" ? (
+        <section className="layout" style={{ "--trace-height": `${traceHeight}px` } as React.CSSProperties}>
+          <section className="canvas" aria-label="Flow canvas">
+            <WorkflowCanvas
+              graph={graph}
+              selectedNodeId={selectedNodeId}
+              selectedNodeIds={selectedNodeIds}
+              runGraph={runGraph}
+              agents={agents}
+              onSelectNode={(id, ids = [id].filter(Boolean)) => {
+                setSelectedNodeId(id);
+                setSelectedNodeIds(ids);
+                setSelectedEdgeId("");
+              }}
+              onSelectEdge={(id) => {
+                setSelectedEdgeId(id);
+                setSelectedNodeId("");
+                setSelectedNodeIds([]);
+              }}
+              onGraphChange={setGraph}
+              onDeleteNode={deleteNodeById}
+            />
 
-          <RunControlToast
-            run={selectedRun}
-            selectedNodeId={selectedNodeId}
-            onRun={openRunDialog}
-            onStep={stepFromSelection}
-            onRetry={retrySelection}
-            onStop={stopRun}
-          />
+            <RunControlToast
+              run={selectedRun}
+              selectedNodeId={selectedNodeId}
+              onRun={openRunDialog}
+              onStep={stepFromSelection}
+              onRetry={retrySelection}
+              onStop={stopRun}
+            />
 
-          <div className="workflowCards" aria-label="Workflow list">
-            <div className="workflowCardList">
-              <button className="workflowCard workflowCardAdd" onClick={createWorkflow} title="New workflow">
-                <span>+</span>
-              </button>
-              {workflows.map((workflow) => (
-                <button key={workflow.id} className={`workflowCard ${workflow.id === selectedWorkflowId ? "selected" : ""}`} onClick={() => selectWorkflow(workflow)}>
-                  <span
-                    className="workflowDeleteBubble"
-                    title="Delete workflow"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void deleteWorkflowById(workflow.id);
-                    }}
-                  >
-                    ×
-                  </span>
-                  <strong>{workflow.name}</strong>
+            <div className="workflowCards" aria-label="Workflow list">
+              <div className="workflowCardList">
+                <button className="workflowCard workflowCardAdd" onClick={createWorkflow} title="New workflow">
+                  <span>+</span>
+                </button>
+                {workflows.map((workflow) => (
+                  <button key={workflow.id} className={`workflowCard ${workflow.id === selectedWorkflowId ? "selected" : ""}`} onClick={() => selectWorkflow(workflow)}>
+                    <span
+                      className="workflowDeleteBubble"
+                      title="Delete workflow"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void deleteWorkflowById(workflow.id);
+                      }}
+                    >
+                      ×
+                    </span>
+                    <strong>{workflow.name}</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="nodeDock">
+              {nodeTemplates.map((template) => (
+                <button key={template.type} className="dockButton" disabled={template.disabled} title={template.disabled ? `${labelForType(template.type)} node is unavailable` : `Add ${labelForType(template.type)} node`} onClick={() => addWorkflowNode(template)}>
+                  <span className={`glyph ${colorForType(template.type)}`}>{symbolForType(template.type)}</span>
+                  <strong>{labelForType(template.type)}</strong>
                 </button>
               ))}
             </div>
-          </div>
+          </section>
 
-          <div className="nodeDock">
-            {nodeTemplates.map((template) => (
-              <button key={template.type} className="dockButton" disabled={template.disabled} title={template.disabled ? `${labelForType(template.type)} node is unavailable` : `Add ${labelForType(template.type)} node`} onClick={() => addWorkflowNode(template)}>
-                <span className={`glyph ${colorForType(template.type)}`}>{symbolForType(template.type)}</span>
-                <strong>{labelForType(template.type)}</strong>
-              </button>
-            ))}
+          <aside ref={inspectorRef} className="inspectorPanel" aria-label="Node inspector">
+            {inspectorContent}
+          </aside>
+
+          <RunTracePanel
+            selectedNode={selectedNode}
+            runGraph={runGraph}
+            selectedRunId={selectedRunId}
+            traceRows={traceRows}
+            runNodes={runNodes}
+            height={traceHeight}
+            onHeightChange={setTraceHeight}
+          />
+        </section>
+      ) : (
+        <section className="cardEditorLayout">
+          <WorkflowTabs
+            workflows={workflows}
+            selectedId={selectedWorkflowId}
+            onSelect={(workflow) => void selectWorkflow(workflow)}
+            onCreate={() => void createWorkflow()}
+            onDelete={(workflowId) => void deleteWorkflowById(workflowId)}
+          />
+          <section className="cardWorkspacePanel" aria-label="Card workflow composer">
+            <WorkflowCardComposer
+              graph={graph}
+              selectedNodeId={selectedNodeId}
+              runGraph={runGraph}
+              nodeTypes={nodeTemplates}
+              agentProfiles={agents.map((agent) => agent.profile)}
+              onSelectNode={(id) => {
+                setSelectedNodeId(id);
+                setSelectedNodeIds(id ? [id] : []);
+                if (id) setSelectedEdgeId("");
+              }}
+              onSelectEdge={(id) => {
+                setSelectedEdgeId(id);
+                if (id) {
+                  setSelectedNodeId("");
+                  setSelectedNodeIds([]);
+                }
+              }}
+              onDeleteNode={deleteNodeById}
+              onCreateNode={(sourceId, outlet, type) => {
+                const template = nodeTemplates.find((item) => item.type === type);
+                if (template) addWorkflowNode(template, { sourceId, outlet });
+              }}
+            />
+          </section>
+          <aside ref={inspectorRef} className="cardInspectorPanel" aria-label="Node inspector">
+            {inspectorContent}
+          </aside>
+          <div className="cardAgentPanel">
+            <RunTracePanel
+              selectedNode={selectedNode}
+              runGraph={runGraph}
+              selectedRunId={selectedRunId}
+              traceRows={traceRows}
+              runNodes={runNodes}
+              height={traceHeight}
+              onHeightChange={setTraceHeight}
+              embedded
+            />
           </div>
         </section>
-
-        <aside ref={inspectorRef} className="inspectorPanel" aria-label="Node inspector">
-          <div className="sectionHead">
-            <h2>{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</h2>
-            <span className={`status ${validation ? (validation.ok ? "pass" : "stop") : "ready"}`}>{validation ? (validation.ok ? "valid" : "needs review") : "not validated"}</span>
-          </div>
-
-          {selectedNode ? (
-            <NodeInspectorV03
-              node={selectedNode}
-              graph={graph}
-              runGraph={runGraph}
-              agents={agents}
-              onPatch={updateSelectedNode}
-              onConfigPatch={updateSelectedNodeConfig}
-            />
-          ) : selectedEdge ? (
-            <div className="fieldStack">
-              <label>
-                Edge outlet
-                <select value={selectedEdge.outlet ?? "default"} onChange={(event) => updateSelectedEdgeOutlet(event.target.value)}>
-                  <option value="default">default</option>
-                  <option value="true">true</option>
-                  <option value="false">false</option>
-                  <option value="loop">loop</option>
-                  <option value="done">done</option>
-                </select>
-              </label>
-            </div>
-          ) : (
-            <WorkflowInspector
-              workflow={selectedWorkflow}
-              graph={graph}
-              validation={validation}
-              dslText={dslText}
-              onMeta={updateWorkflowMeta}
-              onSave={saveDraft}
-              onValidate={validateDraft}
-              onPublish={publishDraft}
-              onExportDsl={exportDraftDsl}
-              onImportDsl={importWorkflowDsl}
-            />
-          )}
-        </aside>
-
-        <RunTracePanel
-          selectedNode={selectedNode}
-          runGraph={runGraph}
-          selectedRunId={selectedRunId}
-          traceRows={traceRows}
-          runNodes={runNodes}
-          height={traceHeight}
-          onHeightChange={setTraceHeight}
-        />
-      </section>
+      )}
       {runDialogOpen && graph && (
         <RunFormDialog
           workflowName={graph.name}
@@ -525,6 +655,60 @@ function App() {
   );
 }
 
+function WorkflowTabs({
+  workflows,
+  selectedId,
+  onSelect,
+  onCreate,
+  onDelete
+}: {
+  workflows: WorkflowRecord[];
+  selectedId: string;
+  onSelect: (workflow: WorkflowRecord) => void;
+  onCreate: () => void;
+  onDelete: (workflowId: string) => void;
+}) {
+  return (
+    <nav className="workflowTabs" aria-label="Open workflows">
+      <div className="workflowTabList" role="tablist">
+        {workflows.map((workflow) => (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workflow.id === selectedId}
+            className={`workflowTab ${workflow.id === selectedId ? "active" : ""}`}
+            key={workflow.id}
+            onClick={() => onSelect(workflow)}
+          >
+            <span className="workflowTabDot" />
+            <strong>{workflow.name}</strong>
+            <i
+              role="button"
+              tabIndex={0}
+              aria-label={`Close ${workflow.name}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete(workflow.id);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onDelete(workflow.id);
+                }
+              }}
+            >
+              ×
+            </i>
+          </button>
+        ))}
+        <button className="workflowTabAdd" type="button" onClick={onCreate} title="New workflow" aria-label="New workflow">+</button>
+      </div>
+      <span className="workflowTabHint">Local workflow windows</span>
+    </nav>
+  );
+}
+
 function RunTracePanel({
   selectedNode,
   runGraph,
@@ -532,7 +716,8 @@ function RunTracePanel({
   traceRows,
   runNodes,
   height,
-  onHeightChange
+  onHeightChange,
+  embedded = false
 }: {
   selectedNode?: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
@@ -541,6 +726,7 @@ function RunTracePanel({
   runNodes: RunGraphSnapshot["nodes"];
   height: number;
   onHeightChange: (height: number) => void;
+  embedded?: boolean;
 }) {
   const isAgent = selectedNode?.type === "agent";
   const isShell = selectedNode?.type === "shell";
@@ -549,8 +735,8 @@ function RunTracePanel({
   const title = isAgent ? selectedNode?.name ?? "Agent messages" : isShell ? selectedNode?.name ?? "Shell output" : "Run trace";
 
   return (
-    <section className="trace" aria-label={isAgent ? "Agent messages" : isShell ? "Shell output" : "Run trace"}>
-      <TraceResizeHandle height={height} onHeightChange={onHeightChange} />
+    <section className={`trace ${embedded ? "embeddedTrace" : ""}`} aria-label={isAgent ? "Agent messages" : isShell ? "Shell output" : "Run trace"}>
+      {!embedded && <TraceResizeHandle height={height} onHeightChange={onHeightChange} />}
       <div className="traceHead">
         <div className="sectionHead compact traceTitle">
           {isAgent ? <IconCode /> : isShell ? <IconTerminal /> : null}
