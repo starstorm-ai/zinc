@@ -73,21 +73,21 @@ flowchart LR
 
 节点卡片只显示：图标、名称、节点类型、运行状态。卡片不展示 Input/Output 数据气泡、不折叠展开配置内容、不嵌套小卡片。
 
-### 2.5 Atlassian 视觉语言
+### 2.5 Fluent UI 视觉语言
 
-`design.md` 是 UI 的规范来源，本文不建立第二套颜色和组件风格。整体应呈现 Atlassian 类产品界面：中性、紧凑、清晰、低装饰性，颜色只承担品牌或语义信号。
+渲染层以 Fluent UI React v9 `webLightTheme` 和语义 token 为规范来源。整体保持中性、紧凑、清晰、低装饰性，颜色只承担品牌或语义信号。
 
 核心规则：
 
 - 外层应用和主要页面使用 `surface`，Canvas 是页面内唯一允许的轻微 sunken work well。
 - 约 90% 界面使用中性色；品牌蓝只用于主要动作、选中和焦点。
 - Success 使用 lime/green semantic tokens，Failure 使用 danger red，Waiting 使用 warning，技术信息使用 information blue 或 discovery purple。
-- 所有间距遵循 8px rhythm；紧凑控件内部可以使用对应的半步 token，不手写任意间距。
-- Product UI 使用 Atlassian Sans；表达式、路径、stdout/stderr 和 JSON 使用 Atlassian Mono。
-- Input、Button、Select 使用 `radius-medium`；Node、Inspector、Toast 和 Popup 使用 `radius-large`；Modal 使用 `radius-xlarge`。
+- 所有间距使用 Fluent spacing tokens；紧凑控件内部可以使用相邻半步 token，不手写任意间距。
+- Product UI 使用 Fluent 默认的 Segoe UI；表达式、路径、stdout/stderr 和 JSON 使用 Cascadia Mono 或系统 monospace。
+- Input、Button、Select、Card、Menu 和 MessageBar 使用 Fluent 组件自身的 radius、stroke、shadow 与交互状态。
 - 默认使用边框和留白分组。只有可移动 Node、Overlay Inspector、Popover 和 Modal 使用匹配的 elevation token。
 - 不使用渐变、光晕、玻璃卡片、装饰性大阴影和嵌套 Card。
-- 不使用 Unicode 字符充当图标；优先使用 Atlassian 风格图标，现有 Semi icon 必须保持统一的 16px 尺寸和 `currentColor`。
+- 不使用 Unicode 字符充当图标；统一使用 Fluent System Icons，并保持紧凑操作图标为 16px/20px 和 `currentColor`。
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ flowchart LR
     WARNING["Warning token"] --> WAITING_UI["Waiting / needs attention"]
 ```
 
-状态 Tag 使用 Atlassian lozenge 的紧凑形态，不把普通操作做成文字 Pill。按钮文案使用 sentence case 和明确动词，例如 `Validate workflow`、`Publish`、`Run`、`Stop run`。
+状态使用 Fluent `Badge` 的紧凑 tint 形态，不把普通操作做成文字 Pill。按钮文案使用 sentence case 和明确动词，例如 `Validate workflow`、`Publish`、`Run`、`Stop run`。
 
 ## 3. 整体布局
 
@@ -137,7 +137,7 @@ Import、Export、版本历史放入更多菜单，不占据主操作区。
 
 ### 3.3 节点交互区
 
-- 选中 Agent 时显示 Semi Design `AIChatDialogue + AIChatInput`。
+- 选中 Agent 时显示由 Fluent `Card + Avatar + Badge + Textarea + Button` 组合的对话区。
 - 选中 Shell 时显示可输入整行命令的终端窗口，支持管道、重定向等系统 shell 语义。
 - 从输入所在节点创建 Run，该节点即 `startNodeId`。
 - Run 活跃期间禁用输入，并在交互区提供 Stop。
@@ -435,7 +435,7 @@ UI metadata 使用扩展字段，不改变业务 Schema：
 
 Workflow 没有单独的 Start 节点。用户选中 Agent 或 Shell 后主动输入，本次 Run 就从该节点开始。
 
-- Agent 使用 Semi Design 聊天输入发送 `prompt`。
+- Agent 使用 Fluent `Textarea + Button` 组合发送 `prompt`。
 - Shell 使用终端输入发送 `commandLine`。
 - If、Loop、Parallel、Join 和 Approval 不能作为首次节点。
 - 从中间节点运行时只执行该节点及其下游，上游节点显示为 `skipped`。
@@ -646,7 +646,7 @@ flowchart LR
 
 ### 18.2 Agent
 
-Conversation 使用 Semi Design `AIChatDialogue`：
+Conversation 使用 Fluent `Card + CardHeader + Avatar` 组合：
 
 - User item 显示 resolved Agent Input prompt。
 - Assistant item 显示 Agent 消息。
@@ -710,23 +710,24 @@ Warnings 不阻止保存 Draft。Publish 只被 errors 阻止；未连接 Failur
 - Schema/Expression Preview 加载时保持控件尺寸稳定。
 - 敏感值只显示已配置状态，不回显 secret。
 
-## 21. Semi Design 组件策略
+## 21. Fluent UI v9 组件策略
 
-优先使用现有 Semi Design 组件和 AI 组件：
+优先使用 `@fluentui/react-components` 与 `@fluentui/react-icons`：
 
-- Form/Input/Select/TextArea：普通字段。
-- RadioGroup 或分段控制：Simple/Advanced、Text/Structured、Rules/Expression。
+- Field/Input/Select/Textarea：普通字段。
+- TabList/Tab 或 ToggleButton：Simple/Advanced、Text/Structured、Rules/Expression。
 - Switch/Checkbox：二元设置。
-- Collapse：Advanced section，不嵌套多层 Card。
-- Tabs：Schema Fields/JSON。
-- TreeSelect/Cascader：数据来源字段树。
-- SideSheet：大尺寸 Schema、Expression、Import/Export 编辑。
+- Accordion：Advanced section 与技术详情，不嵌套多层 Card。
+- TabList/Tab：Schema Fields/JSON。
+- Tree/Combobox：数据来源字段树与可搜索选择。
+- Drawer：大尺寸 Schema、Expression、Import/Export 编辑。
 - Tooltip：Outlet 图标和技术路径。
-- Banner：Validate summary 和运行阻塞。
-- AIChatDialogue + AIChatInput：Agent Conversation 与输入。
-- Tag/Badge：短状态，不作为主要命令按钮。
+- MessageBar：Validate summary 和运行阻塞。
+- Card/CardHeader/Avatar/Textarea/Button：Agent Conversation 与输入。
+- Badge：短状态，不作为主要命令按钮。
+- Menu/MenuItem：添加节点与溢出命令。
 
-Semi 组件通过统一 Theme/Token adapter 对齐 `design.md`，不在单个组件上散落覆盖色值。组件 appearance、hover、pressed、focus、disabled 和 loading 均映射到 Atlassian semantic tokens；Loading 和 invalid 状态不得造成尺寸变化。
+应用根节点使用 `FluentProvider` 注入主题；CSS 只通过 Fluent semantic tokens 对接画布与布局，不在单个组件上散落覆盖色值。组件 appearance、hover、pressed、focus、disabled 和 loading 使用 Fluent 内建状态；Loading 和 invalid 状态不得造成尺寸变化。
 
 按钮遵循层级：每个 Section 最多一个 primary；普通命令使用 default/subtle；删除和 Stop run 才使用 danger。所有文案使用 sentence case 和主动动词，不使用 `Submit`、`OK` 或含糊的 `Confirm`。
 
@@ -823,7 +824,7 @@ flowchart LR
 - 主工作区、Canvas、Agent 聊天与 Shell 终端：`src/renderer/main.tsx`。
 - DSL `0.3` 节点 Inspector、字段 Schema、Binding 与高级配置：`src/renderer/node-inspector-v03.tsx`。
 - Agent/Shell 运行事件到对话/输出的投影：`src/renderer/node-interaction-model.ts`。
-- Atlassian 类 surface、border、spacing 和响应式样式：`src/renderer/styles.css`。
+- Fluent surface、border、spacing token 和响应式样式：`src/renderer/styles.css`。
 
 Agent/Shell 输入随 Run 请求提交当前节点 `startNodeId`。Workflow Inspector 不保存顶层运行输入。Agent result 字段编辑会同步更新 Agent Output Schema。Canvas 节点出口由节点语义或 Parallel branch 配置生成。
 
@@ -838,7 +839,7 @@ Agent/Shell 输入随 Run 请求提交当前节点 `startNodeId`。Workflow Insp
 - Agent/Shell 节点卡片显示 Success/Failure 控制出口，且能连接不同节点。
 - Edge Inspector 不包含字段 Mapping。
 - Prompt 可通过 Insert data 使用 Previous Output、指定上游 Output 和 Shared Data。
-- Agent 使用 Semi AI 对话组件展示消息、Tool、MCP，并使用 Semi AIChatInput 输入。
+- Agent 使用 Fluent Card/Avatar 展示消息、Tool、MCP，并使用 Fluent Textarea/Button 输入。
 - Shell 使用单一命令窗显示输出和输入命令。
 - Validation 可以从问题列表跳到节点和字段。
 - Advanced 可以编辑 Expression 和 JSON Schema，但非法内容不能 Publish。

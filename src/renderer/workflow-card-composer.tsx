@@ -1,6 +1,31 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import {
+  Button,
+  Card,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  Persona,
+  Tooltip,
+  type PersonaProps
+} from "@fluentui/react-components";
+import {
+  Dismiss16Regular
+} from "@fluentui/react-icons";
 import type { AgentProfile, RunGraphSnapshot, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
+import {
+  workflowNodeAvatarProps,
+  workflowNodeDescription,
+  workflowNodeIcon,
+  workflowOutletTone,
+  workflowNodeTypeLabel,
+  workflowPresenceStatus
+} from "./workflow-node-visuals";
+
+export { workflowPresenceStatus as presenceForExecutionStatus } from "./workflow-node-visuals";
 
 type AddMenuTarget = { nodeId: string; outlet: string };
 export type CardTreeNode = {
@@ -70,11 +95,11 @@ export function WorkflowCardComposer({
                   const runStatus = terminalPendingStatus(runGraph, runNodes.get(node.id)?.status);
                   const status = statusForNode(node.type, runStatus);
                   const selected = selectedNodeId === node.id;
-                  const incomingTone = incoming.length === 1 ? outletTone(incoming[0].outlet) : "neutral";
-                  const metadataBadges = getCardNodeBadges(node, agentProfiles);
+                  const incomingTone = incoming.length === 1 ? workflowOutletTone(incoming[0].outlet) : "neutral";
+                  const metadata = getWorkflowNodeMetadata(node, agentProfiles);
 
                   return (
-                    <article
+                    <Card
                       key={node.id}
                       className={`composerNodeCard ${selected ? "selected" : ""}`}
                       role="button"
@@ -92,42 +117,26 @@ export function WorkflowCardComposer({
                       }}
                     >
                       <span className={`cardIncomingRail ${incomingTone}`} aria-hidden="true" />
-                      <button
-                        className="cardDeleteButton"
-                        type="button"
-                        title="Delete node"
-                        aria-label={`Delete ${node.name}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onDeleteNode(node.id);
-                        }}
-                      >
-                        ×
-                      </button>
+                      <Tooltip content="Delete node" relationship="label">
+                        <Button
+                          appearance="subtle"
+                          size="small"
+                          className="cardDeleteButton"
+                          type="button"
+                          icon={<Dismiss16Regular />}
+                          aria-label={`Delete ${node.name}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDeleteNode(node.id);
+                          }}
+                        />
+                      </Tooltip>
 
-                      <div className="composerNodeBody">
-                        <div className="composerNodeMain">
-                          <span className={`composerNodeIcon ${metadataBadges.length > 0 ? "detailed" : ""} ${colorForType(node.type)}`}>{iconForType(node.type)}</span>
-                          <div className="composerNodeCopy">
-                            <div className="composerNodeEyebrow">
-                              <span>{labelForType(node.type)}</span>
-                              <span className={`status composerNodeStatus ${statusClass(status)}`}>{status}</span>
-                            </div>
-                            <h3>{node.name}</h3>
-                            {metadataBadges.length > 0 ? (
-                              <div className="composerNodeBadges">
-                                {metadataBadges.map((badge) => <span className="composerNodeBadge" key={badge}>{badge}</span>)}
-                              </div>
-                            ) : (
-                              <p>{descriptionForNode(node)}</p>
-                            )}
-                          </div>
-                        </div>
-
-                        <footer className="composerNodeFooter">
-                          <span className="composerNodeId">ID · {node.id}</span>
-                        </footer>
-                      </div>
+                      <ResponsiveNodePersona
+                        node={node}
+                        status={status}
+                        metadata={metadata}
+                      />
 
                       <div
                         className={`cardBranchRail outlets-${outlets.length}`}
@@ -140,57 +149,58 @@ export function WorkflowCardComposer({
                           const active = addMenu?.nodeId === node.id && addMenu.outlet === outlet;
                           const connected = outgoing.some((edge) => edge.outlet === outlet);
                           return (
-                            <button
-                              type="button"
+                            <Menu
                               key={outlet}
-                              className={`cardBranchAction ${outletTone(outlet)} ${connected ? "connected" : ""} ${active ? "active" : ""}`}
-                              title={`Add the next step on ${outletLabel(outlet)}`}
-                              aria-label={`Add next step on ${outletLabel(outlet)}`}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setAddMenu((current) =>
-                                  current?.nodeId === node.id && current.outlet === outlet
-                                    ? undefined
-                                    : { nodeId: node.id, outlet }
-                                );
+                              open={active}
+                              positioning={{
+                                position: "after",
+                                align: "top",
+                                offset: 8,
+                                flipBoundary: "window",
+                                overflowBoundary: "window",
+                                overflowBoundaryPadding: 12,
+                                autoSize: "height"
                               }}
+                              onOpenChange={(_event, data) => setAddMenu(data.open ? { nodeId: node.id, outlet } : undefined)}
                             >
-                              <span>+</span>
-                              <small>{outletLabel(outlet)}</small>
-                            </button>
+                              <MenuTrigger disableButtonEnhancement>
+                                <Button
+                                  type="button"
+                                  appearance="subtle"
+                                  className={`cardBranchAction ${workflowOutletTone(outlet)} ${connected ? "connected" : ""} ${active ? "active" : ""}`}
+                                  title={`Add the next step on ${outletLabel(outlet)}`}
+                                  aria-label={`Add next step on ${outletLabel(outlet)}`}
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <small>{outletLabel(outlet)}</small>
+                                </Button>
+                              </MenuTrigger>
+                              <MenuPopover
+                                className="cardAddMenu"
+                                style={{ width: 240, minWidth: 240, maxWidth: "calc(100vw - 24px)" }}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <MenuList aria-label={`Add a node after ${outletLabel(outlet)}`}>
+                                  {nodeTypes.map((item) => (
+                                    <MenuItem
+                                      key={item.type}
+                                      disabled={item.disabled}
+                                      icon={menuIconForType(item.type)}
+                                      onClick={() => {
+                                        onCreateNode(node.id, outlet, item.type);
+                                        setAddMenu(undefined);
+                                      }}
+                                    >
+                                      {labelForType(item.type)}
+                                    </MenuItem>
+                                  ))}
+                                </MenuList>
+                              </MenuPopover>
+                            </Menu>
                           );
                         })}
                       </div>
-                      {addMenu?.nodeId === node.id && (
-                        <div
-                          className={`cardAddMenu ${outletTone(addMenu.outlet)}`}
-                          role="menu"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <header>
-                            <span>Add after {outletLabel(addMenu.outlet)}</span>
-                            <button type="button" aria-label="Close node menu" onClick={() => setAddMenu(undefined)}>×</button>
-                          </header>
-                          <div className="cardAddMenuGrid">
-                            {nodeTypes.map((item) => (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                key={item.type}
-                                disabled={item.disabled}
-                                onClick={() => {
-                                  onCreateNode(node.id, addMenu.outlet, item.type);
-                                  setAddMenu(undefined);
-                                }}
-                              >
-                                <span className={`composerNodeIcon ${colorForType(item.type)}`}>{iconForType(item.type)}</span>
-                                <strong>{labelForType(item.type)}</strong>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </article>
+                    </Card>
                   );
                 }}
               />
@@ -231,7 +241,7 @@ function CardWorkflowTree({
         >
           {childGroups.map((group) => (
             <div
-              className={`cardBranchGroup ${outletTone(group.outlet)}`}
+              className={`cardBranchGroup ${workflowOutletTone(group.outlet)}`}
               key={group.outlet}
               data-outlet={group.outlet}
               style={{
@@ -249,6 +259,109 @@ function CardWorkflowTree({
   );
 }
 
+type ResponsivePersonaSize = Extract<NonNullable<PersonaProps["size"]>, "small" | "large" | "huge">;
+
+function ResponsiveNodePersona({
+  node,
+  status,
+  metadata
+}: {
+  node: UiWorkflowGraph["nodes"][number];
+  status: string;
+  metadata: string[];
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<ResponsivePersonaSize>("huge");
+  const [compact, setCompact] = useState(false);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const updateSize = () => {
+      const { width, height } = container.getBoundingClientRect();
+      const nextSize = personaSizeForBounds(width, height);
+      setSize((current) => current === nextSize ? current : nextSize);
+      setCompact(height < 64);
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      className="workflowNodePersonaBody composerNodeBody"
+      data-persona-size={size}
+      data-persona-compact={compact || undefined}
+    >
+      <WorkflowNodePersonaContent
+        nodeType={node.type}
+        name={node.name}
+        status={status}
+        description={workflowNodeDescription(node)}
+        nodeId={node.id}
+        metadata={metadata}
+        size={size}
+        compact={compact}
+      />
+    </div>
+  );
+}
+
+export function WorkflowNodePersonaContent({
+  nodeType,
+  name,
+  status,
+  description,
+  nodeId,
+  metadata,
+  size,
+  compact = false
+}: {
+  nodeType: WorkflowNodeType;
+  name: string;
+  status: string;
+  description: string;
+  nodeId: string;
+  metadata: string[];
+  size: ResponsivePersonaSize;
+  compact?: boolean;
+}) {
+  const metadataText = metadata.length > 0 ? metadata.join(" · ") : description;
+
+  return (
+    <Persona
+      className="composerNodePersona"
+      size={size}
+      name={name}
+      textPosition={compact || size === "small" ? "after" : "below"}
+      textAlignment="center"
+      avatar={{
+        ...workflowNodeAvatarProps(nodeType),
+        "aria-label": `${labelForType(nodeType)} node`
+      }}
+      presence={{
+        status: workflowPresenceStatus(status),
+        "aria-label": `Execution status: ${status}`
+      }}
+      secondaryText={`${labelForType(nodeType)} · ${status}`}
+      tertiaryText={metadataText}
+      quaternaryText={`ID · ${nodeId}`}
+    />
+  );
+}
+
+export function personaSizeForBounds(width: number, height: number): ResponsivePersonaSize {
+  if (width < 250 || height < 150) return "small";
+  if (width >= 760 && height >= 180) return "huge";
+  if (width < 460 || height < 230) return "large";
+  return "huge";
+}
+
 export function buildCardForest(graph: UiWorkflowGraph) {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const outgoing = new Map<string, UiWorkflowGraph["edges"]>();
@@ -262,7 +375,7 @@ export function buildCardForest(graph: UiWorkflowGraph) {
   for (const edges of outgoing.values()) {
     edges.sort((left, right) => {
       const toneOrder = { success: 0, neutral: 1, failure: 2 };
-      const toneDifference = toneOrder[outletTone(left.outlet)] - toneOrder[outletTone(right.outlet)];
+      const toneDifference = toneOrder[workflowOutletTone(left.outlet)] - toneOrder[workflowOutletTone(right.outlet)];
       if (toneDifference) return toneDifference;
       const leftNode = nodes.get(left.to);
       const rightNode = nodes.get(right.to);
@@ -333,12 +446,6 @@ function outletsForNode(node: UiWorkflowGraph["nodes"][number], edges: UiWorkflo
   return ["default"];
 }
 
-function outletTone(outlet: string) {
-  if (["true", "body", "success", "approved"].includes(outlet)) return "success";
-  if (["false", "done", "failure", "rejected"].includes(outlet)) return "failure";
-  return "neutral";
-}
-
 function outletLabel(outlet: string) {
   const labels: Record<string, string> = {
     default: "Continue",
@@ -355,36 +462,14 @@ function outletLabel(outlet: string) {
 }
 
 function labelForType(type: WorkflowNodeType) {
-  if (type === "shell") return "Shell";
-  if (type === "if") return "Condition";
-  return type;
+  return workflowNodeTypeLabel(type);
 }
 
-function iconForType(type: WorkflowNodeType): ReactNode {
-  if (type === "agent") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-        <circle cx="12" cy="8" r="3.5" />
-        <path d="M5 20c.7-4 3-6 7-6s6.3 2 7 6" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (type === "shell") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="2.5" />
-        <path d="m7 9 3 3-3 3M13 15h4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-  if (type === "if") return "◇";
-  if (type === "loop") return "↻";
-  if (type === "parallel") return "∥";
-  if (type === "approval") return "✓";
-  return "↗";
+function menuIconForType(type: WorkflowNodeType) {
+  return workflowNodeIcon(type, 20);
 }
 
-export function getCardNodeBadges(
+export function getWorkflowNodeMetadata(
   node: UiWorkflowGraph["nodes"][number],
   agentProfiles: AgentProfile[]
 ): string[] {
@@ -405,7 +490,7 @@ export function getCardNodeBadges(
 
   if (node.type === "shell") {
     const executable = node.io.bindings.find((binding) => binding.target === "/command")?.value;
-    return [bindingBadgeValue(executable, "executable not set")];
+    return [bindingMetadataValue(executable, "executable not set")];
   }
 
   return [];
@@ -417,7 +502,7 @@ function configuredItemCount(value: unknown) {
   return 0;
 }
 
-function bindingBadgeValue(
+function bindingMetadataValue(
   binding: UiWorkflowGraph["nodes"][number]["io"]["bindings"][number]["value"] | undefined,
   fallback: string
 ) {
@@ -438,25 +523,6 @@ function literalBindingValue(node: UiWorkflowGraph["nodes"][number], target: str
   return value?.kind === "literal" ? value.value : undefined;
 }
 
-function colorForType(type: WorkflowNodeType) {
-  if (type === "shell") return "teal";
-  if (type === "if" || type === "approval") return "orange";
-  if (type === "loop") return "green";
-  if (type === "parallel") return "blue";
-  return "purple";
-}
-
-function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
-  if (node.type === "agent") return "Define role, instructions, tools, and structured output";
-  if (node.type === "shell") return "Execute a scoped command";
-  if (node.type === "if") return "Choose an execution path from an expression";
-  if (node.type === "approval") return "Wait for a human decision";
-  if (node.type === "loop") return "Repeat a bounded workflow region";
-  if (node.type === "parallel") return "Fan out independent work";
-  if (node.type === "join") return "Wait for parallel branches";
-  return "Workflow step";
-}
-
 function terminalPendingStatus(runGraph: RunGraphSnapshot | null, status?: string) {
   if (status === "pending" && runGraph && ["succeeded", "failed", "canceled"].includes(runGraph.run.status)) return "skipped";
   return status;
@@ -466,13 +532,5 @@ function statusForNode(type: WorkflowNodeType, runStatus?: string) {
   if (runStatus) return runStatus;
   if (type === "if" || type === "approval") return "review";
   if (type === "shell") return "awaiting";
-  return "ready";
-}
-
-function statusClass(status?: string) {
-  if (status === "succeeded" || status === "validated" || status === "ready") return "pass";
-  if (status === "running") return "running";
-  if (status === "failed" || status === "canceled") return "stop";
-  if (status === "review" || status === "waiting") return "warn";
   return "ready";
 }

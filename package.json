@@ -12,8 +12,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@douyinfe/semi-icons": "^2.101.0",
-    "@douyinfe/semi-ui": "^2.101.0",
+    "@fluentui/react-components": "^9.74.4",
+    "@fluentui/react-icons": "^2.0.334",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@types/sql.js": "^1.4.11",
     "@vitejs/plugin-react": "^4.3.4",

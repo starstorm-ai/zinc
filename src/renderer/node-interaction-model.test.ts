@@ -3,7 +3,7 @@ import type { RunEvent } from "../shared/types";
 import { buildAgentDialogue, collectShellTranscript } from "./node-interaction-model";
 
 describe("node interaction model", () => {
-  it("maps agent messages, tool calls, and MCP calls into Semi dialogue content", () => {
+  it("maps agent messages, tool calls, and MCP calls into dialogue content", () => {
     const chats = buildAgentDialogue([
       event(1, "agent.message", { itemId: "input-1", role: "user", content: "Inspect the project." }),
       event(2, "agent.message", { turnId: "turn-1", itemId: "message-1", role: "agent", content: "Working on it." }),

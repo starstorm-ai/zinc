@@ -1,9 +1,40 @@
-import type { Message as SemiMessage } from "@douyinfe/semi-ui/lib/es/aiChatDialogue";
 import type { RunEvent, RunGraphSnapshot } from "../shared/types";
 
-type OrderedSemiMessage = SemiMessage & { sequence: number; content: NonNullable<SemiMessage["content"]> };
+export type AgentDialogueRole = "assistant" | "system" | "user";
+export type AgentDialogueTextItem = {
+  type: "message";
+  role: AgentDialogueRole;
+  status: "completed";
+  content: Array<{ type: "input_text" | "output_text"; text: string }>;
+};
+export type AgentDialogueCallItem = {
+  id?: string;
+  call_id?: string;
+  type: "function_call" | "mcp_call";
+  name: string;
+  serverName?: string;
+  toolName?: string;
+  status?: unknown;
+  arguments?: string;
+  runtimeInput?: unknown;
+  runtimeOutput?: unknown;
+  runtimeError?: unknown;
+};
+export type AgentDialogueContentItem = AgentDialogueTextItem | AgentDialogueCallItem;
+export type AgentDialogueMessage = {
+  id: string;
+  role: AgentDialogueRole;
+  content: string | AgentDialogueContentItem[];
+  status: "completed" | "failed";
+  createdAt: number;
+};
 
-export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMessage[] {
+type OrderedAgentDialogueMessage = AgentDialogueMessage & { sequence: number };
+type OrderedAgentDialogueGroup = Omit<OrderedAgentDialogueMessage, "content"> & {
+  content: AgentDialogueContentItem[];
+};
+
+export function buildAgentDialogue(events: RunEvent[], nodeId: string): AgentDialogueMessage[] {
   const runtimeEvents = events.filter((event) => event.nodeId === nodeId && event.type.startsWith("agent."));
   const latestByItem = new Map<string, string>();
   for (const event of runtimeEvents) {
@@ -14,13 +45,13 @@ export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMess
     }
   }
 
-  const groups = new Map<string, OrderedSemiMessage>();
-  const standalone: OrderedSemiMessage[] = [];
-  const getGroup = (role: string, turnId: string | undefined, event: RunEvent) => {
+  const groups = new Map<string, OrderedAgentDialogueGroup>();
+  const standalone: OrderedAgentDialogueMessage[] = [];
+  const getGroup = (role: AgentDialogueRole, turnId: string | undefined, event: RunEvent) => {
     const key = `${role}:${turnId ?? event.id}`;
     const existing = groups.get(key);
     if (existing) return existing;
-    const group: OrderedSemiMessage = {
+    const group: OrderedAgentDialogueGroup = {
       id: `dialogue-${nodeId}-${key}`,
       role,
       content: [],
@@ -43,14 +74,14 @@ export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMess
       if (!text) continue;
       const role = payload.role === "user" ? "user" : payload.role === "system" ? "system" : "assistant";
       const group = getGroup(role, turnId, event);
-      const textType = role === "user" ? "input_text" : "output_text";
-      (group.content as unknown[]).push({ type: "message", role, status: "completed", content: [{ type: textType, text }] });
+      const textType: "input_text" | "output_text" = role === "user" ? "input_text" : "output_text";
+      group.content.push({ type: "message", role, status: "completed", content: [{ type: textType, text }] });
       continue;
     }
 
     if (event.type === "agent.tool.call") {
       const group = getGroup("assistant", turnId, event);
-      (group.content as unknown[]).push({
+      group.content.push({
         id: itemId,
         call_id: itemId,
         type: "function_call",
@@ -68,7 +99,7 @@ export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMess
       const group = getGroup("assistant", turnId, event);
       const serverName = String(payload.serverName ?? "mcp");
       const toolName = String(payload.toolName ?? "tool");
-      (group.content as unknown[]).push({
+      group.content.push({
         id: itemId,
         call_id: itemId,
         type: "mcp_call",
@@ -86,7 +117,7 @@ export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMess
 
     if (event.type === "agent.server.request") {
       const group = getGroup("assistant", turnId, event);
-      (group.content as unknown[]).push({
+      group.content.push({
         id: String(payload.requestId ?? event.id),
         type: "function_call",
         name: String(payload.method ?? "server request"),
@@ -115,7 +146,7 @@ export function buildAgentDialogue(events: RunEvent[], nodeId: string): SemiMess
     .map(({ sequence: _sequence, ...message }) => message);
 }
 
-export function buildAgentInputDialogue(graph: RunGraphSnapshot, nodeId: string): SemiMessage[] {
+export function buildAgentInputDialogue(graph: RunGraphSnapshot, nodeId: string): AgentDialogueMessage[] {
   const hasUserMessage = graph.events.some((event) => event.nodeId === nodeId && event.type === "agent.message" && asRecord(event.payload).role === "user");
   if (hasUserMessage) return [];
   const execution = [...graph.executions].reverse().find((item) => item.workflowNodeId === nodeId);

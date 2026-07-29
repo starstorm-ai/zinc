@@ -16,28 +16,83 @@
   --focused: #4688ec;
   --green: #216e4e;
   --green-bg: #dcfff1;
+  --persona-available: #13a10e;
   --orange: #9e4c00;
   --orange-bg: #fff5db;
   --purple: #803fa5;
   --purple-bg: #f8eefe;
   --red: #ae2e24;
   --red-bg: #ffeceb;
+  --persona-do-not-disturb: #d13438;
   --teal: #206a83;
   --teal-bg: #e7f9ff;
+  --workflow-card-radius: 20px;
+  --workflow-incoming-rail: #000000;
   --shadow-raised: 0 1px 1px #1e1f2140, 0 0 1px #1e1f214f;
   --shadow-overlay: 0 8px 12px #1e1f2126, 0 0 1px #1e1f214f;
   color: var(--text);
   background: var(--bg-sunken);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
   overflow: hidden;
+}
+
+#root {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.fluentAppRoot {
+  --text: var(--colorNeutralForeground1);
+  --text-subtle: var(--colorNeutralForeground2);
+  --text-subtlest: var(--colorNeutralForeground3);
+  --text-inverse: var(--colorNeutralForegroundOnBrand);
+  --brand: var(--colorBrandBackground);
+  --brand-hover: var(--colorBrandBackgroundHover);
+  --brand-subtle: var(--colorBrandBackground2);
+  --brand-subtler: var(--colorBrandBackground2Hover);
+  --bg: var(--colorNeutralBackground1);
+  --bg-sunken: var(--colorNeutralBackground2);
+  --bg-neutral: var(--colorNeutralBackground1Hover);
+  --bg-neutral-hover: var(--colorNeutralBackground1Pressed);
+  --border: var(--colorNeutralStroke2);
+  --border-input: var(--colorNeutralStroke1);
+  --focused: var(--colorStrokeFocus2);
+  --green: var(--colorPaletteGreenForeground1);
+  --green-bg: var(--colorPaletteGreenBackground1);
+  --persona-available: var(--colorPaletteLightGreenForeground3);
+  --orange: var(--colorPaletteDarkOrangeForeground1);
+  --orange-bg: var(--colorPaletteDarkOrangeBackground1);
+  --purple: var(--colorPalettePurpleForeground2);
+  --purple-bg: var(--colorPalettePurpleBackground2);
+  --red: var(--colorPaletteRedForeground1);
+  --red-bg: var(--colorPaletteRedBackground1);
+  --persona-do-not-disturb: var(--colorPaletteRedBackground3);
+  --teal: var(--colorPaletteTealForeground2);
+  --teal-bg: var(--colorPaletteTealBackground2);
+  --shadow-raised: var(--shadow2);
+  --shadow-overlay: var(--shadow16);
+  color: var(--text);
+  font-family: var(--fontFamilyBase);
+}
+
+#root > .fluentAppRoot {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-sunken);
 }
 
 button,
@@ -47,7 +102,7 @@ textarea {
   font: inherit;
 }
 
-button {
+button:not([class*="fui-"]) {
   min-height: 32px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -61,27 +116,30 @@ button {
   cursor: pointer;
 }
 
-button:hover {
+button:not([class*="fui-"]):hover {
   background: var(--bg-neutral);
 }
 
-button:disabled {
+button:not([class*="fui-"]):disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-button.primary {
+button:not([class*="fui-"]).primary {
   background: var(--brand);
   border-color: var(--brand);
   color: var(--text-inverse);
   font-weight: 650;
 }
 
-button.primary:hover {
+button:not([class*="fui-"]).primary:hover {
   background: var(--brand-hover);
 }
 
 .app {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   height: 100vh;
   display: grid;
   grid-template-rows: 48px 1fr;
@@ -90,7 +148,7 @@ button.primary:hover {
 
 .app.cardApp {
   grid-template-rows: 68px minmax(0, 1fr);
-  background: #f2f3ef;
+  background: var(--bg-sunken);
 }
 
 .topbar {
@@ -129,38 +187,20 @@ button.primary:hover {
 }
 
 .workflowViewSwitch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-sunken);
+  flex: 0 0 auto;
 }
 
 .workflowViewSwitch button {
   min-height: 26px;
-  padding: 3px 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-subtlest);
   font-size: 12px;
-  font-weight: 650;
-}
-
-.workflowViewSwitch button.active {
-  background: var(--bg);
-  color: var(--brand);
-  box-shadow: var(--shadow-raised);
 }
 
 .cardTopbar {
   gap: 20px;
   padding: 0 24px;
-  border-bottom-color: #dfe2dc;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 1px 0 rgba(26, 31, 27, 0.025);
+  border-bottom-color: var(--border);
+  background: var(--bg);
+  box-shadow: var(--shadow-raised);
 }
 
 .cardTopbarMeta {
@@ -169,10 +209,10 @@ button.primary:hover {
   gap: 12px;
   margin-left: auto;
   padding: 7px 12px;
-  border: 1px solid #eceee9;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fafbf8;
-  color: #7c817d;
+  background: var(--bg-sunken);
+  color: var(--text-subtle);
   font-size: 10px;
 }
 
@@ -183,14 +223,14 @@ button.primary:hover {
 }
 
 .cardTopbarMeta strong {
-  color: #292d29;
+  color: var(--text);
   font-size: 14px;
 }
 
 .cardTopbarMeta > i {
   width: 1px;
   height: 16px;
-  background: #e1e4de;
+  background: var(--border);
 }
 
 .cardTopbarMeta .savedState {
@@ -201,42 +241,44 @@ button.primary:hover {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #22a447;
-  box-shadow: 0 0 0 3px #e6f5ea;
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-bg);
 }
 
 .cardEditorLayout {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: 44px minmax(260px, 1fr) 260px;
+  grid-template-rows: 44px minmax(260px, 1fr) var(--card-agent-height, 260px);
   grid-template-areas:
     "tabs tabs"
     "workspace inspector"
     "agent inspector";
   overflow: hidden;
-  border-top: 1px solid #eceee9;
+  border-top: 1px solid var(--border);
 }
 
 .workflowTabs {
   grid-area: tabs;
   display: flex;
-  align-items: end;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-start;
   min-width: 0;
-  padding: 6px 12px 0;
-  border-bottom: 1px solid #dfe2dc;
-  background: #e9ebe6;
+  gap: 4px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sunken);
 }
 
 .workflowTabList {
-  display: flex;
-  align-items: end;
-  gap: 4px;
+  flex: 0 1 auto;
   min-width: 0;
-  height: 100%;
+  max-width: calc(100% - 150px);
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
@@ -245,89 +287,82 @@ button.primary:hover {
 }
 
 .workflowTab {
-  position: relative;
-  flex: 0 1 220px;
-  min-width: 130px;
-  max-width: 240px;
-  height: 38px;
-  min-height: 38px;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 0 9px 0 12px;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 9px 9px 0 0;
-  background: transparent;
-  color: #717771;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 180px;
 }
 
-.workflowTab:hover {
-  background: rgba(255, 255, 255, 0.48);
+.workflowTab .fui-Tab__content {
+  min-width: 0;
 }
 
-.workflowTab.active {
-  border-color: #dfe2dc;
-  background: #fff;
-  color: #292d29;
-  box-shadow: 0 -2px 8px rgba(30, 36, 31, 0.035);
+.workflowTabContent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
-.workflowTab strong {
+.workflowTabLabel {
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
-  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.workflowTabClose {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  margin-right: -6px;
+  border-radius: var(--borderRadiusCircular);
+  color: var(--colorNeutralForeground3);
+  opacity: 0.72;
+}
+
+.workflowTabClose:hover {
+  background: var(--colorPaletteRedBackground1);
+  color: var(--colorPaletteRedForeground1);
+  opacity: 1;
+}
+
 .workflowTabDot {
+  display: block;
   flex: 0 0 auto;
   width: 6px;
+  min-width: 6px;
   height: 6px;
+  min-height: 6px;
+  align-self: center;
   border-radius: 50%;
-  background: #aeb3ad;
+  background: var(--text-subtlest);
 }
 
-.workflowTab.active .workflowTabDot {
-  background: #22a447;
-  box-shadow: 0 0 0 3px #e6f5ea;
+.workflowTab[aria-selected="true"] .workflowTabDot {
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-bg);
 }
 
-.workflowTab i {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-left: auto;
-  border-radius: 50%;
-  font-style: normal;
-  font-size: 14px;
-  line-height: 1;
-}
-
-.workflowTab i:hover {
-  background: var(--red-bg);
-  color: var(--red);
-}
-
-.workflowTabAdd {
-  width: 34px;
-  height: 32px;
-  min-height: 32px;
-  margin: 0 0 3px 2px;
+.workflowTabAction.fui-Button {
+  flex: 0 0 28px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
-  border-style: dashed;
-  background: rgba(255, 255, 255, 0.48);
-  color: #646b65;
-  font-size: 18px;
+  border: 0;
+  border-radius: var(--borderRadiusCircular) !important;
+  background: transparent;
+  box-shadow: none;
 }
 
 .workflowTabHint {
   flex: 0 0 auto;
-  padding: 0 4px 10px 16px;
-  color: #8c918c;
+  margin-left: auto;
+  padding: 0 4px 0 12px;
+  color: var(--text-subtlest);
   font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -338,18 +373,21 @@ button.primary:hover {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #f4f5f1;
+  background: var(--bg-sunken);
 }
 
 .layout {
   position: relative;
+  width: 100%;
+  max-width: 100%;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: minmax(460px, 1fr);
+  grid-template-columns: minmax(460px, 1fr) 360px;
   grid-template-rows: minmax(260px, 1fr) 300px;
   grid-template-areas:
-    "canvas"
-    "interaction";
+    "canvas inspector"
+    "interaction inspector";
   overflow: hidden;
 }
 
@@ -385,9 +423,7 @@ button.primary:hover {
   min-width: 0;
   min-height: 0;
   padding: 0;
-  background:
-    radial-gradient(circle at 12% 12%, rgba(33, 110, 78, 0.055), transparent 24%),
-    var(--bg-sunken);
+  background: var(--bg-sunken);
 }
 
 .cardComposerScroll {
@@ -398,7 +434,7 @@ button.primary:hover {
   overflow: hidden;
   border: 0;
   border-radius: 0;
-  background: #f4f5f1;
+  background: var(--bg-sunken);
 }
 
 .cardFlowFrame {
@@ -408,9 +444,7 @@ button.primary:hover {
   min-width: 0;
   min-height: 0;
   padding: 22px;
-  background:
-    radial-gradient(circle at 0 0, rgba(34, 164, 71, 0.045), transparent 25%),
-    #fafbf8;
+  background: var(--bg);
 }
 
 .cardWorkflowForest {
@@ -458,250 +492,166 @@ button.primary:hover {
   gap: clamp(6px, 1vw, 14px);
 }
 
-.cardWorkflowSubtree:has(.cardAddMenu),
-.cardBranchChildren:has(.cardAddMenu),
-.cardBranchGroup:has(.cardAddMenu) {
-  z-index: 100;
-}
-
-.composerNodeCard:has(.cardAddMenu) {
-  z-index: 200;
-}
-
 .composerNodeCard {
   position: relative;
   display: flex;
+  flex-direction: row;
   width: 100%;
   min-width: 0;
   height: 100%;
   min-height: 0;
   overflow: visible;
-  border: 1px solid #d9dcd6;
-  border-radius: 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--workflow-card-radius);
   background: var(--bg);
-  box-shadow:
-    0 8px 22px rgba(30, 36, 31, 0.06),
-    0 1px 2px rgba(30, 36, 31, 0.05);
+  box-shadow: var(--shadow-raised);
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
   cursor: pointer;
   container-name: composer-card;
   container-type: size;
   transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 
+.cardWorkflowSubtree > .composerNodeCard {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  padding: 0;
+  gap: 0;
+}
+
 .composerNodeCard:hover {
   transform: translateY(-1px);
-  border-color: #b8bdb6;
-  box-shadow:
-    0 12px 28px rgba(30, 36, 31, 0.09),
-    0 2px 4px rgba(30, 36, 31, 0.05);
+  border-color: var(--border-input);
+  box-shadow: var(--shadow-overlay);
 }
 
 .composerNodeCard.selected {
   border-color: var(--brand);
-  box-shadow:
-    0 0 0 3px var(--brand-subtler),
-    0 14px 32px rgba(30, 36, 31, 0.1);
+  box-shadow: 0 0 0 3px var(--brand-subtler), var(--shadow-overlay);
 }
 
 .cardIncomingRail {
   flex: 0 0 8px;
   width: 8px;
   min-height: 100%;
-  border-radius: 14px 0 0 14px;
-  background: #59605a;
+  border-radius: calc(var(--workflow-card-radius) - 1px) 0 0 calc(var(--workflow-card-radius) - 1px);
+  background: var(--workflow-incoming-rail);
 }
 
 .cardIncomingRail.success {
-  background: #22a447;
+  background: var(--persona-available);
 }
 
 .cardIncomingRail.failure {
-  background: #ef4444;
+  background: var(--persona-do-not-disturb);
 }
 
-.composerNodeBody {
+.workflowNodePersonaBody {
   position: relative;
   display: flex;
   flex: 1 1 auto;
+  align-items: center;
   flex-direction: column;
   justify-content: center;
+  gap: 8px;
   height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 17px 25px 14px 16px;
+  padding: 12px 48px 10px 24px;
+  text-align: center;
 }
 
-.composerNodeMain {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-}
-
-.composerNodeIcon {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.composerNodeIcon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.composerNodeIcon.detailed {
-  width: 58px;
-  height: 58px;
-  border-radius: 14px;
-}
-
-.composerNodeIcon.detailed svg {
-  width: 24px;
-  height: 24px;
-}
-
-.composerNodeIcon.blue {
-  color: var(--brand);
-  background: var(--brand-subtle);
-  border-color: var(--brand-subtler);
-}
-
-.composerNodeIcon.green {
-  color: var(--green);
-  background: var(--green-bg);
-  border-color: #7ee2b8;
-}
-
-.composerNodeIcon.orange {
-  color: var(--orange);
-  background: var(--orange-bg);
-  border-color: #fbc828;
-}
-
-.composerNodeIcon.purple {
-  color: var(--purple);
-  background: var(--purple-bg);
-  border-color: #d8a0f7;
-}
-
-.composerNodeIcon.teal {
-  color: var(--teal);
-  background: var(--teal-bg);
-  border-color: #9dd9ee;
-}
-
-.composerNodeCopy {
-  flex: 1 1 auto;
+.composerNodePersona {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  justify-items: center;
 }
 
-.composerNodeEyebrow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-height: 18px;
-  margin-bottom: 3px;
-  color: #7a807b;
-  font-size: 8px;
-  font-weight: 750;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+.composerNodePersona .fui-Persona__primaryText,
+.composerNodePersona .fui-Persona__secondaryText,
+.composerNodePersona .fui-Persona__tertiaryText,
+.composerNodePersona .fui-Persona__quaternaryText {
+  max-width: 100%;
+  text-align: center;
 }
 
-.composerNodeStatus {
-  min-height: 18px;
-  padding: 2px 6px;
-  font-size: 8px;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.composerNodeCopy h3 {
-  margin: 0;
+.composerNodePersona .fui-Persona__primaryText {
   overflow: hidden;
-  color: #252925;
-  font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--fontWeightSemibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.composerNodeCopy p {
-  display: -webkit-box;
-  margin: 6px 0 0;
+.composerNodePersona .fui-Persona__secondaryText,
+.composerNodePersona .fui-Persona__quaternaryText {
   overflow: hidden;
-  color: #777c77;
-  font-size: 10px;
-  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composerNodePersona .fui-Persona__tertiaryText {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.composerNodeBadges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
+.workflowNodePersonaBody[data-persona-size="large"] {
+  gap: 9px;
+  padding: 15px 48px 13px 20px;
 }
 
-.composerNodeBadge {
-  max-width: 100%;
-  overflow: hidden;
-  padding: 3px 7px;
-  border: 1px solid #e1e4de;
-  border-radius: 999px;
-  background: #f5f6f3;
-  color: #626862;
-  font-size: 8px;
-  font-weight: 600;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.workflowNodePersonaBody[data-persona-size="large"] .fui-Persona__quaternaryText {
+  display: none;
 }
 
-.composerNodeFooter {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid #eff0ed;
+.workflowNodePersonaBody[data-persona-size="small"] {
+  gap: 6px;
+  padding: 9px 44px 8px 12px;
 }
 
-.composerNodeId {
-  min-width: 0;
-  overflow: hidden;
-  color: #9a9f9a;
-  font-size: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.workflowNodePersonaBody[data-persona-size="small"] .composerNodePersona {
+  width: auto;
 }
 
-.cardDeleteButton {
+.workflowNodePersonaBody[data-persona-size="small"] .fui-Persona__tertiaryText,
+.workflowNodePersonaBody[data-persona-size="small"] .fui-Persona__quaternaryText {
+  display: none;
+}
+
+.workflowNodePersonaBody[data-persona-compact="true"] {
+  gap: 0;
+  padding: 1px 42px 1px 8px;
+}
+
+.workflowNodePersonaBody[data-persona-compact="true"] .fui-Persona__secondaryText {
+  display: none;
+}
+
+.cardDeleteButton.fui-Button {
   position: absolute;
   z-index: 5;
-  top: -7px;
-  right: -7px;
-  width: 21px;
-  height: 21px;
-  min-height: 0;
+  top: 10px;
+  right: 14px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
-  border-radius: 50%;
-  background: var(--bg);
+  border: 0;
+  border-radius: var(--borderRadiusCircular);
+  background: transparent;
   color: var(--text-subtlest);
-  box-shadow: var(--shadow-raised);
+  box-shadow: none;
 }
 
-.cardDeleteButton:hover {
-  border-color: #fd9891;
+.cardDeleteButton.fui-Button:hover {
   background: var(--red-bg);
   color: var(--red);
 }
@@ -717,37 +667,38 @@ button.primary:hover {
   overflow: visible;
 }
 
-.cardBranchAction {
+.cardBranchRail .cardBranchAction {
   position: relative;
   display: grid;
   place-items: center;
   width: 8px;
+  min-width: 8px;
   min-height: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: #59605a;
-  color: #fff;
+  background: var(--text-subtle);
+  color: var(--bg);
 }
 
 .cardBranchAction:first-child {
-  border-radius: 0 14px 0 0;
+  border-radius: 0 calc(var(--workflow-card-radius) - 1px) 0 0;
 }
 
 .cardBranchAction:last-child {
-  border-radius: 0 0 14px 0;
+  border-radius: 0 0 calc(var(--workflow-card-radius) - 1px) 0;
 }
 
 .cardBranchAction:only-child {
-  border-radius: 0 14px 14px 0;
+  border-radius: 0 calc(var(--workflow-card-radius) - 1px) calc(var(--workflow-card-radius) - 1px) 0;
 }
 
 .cardBranchAction.success {
-  background: #22a447;
+  background: var(--persona-available);
 }
 
 .cardBranchAction.failure {
-  background: #ef4444;
+  background: var(--persona-do-not-disturb);
 }
 
 .cardBranchAction.active {
@@ -777,8 +728,8 @@ button.primary:hover {
   max-width: 140px;
   padding: 5px 7px;
   border-radius: 6px;
-  background: #252925;
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
   opacity: 0;
   pointer-events: none;
   transform: translate(4px, -50%);
@@ -793,220 +744,44 @@ button.primary:hover {
   transform: translate(0, -50%);
 }
 
-@container composer-card (max-width: 300px) {
-  .composerNodeBody {
-    padding: 14px 20px 13px 14px;
-  }
-
-  .composerNodeMain {
-    gap: 9px;
-  }
-
-  .composerNodeMain .composerNodeIcon {
-    width: 31px;
-    height: 31px;
-    border-radius: 9px;
-    font-size: 15px;
-  }
-
-  .composerNodeCopy h3 {
-    font-size: 11px;
-  }
-
-  .composerNodeCopy p {
-    font-size: 9px;
-    -webkit-line-clamp: 2;
-  }
-
-}
-
-@container composer-card (max-width: 220px) {
-  .composerNodeBody {
-    padding: 11px 17px 10px 11px;
-  }
-
-  .composerNodeMain .composerNodeIcon {
-    width: 27px;
-    height: 27px;
-    font-size: 13px;
-  }
-
-  .composerNodeEyebrow {
-    margin-bottom: 2px;
-    font-size: 7px;
-    letter-spacing: 0.04em;
-  }
-
-  .composerNodeCopy h3 {
-    display: -webkit-box;
-    overflow: hidden;
-    font-size: 10px;
-    white-space: normal;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
-  .composerNodeCopy p,
-  .composerNodeBadges,
-  .composerNodeFooter {
-    display: none;
-  }
-
-  .composerNodeStatus {
-    padding: 2px 4px;
-    font-size: 7px;
-  }
-}
-
-@container composer-card (max-width: 150px) {
-  .composerNodeMain .composerNodeIcon {
-    display: none;
-  }
-
-  .composerNodeCopy h3 {
-    font-size: 9px;
-  }
-
-  .composerNodeEyebrow > span:first-child {
-    display: none;
-  }
-}
-
-@container composer-card (max-height: 150px) {
-  .composerNodeBody {
-    padding-top: 9px;
-    padding-bottom: 9px;
-  }
-
-  .composerNodeCopy p,
-  .composerNodeBadges,
-  .composerNodeFooter {
-    display: none;
-  }
-}
-
 @container composer-card (max-height: 90px) {
-  .composerNodeMain .composerNodeIcon {
+  .cardDeleteButton.fui-Button {
+    top: 50%;
+    right: 12px;
     width: 24px;
+    min-width: 24px;
     height: 24px;
-    border-radius: 7px;
-    font-size: 12px;
-  }
-
-  .composerNodeEyebrow {
-    display: none;
-  }
-
-  .composerNodeCopy h3 {
-    display: -webkit-box;
-    overflow: hidden;
-    font-size: 9px;
-    white-space: normal;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
-  .cardDeleteButton {
-    top: -4px;
-    right: -4px;
-    width: 16px;
-    height: 16px;
-    font-size: 11px;
+    min-height: 24px;
+    transform: translateY(-50%);
   }
 }
 
 .cardAddMenu {
-  position: absolute;
-  z-index: 40;
-  top: 24px;
-  right: 18px;
-  width: 282px;
-  overflow: hidden;
-  border: 1px solid #d7dbd4;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 14px 34px rgba(30, 36, 31, 0.16);
+  box-sizing: border-box;
+  width: 240px;
+  min-width: 240px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  border-color: var(--border);
+  background: var(--bg);
   cursor: default;
-}
-
-.cardAddMenu.success {
-  border-top: 3px solid #22a447;
-}
-
-.cardAddMenu.failure {
-  border-top: 3px solid #ef4444;
-}
-
-.cardAddMenu > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 10px 7px 13px;
-  border-bottom: 1px solid #eceeea;
-  color: #626862;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.cardAddMenu > header button {
-  width: 22px;
-  height: 22px;
-  min-height: 22px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 15px;
-}
-
-.cardAddMenuGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 9px;
-}
-
-.cardAddMenuGrid > button {
-  min-width: 0;
-  min-height: 52px;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 7px 8px;
-  border-color: #e5e8e1;
-  background: #fafbf8;
-}
-
-.cardAddMenuGrid > button:hover:not(:disabled) {
-  border-color: #c8cec5;
-  background: #f2f5ef;
-}
-
-.cardAddMenuGrid .composerNodeIcon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  font-size: 14px;
-}
-
-.cardAddMenuGrid strong {
-  min-width: 0;
-  overflow: hidden;
-  color: #3f4540;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cardInspectorPanel {
   grid-area: inspector;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 20px;
-  border-left: 1px solid #dfe2dc;
-  background: #fff;
-  box-shadow: -7px 0 28px rgba(33, 38, 34, 0.025);
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: none;
   scrollbar-width: thin;
+  overflow-wrap: anywhere;
 }
 
 .cardInspectorPanel > .sectionHead {
@@ -1015,35 +790,73 @@ button.primary:hover {
   top: -20px;
   margin: -20px -20px 12px;
   padding: 20px 20px 14px;
-  border-bottom: 1px solid #eceeea;
-  background: rgba(255, 255, 255, 0.97);
-  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .cardAgentPanel {
   grid-area: agent;
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid #dfe2dc;
-  background: #fff;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.cardAgentResizeHandle {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.cardAgentResizeHandle > span {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--colorNeutralStroke1);
+  box-shadow: 0 0 0 2px var(--colorNeutralBackground1);
+  transition: width 120ms ease, background 120ms ease;
+}
+
+.cardAgentResizeHandle:hover > span,
+.cardAgentResizeHandle:focus-visible > span,
+.cardAgentPanel.resizing .cardAgentResizeHandle > span {
+  width: 56px;
+  background: var(--colorBrandStroke1);
+}
+
+.cardAgentResizeHandle:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.cardAgentPanel.resizing,
+.cardAgentPanel.resizing * {
+  cursor: ns-resize !important;
+  user-select: none;
 }
 
 .cardAgentPanel .embeddedInteraction {
   width: 100%;
   height: 100%;
   border-top: 0;
-  background: #fff;
+  background: var(--bg);
 }
 
 .embeddedInteraction .interactionEmpty {
-  background:
-    linear-gradient(#ffffffdd, #ffffffdd),
-    radial-gradient(circle at 10% 20%, #e6f5ea, transparent 32%);
+  background: var(--bg);
 }
 
 .dangerButton {
-  border-color: #fd9891;
+  border-color: var(--red);
   background: var(--red-bg);
   color: var(--red);
   font-weight: 650;
@@ -1056,7 +869,7 @@ button.primary:hover {
 }
 
 .react-flow__edge-path {
-  stroke: #8c8f97;
+  stroke: var(--border-input);
   stroke-width: 2;
 }
 
@@ -1116,15 +929,16 @@ button.primary:hover {
 
 .flowNode {
   position: relative;
+  display: flex;
+  align-items: stretch;
   overflow: visible;
-  width: 238px;
-  min-height: 72px;
+  width: 300px;
+  min-height: 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--workflow-card-radius);
   background: var(--bg);
-  box-shadow: none;
-  padding: 12px;
-  display: grid;
+  box-shadow: var(--shadow-raised);
+  padding: 0;
   gap: 0;
   color: var(--text);
   transition:
@@ -1134,8 +948,9 @@ button.primary:hover {
 }
 
 .flowNode:hover {
-  border-color: var(--focused);
-  background: var(--bg-sunken);
+  border-color: var(--border-input);
+  background: var(--bg);
+  box-shadow: var(--shadow-overlay);
 }
 
 .flowNode.selected,
@@ -1153,6 +968,7 @@ button.primary:hover {
   right: -8px;
   z-index: 5;
   width: 22px;
+  min-width: 22px;
   height: 22px;
   min-height: 0;
   padding: 0;
@@ -1164,89 +980,46 @@ button.primary:hover {
 
 .nodeDeleteBubble:hover {
   color: var(--red);
-  border-color: #fd9891;
+  border-color: var(--red);
   background: var(--red-bg);
 }
 
-.nodeHead {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
+.dockNodeAvatar {
+  flex: 0 0 auto;
 }
 
-.nodeTitle {
+.canvasNodeBody {
+  height: auto;
+  padding: 16px 28px 14px 20px;
+}
+
+.canvasNodeBody[data-persona-size="large"] .fui-Persona__quaternaryText {
+  display: block;
+}
+
+.canvasBranchRail {
+  position: absolute;
+  z-index: 4;
+  top: -1px;
+  right: -1px;
+  bottom: -1px;
   display: grid;
-  min-width: 0;
-  flex: 1 1 auto;
-  gap: 1px;
-}
-
-.nodeTitle strong {
-  font-weight: 700;
+  width: 8px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-radius: 0 calc(var(--workflow-card-radius) - 1px) calc(var(--workflow-card-radius) - 1px) 0;
 }
 
-.nodeTitle span {
-  color: var(--text-subtlest);
-  font-size: 12px;
-  line-height: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.canvasBranchRail > span {
+  min-height: 0;
+  background: var(--text-subtle);
 }
 
-.nodeRunState {
-  flex: 0 0 auto;
-  max-width: 72px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.canvasBranchRail > span.success {
+  background: var(--persona-available);
 }
 
-.glyph {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  border: 1px solid transparent;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.glyph.blue {
-  color: var(--brand);
-  background: var(--brand-subtle);
-  border-color: var(--brand-subtler);
-}
-
-.glyph.green {
-  color: var(--green);
-  background: var(--green-bg);
-  border-color: #7ee2b8;
-}
-
-.glyph.orange {
-  color: var(--orange);
-  background: var(--orange-bg);
-  border-color: #fbc828;
-}
-
-.glyph.purple {
-  color: var(--purple);
-  background: var(--purple-bg);
-  border-color: #d8a0f7;
-}
-
-.glyph.teal {
-  color: var(--teal);
-  background: var(--teal-bg);
-  border-color: #9dd9ee;
+.canvasBranchRail > span.failure {
+  background: var(--persona-do-not-disturb);
 }
 
 .chip,
@@ -1290,31 +1063,33 @@ button.primary:hover {
 .status.pass {
   background: var(--green-bg);
   color: var(--green);
-  border-color: #7ee2b8;
+  border-color: var(--green);
 }
 
 .status.warn {
   background: var(--orange-bg);
   color: var(--orange);
-  border-color: #fbc828;
+  border-color: var(--orange);
 }
 
 .status.stop {
   background: var(--red-bg);
   color: var(--red);
-  border-color: #fd9891;
+  border-color: var(--red);
 }
 
 .flowHandle {
-  width: 34px;
-  height: 34px;
+  width: 22px;
+  height: 22px;
   border: 0;
-  background: rgba(24, 104, 219, 0.08);
+  background: transparent;
   border-radius: 999px;
+  opacity: 0;
   transform: none;
   z-index: 20 !important;
   cursor: crosshair;
   pointer-events: auto !important;
+  transition: opacity 120ms ease;
 }
 
 .flowHandle::after {
@@ -1322,20 +1097,27 @@ button.primary:hover {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
   border: 2px solid var(--bg);
   border-radius: 999px;
   background: var(--brand);
-  box-shadow: var(--shadow-raised);
+  box-shadow: 0 0 0 1px var(--border);
   pointer-events: none;
   transform: translate(-50%, -50%);
 }
 
 .flowHandle:hover::after {
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
   background: var(--focused);
+}
+
+.flowNode:hover .flowHandle,
+.flowHandle:hover,
+.flowHandle:focus-visible,
+.flowHandle.active {
+  opacity: 1;
 }
 
 .flowHandle.active::after {
@@ -1347,13 +1129,13 @@ button.primary:hover {
 }
 
 .targetHandle {
-  left: -17px;
+  left: -11px;
   top: 50%;
   transform: translateY(-50%);
 }
 
 .sourceHandle {
-  right: -17px;
+  right: -11px;
   transform: translateY(-50%);
 }
 
@@ -1367,34 +1149,6 @@ button.primary:hover {
 
 .sourceHandle.split.index-1 {
   top: 64%;
-}
-
-.sourceHandle.true,
-.sourceHandle.body,
-.sourceHandle.success,
-.sourceHandle.approved {
-  background: rgba(33, 110, 78, 0.08);
-}
-
-.sourceHandle.true::after,
-.sourceHandle.body::after,
-.sourceHandle.success::after,
-.sourceHandle.approved::after {
-  background: var(--green);
-}
-
-.sourceHandle.false,
-.sourceHandle.done,
-.sourceHandle.failure,
-.sourceHandle.rejected {
-  background: rgba(174, 46, 36, 0.08);
-}
-
-.sourceHandle.false::after,
-.sourceHandle.done::after,
-.sourceHandle.failure::after,
-.sourceHandle.rejected::after {
-  background: var(--red);
 }
 
 .workflowCards {
@@ -1428,9 +1182,9 @@ button.primary:hover {
   justify-items: start;
   align-content: center;
   text-align: left;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--bg);
   box-shadow: var(--shadow-raised);
-  padding-right: 30px;
+  padding: 8px 30px 8px 12px;
 }
 
 .workflowCard.selected {
@@ -1448,7 +1202,7 @@ button.primary:hover {
 .workflowCardAdd {
   place-items: center;
   justify-items: center;
-  padding-right: 12px;
+  padding: 0;
   color: var(--brand);
   border-style: dashed;
   background: var(--brand-subtle);
@@ -1466,6 +1220,9 @@ button.primary:hover {
   top: -7px;
   right: -7px;
   width: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
   height: 20px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1480,7 +1237,7 @@ button.primary:hover {
 
 .workflowDeleteBubble:hover {
   color: var(--red);
-  border-color: #fd9891;
+  border-color: var(--red);
   background: var(--red-bg);
 }
 
@@ -1494,8 +1251,8 @@ button.primary:hover {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   gap: 5px;
-  width: min(680px, calc(100% - 440px));
-  min-width: 560px;
+  width: min(680px, calc(100% - 32px));
+  min-width: 0;
   padding: 7px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1519,26 +1276,63 @@ button.primary:hover {
 }
 
 .inspectorPanel {
-  position: absolute;
-  z-index: 9;
-  top: 68px;
-  right: 16px;
-  bottom: 16px;
-  width: 348px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: var(--shadow-overlay);
-  overflow: auto;
-  padding: 16px;
+  grid-area: inspector;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground1);
+  box-shadow: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 16px 20px;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+
+.inspectorPanel > *,
+.cardInspectorPanel > *,
+.inspectorBody,
+.inspectorSection,
+.inspectorSection .fui-AccordionItem,
+.inspectorSection .fui-AccordionPanel,
+.inspectorSection .fui-AccordionPanel > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Field,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Input,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Select,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Textarea,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Card,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-MessageBar,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-RadioGroup {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Input__input,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Select__select,
+:is(.inspectorPanel, .cardInspectorPanel) .fui-Textarea__textarea {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sectionHead {
+  position: sticky;
+  z-index: 2;
+  top: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  margin-bottom: 12px;
+  min-height: 56px;
+  margin: 0 -4px 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground1);
 }
 
 .sectionHead.compact {
@@ -1569,7 +1363,8 @@ h2 {
   min-width: 36px;
   height: 36px;
   padding: 0;
-  color: var(--brand);
+  border-radius: var(--borderRadiusMedium);
+  color: var(--colorBrandForeground1);
 }
 
 .skillDirectories {
@@ -1586,7 +1381,7 @@ h2 {
   padding: 0;
 }
 
-label {
+label:not([class*="fui-"]) {
   display: grid;
   gap: 6px;
   color: var(--text-subtle);
@@ -1595,9 +1390,9 @@ label {
   font-weight: 550;
 }
 
-input,
-select,
-textarea {
+input:not([class*="fui-"]),
+select:not([class*="fui-"]),
+textarea:not([class*="fui-"]) {
   width: 100%;
   border: 1px solid var(--border-input);
   border-radius: 6px;
@@ -1607,46 +1402,14 @@ textarea {
   outline-color: var(--focused);
 }
 
-input,
-select {
+input:not([class*="fui-"]),
+select:not([class*="fui-"]) {
   height: 36px;
 }
 
-textarea {
+textarea:not([class*="fui-"]) {
   min-height: 76px;
   resize: vertical;
-}
-
-.panel {
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  background: var(--bg);
-  box-shadow: none;
-  padding: 16px 0 0;
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.panelTitle,
-.kv {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.panelTitle strong,
-.kv b {
-  color: var(--text);
-  font-weight: 700;
-}
-
-.kv {
-  color: var(--text-subtle);
-  font-size: 12px;
-  line-height: 16px;
 }
 
 .buttonGrid {
@@ -1654,6 +1417,37 @@ textarea {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-top: 12px;
+}
+
+.buttonGrid > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.sectionFields > .buttonGrid {
+  margin-top: 0;
+}
+
+.sectionFields > .dangerButton {
+  justify-self: start;
+}
+
+.workflowMetricList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.workflowMetric.fui-Card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--borderRadiusMedium);
+  box-shadow: none;
 }
 
 .inlineFields {
@@ -1709,126 +1503,166 @@ textarea {
 }
 
 .jsonBox.invalid {
-  border-color: #fd9891;
+  border-color: var(--red);
   background: var(--red-bg);
 }
 
 .v03Inspector {
   display: grid;
   gap: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.modeSwitch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 2px;
+.modeSwitch.fui-TabList {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 0 0 8px;
-  border-radius: 6px;
-  background: var(--bg-neutral);
+  border-bottom: 1px solid var(--colorNeutralStroke2);
 }
 
-.modeSwitch.compact {
-  margin: 0;
+.modeSwitch .fui-Tab {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
-.modeSwitch button {
-  min-height: 30px;
-  border: 0;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.modeSwitch button.active {
-  background: var(--bg);
-  color: var(--brand);
-  box-shadow: var(--shadow-raised);
+.modeSwitch .fui-Tab__content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .permissionChoices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 4px;
 }
 
-.permissionChoice {
-  min-height: 96px;
+.permissionChoices .permissionChoice.fui-Radio {
+  align-items: flex-start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground2);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.permissionChoices .permissionChoice.fui-Radio:hover {
+  background: var(--colorNeutralBackground2Hover);
+}
+
+.permissionChoices .permissionChoice.fui-Radio:has(input:checked) {
+  border-color: var(--colorBrandStroke1);
+  background: var(--colorBrandBackground2);
+}
+
+.permissionChoice .fui-Radio__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 32px);
+  white-space: normal;
+}
+
+.permissionChoiceLabel {
   display: grid;
-  align-content: start;
-  gap: 5px;
-  padding: 11px;
-  text-align: left;
-  border-color: var(--border);
-  background: var(--bg-sunken);
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  padding-top: 1px;
 }
 
-.permissionChoice strong {
-  font-size: 12px;
-  line-height: 17px;
+.permissionChoiceLabel strong {
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
 }
 
-.permissionChoice span {
-  color: var(--text-subtlest);
-  font-size: 11px;
-  line-height: 16px;
+.permissionChoiceLabel small {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase100);
+  line-height: var(--lineHeightBase200);
   font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.permissionChoice.active {
-  border-color: var(--brand);
-  background: var(--brand-subtle);
-  box-shadow: 0 0 0 1px var(--brand);
-}
-
-.permissionChoice.full.active {
-  border-color: var(--red);
-  background: var(--red-bg);
-  box-shadow: 0 0 0 1px var(--red);
-}
-
-.permissionNotice {
+.permissionNotice.fui-MessageBar {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 0;
-  color: var(--text-subtlest);
-  font-size: 11px;
-  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.permissionNotice.danger {
-  color: var(--red);
+.permissionNotice .fui-MessageBarBody,
+.parameterTypeError .fui-MessageBarBody {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .inspectorSection {
-  padding: 16px 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--colorNeutralStroke2);
 }
 
 .inspectorSection:first-of-type {
   border-top: 0;
 }
 
-.inspectorSection > header {
+.inspectorSection .fui-AccordionItem {
+  background: transparent;
+}
+
+.inspectorSection .fui-AccordionHeader__button {
+  min-height: 52px;
+  padding: 8px 4px;
+}
+
+.inspectorSectionHeading {
   display: grid;
-  gap: 3px;
-  margin-bottom: 10px;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
 }
 
-.inspectorSection > header strong {
-  font-size: 13px;
-  line-height: 18px;
+.inspectorSectionHeading > :last-child:not(:first-child) {
+  color: var(--colorNeutralForeground3);
+  line-height: var(--lineHeightBase200);
 }
 
-.inspectorSection > header p {
+.inspectorSection .fui-AccordionPanel {
   margin: 0;
-  color: var(--text-subtlest);
-  font-size: 12px;
-  line-height: 17px;
-  font-weight: 400;
+}
+
+.inspectorSection .fui-AccordionPanel > div {
+  padding: 0 4px 16px;
 }
 
 .sectionFields {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sectionFields .fui-Field,
+.sectionFields .fui-Input,
+.sectionFields .fui-Select,
+.sectionFields .fui-Textarea,
+.fieldStack .fui-Field,
+.fieldStack .fui-Input,
+.fieldStack .fui-Select,
+.fieldStack .fui-Textarea {
+  width: 100%;
+  min-width: 0;
 }
 
 .fieldRow {
@@ -1842,8 +1676,7 @@ textarea {
   line-height: 1.5;
 }
 
-.checkLine,
-.fieldRequired {
+.checkLine {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1851,8 +1684,7 @@ textarea {
   color: var(--text-subtle);
 }
 
-.checkLine input,
-.fieldRequired input {
+.checkLine input {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
@@ -1860,26 +1692,10 @@ textarea {
 
 .pathSummary {
   display: flex;
-  gap: 8px;
-}
-
-.pathSummary span {
-  padding: 3px 8px;
-  border-radius: 4px;
-  color: var(--text-subtle);
-  background: var(--bg-neutral);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.pathSummary span.success {
-  color: var(--green);
-  background: var(--green-bg);
-}
-
-.pathSummary span.failure {
-  color: var(--red);
-  background: var(--red-bg);
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 4px 0;
+  border-top: 1px solid var(--colorNeutralStroke2);
 }
 
 .bindingList,
@@ -1893,13 +1709,16 @@ textarea {
   gap: 10px;
 }
 
-.inputParameterCard {
+.inputParameterCard.fui-Card {
   display: grid;
-  gap: 7px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: var(--borderRadiusLarge);
+  background: var(--colorNeutralBackground2);
+  box-shadow: none;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inputParameterHead {
@@ -1907,26 +1726,26 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
-.inputParameterHead strong {
-  font-size: 12px;
-}
-
-.inputParameterHead span {
-  color: var(--text-subtlest);
-  font-size: 10px;
+.inputParameterMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .inputParameterControls {
   display: grid;
   gap: 7px;
+  min-width: 0;
 }
 
 .inputParameterControls > input,
 .inputParameterControls > select,
 .inputParameterControls > textarea,
-.parameterJson textarea {
+.parameterJson .fui-Textarea {
   width: 100%;
 }
 
@@ -1935,15 +1754,13 @@ textarea {
   font-size: 11px;
 }
 
-.inputParameterControls select.invalid {
-  border-color: #fd9891;
-  background: var(--red-bg);
+.inputParameterControls .fui-Select.invalid {
+  border-color: var(--colorPaletteRedBorder2);
+  background: var(--colorPaletteRedBackground1);
 }
 
-.parameterTypeError {
-  color: var(--red);
-  font-size: 10px;
-  line-height: 1.4;
+.parameterTypeError.fui-MessageBar {
+  margin: 0;
 }
 
 .parameterBoolean {
@@ -1955,20 +1772,16 @@ textarea {
   gap: 4px;
 }
 
-.parameterJson.invalid textarea {
-  border-color: #fd9891;
-  background: var(--red-bg);
-}
-
-.parameterJson small {
-  color: var(--red);
+.parameterJson.invalid .fui-Textarea {
+  border-color: var(--colorPaletteRedBorder2);
+  background: var(--colorPaletteRedBackground1);
 }
 
 .parameterHint {
+  display: block;
   margin: 0;
-  color: var(--text-subtle);
-  font-size: 11px;
-  line-height: 1.45;
+  color: var(--colorNeutralForeground3);
+  line-height: var(--lineHeightBase200);
 }
 
 .expressionHelp {
@@ -1976,18 +1789,12 @@ textarea {
   font-size: 11px;
 }
 
-.expressionHelp summary {
-  cursor: pointer;
-  color: var(--brand);
-}
-
-.expressionHelp > div {
+.expressionHelp [role="region"] > div {
   display: grid;
   gap: 6px;
-  margin-top: 8px;
   padding: 9px;
-  border-radius: 7px;
-  background: var(--bg-sunken);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground2);
 }
 
 .expressionHelp p {
@@ -2007,42 +1814,53 @@ textarea {
   align-items: center;
 }
 
-.bindingRow input,
-.bindingRow select,
-.schemaField input,
-.schemaField select {
+.bindingRow .fui-Input,
+.bindingRow .fui-Select,
+.schemaField .fui-Input,
+.schemaField .fui-Select {
   min-width: 0;
   height: 32px;
-  padding: 5px 7px;
-  font-size: 11px;
 }
 
 .bindingTarget {
-  color: var(--brand);
+  color: var(--colorBrandForeground1);
 }
 
 .schemaField {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px 68px 30px;
-  gap: 5px;
+  grid-template-columns: minmax(0, 1fr) 90px max-content 30px;
+  gap: 6px;
   align-items: center;
 }
 
 .schemaField.fixedText {
-  grid-template-columns: minmax(0, 1fr) 68px 30px;
+  grid-template-columns: minmax(0, 1fr) max-content 30px;
 }
 
 .schemaBuilder.compact .schemaField {
-  grid-template-columns: minmax(0, 1fr) 82px 62px 30px;
+  grid-template-columns: minmax(0, 1fr) 82px max-content 30px;
 }
 
 .schemaBuilder.compact .schemaField.fixedText {
-  grid-template-columns: minmax(0, 1fr) 62px 30px;
+  grid-template-columns: minmax(0, 1fr) max-content 30px;
 }
 
-.fieldRequired {
+.fieldRequired.fui-Checkbox {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: start;
+  min-width: max-content;
   gap: 4px;
-  font-size: 10px;
+  font-size: var(--fontSizeBase100);
+}
+
+.schemaField.fixedText > .fieldRequired {
+  grid-column: 2;
+}
+
+.schemaField > .iconTextButton {
+  grid-row: 1;
+  grid-column: -2 / -1;
 }
 
 .iconTextButton {
@@ -2050,14 +1868,14 @@ textarea {
   min-width: 30px;
   min-height: 30px;
   padding: 0;
-  color: var(--text-subtlest);
+  color: var(--colorNeutralForeground3);
 }
 
 .secondaryAction {
   justify-self: start;
   min-height: 30px;
-  color: var(--brand);
-  font-size: 12px;
+  color: var(--colorBrandForeground1);
+  font-size: var(--fontSizeBase200);
 }
 
 .jsonEditor {
@@ -2065,26 +1883,21 @@ textarea {
   gap: 4px;
 }
 
-.jsonEditor textarea {
+.jsonEditor .fui-Textarea__textarea {
   min-height: 128px;
   font-size: 11px;
   line-height: 1.45;
 }
 
-.jsonEditor.readOnly textarea {
-  color: var(--text-subtle);
-  background: var(--bg-sunken);
+.jsonEditor.readOnly .fui-Textarea {
+  color: var(--colorNeutralForeground2);
+  background: var(--colorNeutralBackground2);
   cursor: default;
 }
 
-.jsonEditor.invalid textarea {
-  border-color: #fd9891;
-  background: var(--red-bg);
-}
-
-.jsonEditor span {
-  color: var(--red);
-  font-size: 11px;
+.jsonEditor.invalid .fui-Textarea {
+  border-color: var(--colorPaletteRedBorder2);
+  background: var(--colorPaletteRedBackground1);
 }
 
 .nodeInteraction {
@@ -2116,7 +1929,7 @@ textarea {
   gap: 8px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--border);
-  background: #fafbf8;
+  background: var(--bg-sunken);
 }
 
 .interactionIdentity {
@@ -2127,18 +1940,18 @@ textarea {
   color: var(--text);
 }
 
-.interactionIdentity > .semi-icon {
+.interactionIdentity > svg {
   color: var(--brand);
 }
 
-.interactionHeader > .status {
+.interactionStatus {
   margin-left: auto;
 }
 
 .interactionStop {
   min-height: 26px;
   padding: 3px 9px;
-  border-color: #fd9891;
+  border-color: var(--red);
   color: var(--red);
   font-size: 11px;
 }
@@ -2153,84 +1966,158 @@ textarea {
 
 .agentMessages {
   min-height: 0;
-  overflow: hidden;
-}
-
-.agentMessages .semi-ai-chat-dialogue {
-  height: 100%;
-}
-
-.agentMessages .semi-ai-chat-dialogue-list {
-  padding: 6px 0 12px;
+  overflow: auto;
   scrollbar-width: thin;
 }
 
-.agentMessages .semi-ai-chat-dialogue-wrapper {
-  align-items: flex-start;
-  padding: 6px 16px;
-  column-gap: 10px;
+.agentDialogueList {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
 }
 
-.agentMessages .semi-ai-chat-dialogue-title {
-  color: var(--text-subtle);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 700;
+.agentMessageCard {
+  width: min(760px, 100%);
+  gap: 8px;
+  padding: 12px;
 }
 
-.agentMessages .semi-ai-chat-dialogue-content {
-  color: var(--text);
-  font-size: 13px;
+.agentMessageCard.user {
+  justify-self: end;
+  width: min(680px, 92%);
 }
 
-.agentMessages .semi-markdownRender {
+.agentMessageCard > :first-child {
+  padding: 0;
+}
+
+.agentMessageContent {
+  display: grid;
+  gap: 8px;
+  padding-left: 40px;
   color: var(--text);
   font-size: 13px;
   line-height: 19px;
 }
 
-.agentChatInput {
-  margin: 8px 12px 10px;
-  min-height: 76px;
-  max-height: 140px;
+.agentMessageContent p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.agentChatInput.disabled {
-  opacity: 0.55;
-  pointer-events: none;
+.agentComposer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 10px 14px 14px;
+  overflow: hidden;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 24px;
+  background: var(--colorNeutralBackground1);
+  box-shadow: var(--shadow4);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.agentComposer:focus-within {
+  border-color: var(--colorNeutralStroke1);
+  box-shadow: var(--shadow8);
+}
+
+.agentComposerTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 88px;
+}
+
+.agentChatInput.fui-Textarea {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 82px;
+  max-height: 180px;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 24px 0 0 0;
+  background: transparent;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.agentChatInput.fui-Textarea::after,
+.agentChatInput.fui-Textarea:focus-within::after {
+  display: none !important;
+  content: none !important;
+}
+
+.agentChatInput.fui-Textarea:hover,
+.agentChatInput.fui-Textarea:focus-within {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.agentChatInput textarea {
+  min-height: 82px;
+  max-height: 180px;
+  padding: 18px 20px 8px;
+  border: 0 !important;
+  border-radius: inherit;
+  outline: 0 !important;
+  background: transparent;
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  resize: none;
+}
+
+.agentChatInput textarea::placeholder {
+  color: var(--colorNeutralForeground3);
+}
+
+.agentComposerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 4px 14px 10px 10px;
+}
+
+.agentComposerHint {
+  overflow: hidden;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentComposerSend.fui-Button {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  margin-right: 16px;
+  padding: 0;
+  border-radius: var(--borderRadiusCircular) !important;
+}
+
+.agentComposerSend.fui-Button:disabled {
+  border-color: var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground3);
+  color: var(--colorNeutralForegroundDisabled);
+  opacity: 1;
+}
+
+.agentComposer.disabled {
+  background: var(--colorNeutralBackground2);
 }
 
 .interactionError {
   margin: 0 12px;
-  border-left: 3px solid var(--red);
-  background: var(--red-bg);
-  color: var(--red);
-  padding: 6px 9px;
-  font-size: 12px;
-}
-
-.aiRuntimeAvatar {
-  width: 26px;
-  height: 26px;
-  border: 1px solid #c5b7dc;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #604786;
-  background: #f4effb;
-}
-
-.aiRuntimeAvatar.system {
-  border-color: var(--border);
-  color: var(--text-subtle);
-  background: var(--bg-sunken);
-}
-
-.aiRuntimeAvatar.user {
-  border-color: var(--brand-subtler);
-  color: var(--brand);
-  background: var(--brand-subtle);
 }
 
 .runtimeCallBlock {
@@ -2274,7 +2161,7 @@ textarea {
   padding-top: 5px;
 }
 
-.runtimeValue summary {
+.runtimeValue > button {
   color: var(--text-subtlest);
   cursor: pointer;
   font-size: 11px;
@@ -2304,19 +2191,19 @@ textarea {
   display: grid;
   grid-template-rows: 44px minmax(0, 1fr);
   overflow: hidden;
-  background: #fff;
-  color: #24262a;
+  background: var(--bg);
+  color: var(--text);
 }
 
 .shellTerminal .interactionHeader {
-  border-color: #eceeeb;
-  background: #fff;
-  color: #4a4e4b;
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--text-subtle);
 }
 
 .shellTerminal .interactionIdentity,
-.shellTerminal .interactionIdentity > .semi-icon {
-  color: #343735;
+.shellTerminal .interactionIdentity > svg {
+  color: var(--text);
 }
 
 .terminalViewport {
@@ -2326,7 +2213,7 @@ textarea {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 15px;
   line-height: 22px;
-  scrollbar-color: #c8ccc8 #fff;
+  scrollbar-color: #c8ccc8 var(--bg);
 }
 
 .terminalViewport pre {
@@ -2346,13 +2233,13 @@ textarea {
 }
 
 .terminalCommand {
-  color: #24262a;
+  color: var(--text);
   margin-bottom: 4px;
 }
 
 .terminalCommand span,
 .terminalInputLine > span {
-  color: #202322;
+  color: var(--text);
 }
 
 .terminalInputLine > span {
@@ -2364,11 +2251,11 @@ textarea {
 
 .terminalErrorOutput,
 .terminalExit.failed {
-  color: #b42318;
+  color: var(--red);
 }
 
 .terminalExit {
-  color: #777d78;
+  color: var(--text-subtle);
 }
 
 .terminalInputLine {
@@ -2376,7 +2263,7 @@ textarea {
   align-items: baseline;
   gap: 9px;
   min-height: 22px;
-  color: #202322;
+  color: var(--text);
 }
 
 .terminalInputLine.disabled {
@@ -2389,10 +2276,13 @@ textarea {
   height: 22px;
   padding: 0;
   border: 0;
+  border-radius: 0;
   outline: 0;
   background: transparent;
-  color: #202322;
-  caret-color: #202322;
+  box-shadow: none;
+  color: var(--text);
+  caret-color: var(--text);
+  appearance: none;
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 15px;
   line-height: 22px;
@@ -2449,11 +2339,10 @@ td strong {
   }
 
   .nodeDock {
-    left: auto;
-    right: 380px;
-    transform: none;
-    width: 520px;
-    min-width: 0;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(620px, calc(100% - 32px));
   }
 
   .cardEditorLayout {
@@ -2464,7 +2353,8 @@ td strong {
 
 @media (max-width: 860px) {
   body {
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .app {
@@ -2484,7 +2374,7 @@ td strong {
 
   .cardEditorLayout {
     grid-template-columns: minmax(0, 1fr) 300px;
-    grid-template-rows: 44px minmax(300px, 1fr) 240px;
+    grid-template-rows: 44px minmax(260px, 1fr) var(--card-agent-height, 240px);
   }
 
   .cardInspectorPanel {
@@ -2498,8 +2388,14 @@ td strong {
   }
 
   .layout {
-    grid-template-rows: 720px 300px;
-    overflow: visible;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 720px 300px auto;
+    grid-template-areas:
+      "canvas"
+      "interaction"
+      "inspector";
+    overflow-x: hidden;
+    overflow-y: visible;
   }
 
   .toolbarGroup {
@@ -2508,12 +2404,12 @@ td strong {
   }
 
   .inspectorPanel {
-    top: auto;
-    left: 12px;
-    right: 12px;
-    bottom: 16px;
-    width: auto;
-    max-height: 280px;
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+    border-top: 1px solid var(--border);
+    border-left: 0;
   }
 
   .workflowCards {

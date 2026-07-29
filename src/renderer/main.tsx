@@ -1,7 +1,42 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AIChatDialogue, AIChatInput, Tag } from "@douyinfe/semi-ui";
-import { IconCode, IconServer, IconTerminal, IconUser, IconWrench } from "@douyinfe/semi-icons";
+import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  FluentProvider,
+  Input,
+  MessageBar,
+  MessageBarBody,
+  Select,
+  Spinner,
+  Tab,
+  TabList,
+  Text,
+  Textarea,
+  Tooltip,
+  webLightTheme,
+  type BadgeProps
+} from "@fluentui/react-components";
+import {
+  Add20Regular,
+  ArrowUp20Regular,
+  Bot24Regular,
+  Delete16Regular,
+  Dismiss16Regular,
+  Person24Regular,
+  Server24Regular,
+  Stop16Regular,
+  WindowConsole20Regular,
+  Wrench24Regular
+} from "@fluentui/react-icons";
 import {
   Background,
   Controls,
@@ -31,9 +66,27 @@ import type {
   WorkflowValidationResult,
   WorkflowVersionRecord
 } from "../shared/types";
-import { buildAgentDialogue, buildAgentInputDialogue, collectShellTranscript, formatRuntimeValue } from "./node-interaction-model";
+import {
+  buildAgentDialogue,
+  buildAgentInputDialogue,
+  collectShellTranscript,
+  formatRuntimeValue,
+  type AgentDialogueContentItem,
+  type AgentDialogueMessage
+} from "./node-interaction-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
-import { WorkflowCardComposer } from "./workflow-card-composer";
+import { InspectorSection, InspectorTabs } from "./inspector-components";
+import {
+  getWorkflowNodeMetadata,
+  WorkflowCardComposer,
+  WorkflowNodePersonaContent
+} from "./workflow-card-composer";
+import {
+  workflowNodeAvatarProps,
+  workflowNodeDescription,
+  workflowOutletTone,
+  workflowNodeTypeLabel,
+} from "./workflow-node-visuals";
 import "./styles.css";
 
 type AgentDetection = { profile: AgentProfile; installed: boolean; modes: string[] };
@@ -43,7 +96,8 @@ type WorkflowFlowNodeData = {
   description: string;
   nodeType: WorkflowNodeType;
   status?: string;
-  badges: string[];
+  metadata: string[];
+  incomingTone: "success" | "failure" | "neutral";
   outlets: string[];
   pendingSource?: { nodeId: string; handleId: string };
   deletable: boolean;
@@ -54,7 +108,12 @@ type WorkflowFlowNode = Node<WorkflowFlowNodeData>;
 type WorkflowFlowEdge = Edge;
 
 const workflowViewStorageKey = "any-harness.workflow-view";
+const workflowInspectorModeStorageKey = "any-harness.workflow-inspector-advanced";
 type WorkflowViewMode = "canvas" | "cards";
+const cardAgentPanelMinHeight = 180;
+const cardAgentPanelFallbackHeight = 520;
+const cardWorkspaceMinHeight = 260;
+const cardTabsHeight = 44;
 
 type NodeTemplate = { type: WorkflowNodeType; name: string; description: string; config: Record<string, unknown>; disabled?: boolean };
 
@@ -105,7 +164,17 @@ function App() {
   const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
     window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
   );
+  const [cardAgentPanelHeight, setCardAgentPanelHeight] = useState(cardAgentPanelFallbackHeight);
+  const [cardAgentPanelLimit, setCardAgentPanelLimit] = useState(cardAgentPanelFallbackHeight);
+  const [resizingCardAgentPanel, setResizingCardAgentPanel] = useState(false);
   const inspectorRef = useRef<HTMLElement>(null);
+  const cardEditorRef = useRef<HTMLElement>(null);
+  const cardAgentResizeRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startHeight: number;
+    maxHeight: number;
+  }>();
   const startingRunRef = useRef(false);
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
@@ -121,6 +190,19 @@ function App() {
 
   useEffect(() => {
     window.localStorage.setItem(workflowViewStorageKey, viewMode);
+  }, [viewMode]);
+
+  React.useLayoutEffect(() => {
+    if (viewMode !== "cards" || !cardEditorRef.current) return;
+    const syncPanelLimit = (maximize: boolean) => {
+      const nextLimit = availableCardAgentPanelMaxHeight();
+      setCardAgentPanelLimit(nextLimit);
+      setCardAgentPanelHeight((height) => maximize ? nextLimit : Math.min(height, nextLimit));
+    };
+    syncPanelLimit(true);
+    const observer = new ResizeObserver(() => syncPanelLimit(false));
+    observer.observe(cardEditorRef.current);
+    return () => observer.disconnect();
   }, [viewMode]);
 
   useEffect(() => {
@@ -269,6 +351,57 @@ function App() {
     await refreshRunState(selectedRunId);
   }
 
+  function availableCardAgentPanelMaxHeight() {
+    const layoutHeight = cardEditorRef.current?.getBoundingClientRect().height ?? 0;
+    const availableHeight = layoutHeight - cardTabsHeight - cardWorkspaceMinHeight;
+    return Math.max(
+      cardAgentPanelMinHeight,
+      availableHeight || cardAgentPanelFallbackHeight
+    );
+  }
+
+  function beginCardAgentPanelResize(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const maxHeight = availableCardAgentPanelMaxHeight();
+    setCardAgentPanelLimit(maxHeight);
+    cardAgentResizeRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: cardAgentPanelHeight,
+      maxHeight
+    };
+    setResizingCardAgentPanel(true);
+  }
+
+  function moveCardAgentPanelResize(event: React.PointerEvent<HTMLDivElement>) {
+    const resize = cardAgentResizeRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    const nextHeight = resize.startHeight - (event.clientY - resize.startY);
+    setCardAgentPanelHeight(Math.max(cardAgentPanelMinHeight, Math.min(resize.maxHeight, nextHeight)));
+  }
+
+  function endCardAgentPanelResize(event: React.PointerEvent<HTMLDivElement>) {
+    const resize = cardAgentResizeRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    cardAgentResizeRef.current = undefined;
+    setResizingCardAgentPanel(false);
+  }
+
+  function resizeCardAgentPanelWithKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const direction = event.key === "ArrowUp" ? 1 : -1;
+    const maxHeight = availableCardAgentPanelMaxHeight();
+    setCardAgentPanelLimit(maxHeight);
+    setCardAgentPanelHeight((height) =>
+      Math.max(cardAgentPanelMinHeight, Math.min(maxHeight, height + direction * 20))
+    );
+  }
+
   async function exportDraftDsl() {
     if (!graph || !selectedWorkflowId) return;
     await window.anyHarness.updateWorkflowDraft(selectedWorkflowId, graph);
@@ -391,8 +524,8 @@ function App() {
   const inspectorContent = (
     <>
       <div className="sectionHead">
-        <h2>{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</h2>
-        <span className={`status ${validation ? (validation.ok ? "pass" : "stop") : "ready"}`}>{validation ? (validation.ok ? "valid" : "needs review") : "not validated"}</span>
+        <Text as="h2" size={500} weight="semibold">{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</Text>
+        <StatusBadge status={validation ? (validation.ok ? "valid" : "needs review") : "not validated"} />
       </div>
 
       {selectedNode ? (
@@ -405,22 +538,25 @@ function App() {
           onConfigPatch={updateSelectedNodeConfig}
         />
       ) : selectedEdge ? (
-        <div className="fieldStack">
-          <label>
-            Edge outlet
-            <select value={selectedEdge.outlet ?? "default"} onChange={(event) => updateSelectedEdgeOutlet(event.target.value)}>
-              <option value="default">default</option>
-              <option value="success">success</option>
-              <option value="failure">failure</option>
-              <option value="true">true</option>
-              <option value="false">false</option>
-              <option value="body">body</option>
-              <option value="done">done</option>
-              <option value="approved">approved</option>
-              <option value="rejected">rejected</option>
-            </select>
-          </label>
-          <button className="dangerButton" type="button" onClick={deleteSelectedEdge}>Delete connection</button>
+        <div className="inspectorBody v03Inspector">
+          <InspectorSection title="Connection">
+            <Field label="Edge outlet">
+              <Select value={selectedEdge.outlet ?? "default"} onChange={(event) => updateSelectedEdgeOutlet(event.target.value)}>
+                <option value="default">default</option>
+                <option value="success">success</option>
+                <option value="failure">failure</option>
+                <option value="true">true</option>
+                <option value="false">false</option>
+                <option value="body">body</option>
+                <option value="done">done</option>
+                <option value="approved">approved</option>
+                <option value="rejected">rejected</option>
+              </Select>
+            </Field>
+            <Button appearance="secondary" className="dangerButton" icon={<Delete16Regular />} type="button" onClick={deleteSelectedEdge}>
+              Delete connection
+            </Button>
+          </InspectorSection>
         </div>
       ) : (
         <WorkflowInspector
@@ -446,26 +582,16 @@ function App() {
           <div className="mark">A</div>
           <strong>any harness</strong>
         </div>
-        <div className="workflowViewSwitch" role="tablist" aria-label="Workflow editor view">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "canvas"}
-            className={viewMode === "canvas" ? "active" : ""}
-            onClick={() => setViewMode("canvas")}
-          >
-            Canvas
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "cards"}
-            className={viewMode === "cards" ? "active" : ""}
-            onClick={() => setViewMode("cards")}
-          >
-            Cards
-          </button>
-        </div>
+        <TabList
+          className="workflowViewSwitch"
+          aria-label="Workflow editor view"
+          selectedValue={viewMode}
+          onTabSelect={(_event, data) => setViewMode(data.value as WorkflowViewMode)}
+          size="small"
+        >
+          <Tab value="canvas">Canvas</Tab>
+          <Tab value="cards">Cards</Tab>
+        </TabList>
         {viewMode === "cards" && (
           <>
             <div className="cardTopbarMeta">
@@ -503,33 +629,52 @@ function App() {
 
             <div className="workflowCards" aria-label="Workflow list">
               <div className="workflowCardList">
-                <button className="workflowCard workflowCardAdd" onClick={createWorkflow} title="New workflow">
-                  <span>+</span>
-                </button>
+                <Tooltip content="New workflow" relationship="label">
+                  <Button className="workflowCard workflowCardAdd" onClick={createWorkflow} icon={<Add20Regular />} aria-label="New workflow" />
+                </Tooltip>
                 {workflows.map((workflow) => (
-                  <button key={workflow.id} className={`workflowCard ${workflow.id === selectedWorkflowId ? "selected" : ""}`} onClick={() => selectWorkflow(workflow)}>
-                    <span
+                  <Card
+                    key={workflow.id}
+                    className={`workflowCard ${workflow.id === selectedWorkflowId ? "selected" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={workflow.id === selectedWorkflowId}
+                    onClick={() => selectWorkflow(workflow)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        void selectWorkflow(workflow);
+                      }
+                    }}
+                  >
+                    <Button
+                      appearance="subtle"
+                      size="small"
                       className="workflowDeleteBubble"
-                      title="Delete workflow"
+                      icon={<Dismiss16Regular />}
+                      aria-label={`Delete ${workflow.name}`}
                       onClick={(event) => {
                         event.stopPropagation();
                         void deleteWorkflowById(workflow.id);
                       }}
-                    >
-                      ×
-                    </span>
+                    />
                     <strong>{workflow.name}</strong>
-                  </button>
+                  </Card>
                 ))}
               </div>
             </div>
 
             <div className="nodeDock">
               {nodeTemplates.map((template) => (
-                <button key={template.type} className="dockButton" disabled={template.disabled} title={template.disabled ? `${labelForType(template.type)} node is unavailable` : `Add ${labelForType(template.type)} node`} onClick={() => addWorkflowNode(template)}>
-                  <span className={`glyph ${colorForType(template.type)}`}>{symbolForType(template.type)}</span>
-                  <strong>{labelForType(template.type)}</strong>
-                </button>
+                <Button key={template.type} className="dockButton" disabled={template.disabled} title={template.disabled ? `${workflowNodeTypeLabel(template.type)} node is unavailable` : `Add ${workflowNodeTypeLabel(template.type)} node`} onClick={() => addWorkflowNode(template)}>
+                  <Avatar
+                    className="dockNodeAvatar"
+                    size={28}
+                    {...workflowNodeAvatarProps(template.type)}
+                    aria-label={`${workflowNodeTypeLabel(template.type)} node`}
+                  />
+                  <strong>{workflowNodeTypeLabel(template.type)}</strong>
+                </Button>
               ))}
             </div>
           </section>
@@ -549,7 +694,11 @@ function App() {
           />
         </section>
       ) : (
-        <section className="cardEditorLayout">
+        <section
+          ref={cardEditorRef}
+          className="cardEditorLayout"
+          style={{ "--card-agent-height": `${cardAgentPanelHeight}px` } as React.CSSProperties}
+        >
           <WorkflowTabs
             workflows={workflows}
             selectedId={selectedWorkflowId}
@@ -586,7 +735,28 @@ function App() {
           <aside ref={inspectorRef} className="cardInspectorPanel" aria-label="Node inspector">
             {inspectorContent}
           </aside>
-          <div className="cardAgentPanel">
+          <div className={`cardAgentPanel ${resizingCardAgentPanel ? "resizing" : ""}`}>
+            <div
+              className="cardAgentResizeHandle"
+              role="separator"
+              tabIndex={0}
+              aria-label="Resize chat panel"
+              aria-orientation="horizontal"
+              aria-valuemin={cardAgentPanelMinHeight}
+              aria-valuemax={Math.round(cardAgentPanelLimit)}
+              aria-valuenow={Math.round(cardAgentPanelHeight)}
+              onPointerDown={beginCardAgentPanelResize}
+              onPointerMove={moveCardAgentPanelResize}
+              onPointerUp={endCardAgentPanelResize}
+              onPointerCancel={endCardAgentPanelResize}
+              onLostPointerCapture={() => {
+                cardAgentResizeRef.current = undefined;
+                setResizingCardAgentPanel(false);
+              }}
+              onKeyDown={resizeCardAgentPanelWithKeyboard}
+            >
+              <span aria-hidden="true" />
+            </div>
             <NodeInteractionPanel
               selectedNode={selectedNode}
               runGraph={visibleRunGraph}
@@ -619,40 +789,50 @@ function WorkflowTabs({
 }) {
   return (
     <nav className="workflowTabs" aria-label="Open workflows">
-      <div className="workflowTabList" role="tablist">
+      <TabList
+        className="workflowTabList"
+        selectedValue={selectedId}
+        onTabSelect={(_event, data) => {
+          const workflow = workflows.find((item) => item.id === data.value);
+          if (workflow) onSelect(workflow);
+        }}
+        aria-label="Open workflows"
+        appearance="subtle"
+        size="small"
+      >
         {workflows.map((workflow) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workflow.id === selectedId}
-            className={`workflowTab ${workflow.id === selectedId ? "active" : ""}`}
+          <Tab
+            className="workflowTab"
+            icon={<span className="workflowTabDot" aria-hidden="true" />}
             key={workflow.id}
-            onClick={() => onSelect(workflow)}
+            value={workflow.id}
+            onKeyDown={(event) => {
+              if (event.key !== "Delete") return;
+              event.preventDefault();
+              onDelete(workflow.id);
+            }}
           >
-            <span className="workflowTabDot" />
-            <strong>{workflow.name}</strong>
-            <i
-              role="button"
-              tabIndex={0}
-              aria-label={`Close ${workflow.name}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete(workflow.id);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
+            <span className="workflowTabContent">
+              <span className="workflowTabLabel">{workflow.name}</span>
+              <span
+                className="workflowTabClose"
+                title={`Close ${workflow.name}`}
+                aria-hidden="true"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
                   event.stopPropagation();
                   onDelete(workflow.id);
-                }
-              }}
-            >
-              ×
-            </i>
-          </button>
+                }}
+              >
+                <Dismiss16Regular />
+              </span>
+            </span>
+          </Tab>
         ))}
-        <button className="workflowTabAdd" type="button" onClick={onCreate} title="New workflow" aria-label="New workflow">+</button>
-      </div>
+      </TabList>
+      <Tooltip content="New workflow" relationship="label">
+        <Button className="workflowTabAction" appearance="subtle" size="small" icon={<Add20Regular />} type="button" onClick={onCreate} aria-label="New workflow" />
+      </Tooltip>
       <span className="workflowTabHint">Local workflow windows</span>
     </nav>
   );
@@ -703,7 +883,7 @@ function NodeInteractionPanel({
         />
       ) : (
         <div className="interactionEmpty">
-          <IconTerminal size="extra-large" />
+          <WindowConsole20Regular />
           <span>Select an Agent or Shell node to start the workflow.</span>
         </div>
       )}
@@ -729,57 +909,104 @@ function AgentNodeChat({
   onStop: () => Promise<void>;
 }) {
   const chats = useMemo(() => runGraph ? [...buildAgentInputDialogue(runGraph, node.id), ...buildAgentDialogue(runGraph.events, node.id)] : [], [runGraph, node.id]);
+  const [prompt, setPrompt] = useState("");
+  const submit = () => {
+    const next = prompt.trim();
+    if (!next || active) return;
+    setPrompt("");
+    void onSend(next);
+  };
   return (
     <div className="agentChat">
-      <InteractionHeader icon={<IconCode />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
+      <InteractionHeader icon={<Bot24Regular />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
       <div className="agentMessages">
         {chats.length > 0 ? (
-          <AIChatDialogue
-            chats={chats}
-            align="leftAlign"
-            mode="noBubble"
-            roleConfig={{
-              assistant: { name: node.name, color: "indigo" },
-              user: { name: "You", color: "blue" },
-              system: { name: "Runtime", color: "grey" }
-            }}
-            dialogueRenderConfig={{
-              renderDialogueAction: () => null,
-              renderDialogueAvatar: ({ message }) => (
-                <span className={`aiRuntimeAvatar ${message?.role ?? "assistant"}`}>
-                  {message?.role === "system" ? <IconServer /> : message?.role === "user" ? <IconUser /> : <IconCode />}
-                </span>
-              )
-            }}
-            renderDialogueContentItem={{
-              function_call: (item) => <RuntimeCallBlock kind="tool" item={asRecord(item)} />,
-              mcp_call: (item) => <RuntimeCallBlock kind="mcp" item={asRecord(item)} />
-            }}
-          />
+          <div className="agentDialogueList">
+            {chats.map((message) => (
+              <AgentMessageCard key={message.id} message={message} agentName={node.name} />
+            ))}
+          </div>
         ) : (
-          <div className="interactionEmpty"><IconCode size="extra-large" /><span>Send a message to start this workflow from {node.name}.</span></div>
+          <div className="interactionEmpty"><Bot24Regular /><span>Send a message to start this workflow from {node.name}.</span></div>
         )}
       </div>
-      {error && <div className="interactionError" role="alert">{error}</div>}
-      <AIChatInput
-        className={`agentChatInput ${active ? "disabled" : ""}`}
-        keepSkillAfterSend={false}
-        placeholder={active ? "Workflow is running…" : `Message ${node.name}`}
-        generating={runNodeStatus === "running"}
-        canSend={!active}
-        showUploadButton={false}
-        showReference={false}
-        showTemplateButton={false}
-        sendHotKey="enter"
-        onContentChange={() => undefined}
-        onMessageSend={({ inputContents }) => {
-          const prompt = (inputContents ?? []).map((item) => typeof item.text === "string" ? item.text : "").join("").trim();
-          if (prompt) void onSend(prompt);
+      {error && (
+        <MessageBar className="interactionError" intent="error" layout="multiline">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      <form
+        className={`agentComposer ${active ? "disabled" : ""}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
         }}
-        onStopGenerate={() => void onStop()}
-      />
+      >
+        <div className="agentComposerTop">
+          <Textarea
+            className="agentChatInput"
+            aria-label={`Message ${node.name}`}
+            aria-keyshortcuts="Enter"
+            placeholder={active ? "Workflow is running…" : `Message ${node.name}…`}
+            resize="none"
+            disabled={active}
+            value={prompt}
+            onChange={(_event, data) => setPrompt(data.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+          <Tooltip content="Send message" relationship="label">
+            <Button
+              appearance="primary"
+              className="agentComposerSend"
+              aria-label="Send message"
+              type="submit"
+              disabled={active || !prompt.trim()}
+              icon={runNodeStatus === "running" ? <Spinner size="tiny" /> : <ArrowUp20Regular />}
+            />
+          </Tooltip>
+        </div>
+        <footer className="agentComposerFooter">
+          <span className="agentComposerHint">Enter to send · Shift+Enter for a new line</span>
+        </footer>
+      </form>
     </div>
   );
+}
+
+function AgentMessageCard({ message, agentName }: { message: AgentDialogueMessage; agentName: string }) {
+  const roleName = message.role === "user" ? "You" : message.role === "system" ? "Runtime" : agentName;
+  const icon = message.role === "user" ? <Person24Regular /> : message.role === "system" ? <Server24Regular /> : <Bot24Regular />;
+  return (
+    <Card className={`agentMessageCard ${message.role}`} appearance={message.role === "user" ? "filled-alternative" : "outline"}>
+      <CardHeader
+        image={<Avatar className="agentMessageAvatar" icon={icon} color={message.role === "system" ? "neutral" : "colorful"} shape="square" size={32} />}
+        header={<strong>{roleName}</strong>}
+      />
+      <div className="agentMessageContent">
+        {typeof message.content === "string"
+          ? <p>{message.content}</p>
+          : message.content.map((item, index) => (
+              <AgentMessageContent key={item.type === "message" ? `message-${index}` : item.id ?? `${item.type}-${index}`} item={item} />
+            ))}
+      </div>
+    </Card>
+  );
+}
+
+function AgentMessageContent({ item }: { item: AgentDialogueContentItem }) {
+  if (item.type === "message") {
+    return (
+      <>
+        {item.content.map((part, index) => <p key={`${part.type}-${index}`}>{part.text}</p>)}
+      </>
+    );
+  }
+  return <RuntimeCallBlock kind={item.type === "mcp_call" ? "mcp" : "tool"} item={item as unknown as Record<string, unknown>} />;
 }
 
 function RuntimeCallBlock({ kind, item }: { kind: "tool" | "mcp"; item: Record<string, unknown> }) {
@@ -791,12 +1018,16 @@ function RuntimeCallBlock({ kind, item }: { kind: "tool" | "mcp"; item: Record<s
     <div className={`runtimeCallBlock ${kind}`}>
       <div className="runtimeCallHead">
         <span className="runtimeCallKind">
-          {kind === "mcp" ? <IconServer /> : <IconWrench />}
+          {kind === "mcp" ? <Server24Regular /> : <Wrench24Regular />}
           <strong>{kind === "mcp" ? "MCP call" : "Tool call"}</strong>
         </span>
-        <Tag size="small" color={failed ? "red" : item.status === "inProgress" ? "blue" : "green"} type="light">
+        <Badge
+          size="small"
+          appearance="tint"
+          color={failed ? "danger" : item.status === "inProgress" ? "informative" : "success"}
+        >
           {String(item.status ?? "completed")}
-        </Tag>
+        </Badge>
       </div>
       <div className="runtimeCallName mono">{String(item.name ?? "unknown")}</div>
       {input !== undefined && <RuntimeValue label="Input" value={input} />}
@@ -808,10 +1039,12 @@ function RuntimeCallBlock({ kind, item }: { kind: "tool" | "mcp"; item: Record<s
 
 function RuntimeValue({ label, value, tone }: { label: string; value: unknown; tone?: "error" }) {
   return (
-    <details className={`runtimeValue ${tone ?? ""}`}>
-      <summary>{label}</summary>
-      <pre>{formatRuntimeValue(value)}</pre>
-    </details>
+    <Accordion collapsible>
+      <AccordionItem className={`runtimeValue ${tone ?? ""}`} value={label}>
+        <AccordionHeader size="small">{label}</AccordionHeader>
+        <AccordionPanel><pre>{formatRuntimeValue(value)}</pre></AccordionPanel>
+      </AccordionItem>
+    </Accordion>
   );
 }
 
@@ -834,9 +1067,13 @@ function InteractionHeader({
   return (
     <header className="interactionHeader">
       <span className="interactionIdentity">{icon}<strong>{name}</strong></span>
-      <Tag size="small" color={kind === "Agent" ? "indigo" : "teal"} type="light">{kind}</Tag>
-      <span className={`status ${statusClass(displayStatus)}`}>{displayStatus}</span>
-      {workflowActive && <button className="interactionStop" type="button" onClick={() => void onStop()}>Stop</button>}
+      <Badge size="small" appearance="tint" color={kind === "Agent" ? "brand" : "informative"}>{kind}</Badge>
+      <StatusBadge className="interactionStatus" status={displayStatus} />
+      {workflowActive && (
+        <Button className="interactionStop" appearance="secondary" size="small" icon={<Stop16Regular />} type="button" onClick={() => void onStop()}>
+          Stop
+        </Button>
+      )}
     </header>
   );
 }
@@ -880,7 +1117,7 @@ function ShellNodeTerminal({
   };
   return (
     <div className="shellTerminal">
-      <InteractionHeader icon={<IconTerminal />} name={node.name} kind="Shell" status={runNode?.status} workflowActive={active} onStop={onStop} />
+      <InteractionHeader icon={<WindowConsole20Regular />} name={node.name} kind="Shell" status={runNode?.status} workflowActive={active} onStop={onStop} />
       <div className="terminalViewport" role="log" aria-live="polite" onClick={() => commandInputRef.current?.focus()}>
         {commandLine && <div className="terminalCommand"><span>{prompt}</span> {commandLine}</div>}
         {transcript.length > 0 && (
@@ -895,6 +1132,7 @@ function ShellNodeTerminal({
           <span title={cwd}>{prompt}</span>
           <input
             ref={commandInputRef}
+            type="text"
             aria-label={`Command for ${node.name}`}
             autoComplete="off"
             autoFocus
@@ -938,6 +1176,7 @@ function WorkflowCanvas({
 }) {
   const runNodes = useMemo(() => new Map(runGraph?.nodes.map((node) => [node.workflowNodeId, node]) ?? []), [runGraph]);
   const selectedNodeIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
+  const agentProfiles = useMemo(() => agents.map((agent) => agent.profile), [agents]);
   const [pendingSource, setPendingSource] = useState<{ nodeId: string; handleId: string } | undefined>();
   const createGraphEdge = useCallback(
     (source: string, target: string, sourceHandle = "default") => {
@@ -963,26 +1202,30 @@ function WorkflowCanvas({
   );
   const nodes = useMemo(
     () =>
-      graph?.nodes.map<WorkflowFlowNode>((node) => ({
-        id: node.id,
-        type: "workflow",
-        position: { x: node.x, y: node.y },
+      graph?.nodes.map<WorkflowFlowNode>((node) => {
+        const incoming = graph.edges.filter((edge) => edge.to === node.id);
+        return {
+          id: node.id,
+          type: "workflow",
+          position: { x: node.x, y: node.y },
           selected: selectedNodeIdSet.has(node.id) || node.id === selectedNodeId,
           data: {
-          nodeId: node.id,
-          label: node.name,
-          description: descriptionForNode(node),
-          nodeType: node.type,
-          status: statusForNode(node.type, terminalPendingStatus(runGraph, runNodes.get(node.id)?.status)),
-          badges: badgesForNode(node, agents),
-          outlets: outletsForNode(node, graph.edges),
-          pendingSource,
-          deletable: true,
-          onDelete: onDeleteNode,
-          onHandleClick
-        }
-      })) ?? [],
-    [agents, graph, onDeleteNode, onHandleClick, pendingSource, runNodes, selectedNodeId, selectedNodeIdSet]
+            nodeId: node.id,
+            label: node.name,
+            description: workflowNodeDescription(node),
+            nodeType: node.type,
+            status: statusForNode(node.type, terminalPendingStatus(runGraph, runNodes.get(node.id)?.status)),
+            metadata: getWorkflowNodeMetadata(node, agentProfiles),
+            incomingTone: incoming.length === 1 ? workflowOutletTone(incoming[0].outlet) : "neutral",
+            outlets: outletsForNode(node, graph.edges),
+            pendingSource,
+            deletable: true,
+            onDelete: onDeleteNode,
+            onHandleClick
+          }
+        };
+      }) ?? [],
+    [agentProfiles, graph, onDeleteNode, onHandleClick, pendingSource, runNodes, selectedNodeId, selectedNodeIdSet]
   );
   const edges = useMemo(
     () =>
@@ -992,7 +1235,6 @@ function WorkflowCanvas({
         target: edge.to,
         sourceHandle: edge.outlet,
         animated: Boolean(runNodes.get(edge.from)?.status === "running"),
-        label: edge.outlet && edge.outlet !== "default" ? edge.outlet : undefined,
         type: "smoothstep"
       })) ?? [],
     [graph, runNodes]
@@ -1084,17 +1326,21 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
   const outlets = data.outlets;
   return (
     <div className={`flowNode ${selected ? "selected" : ""}`}>
+      <span className={`cardIncomingRail ${data.incomingTone}`} aria-hidden="true" />
       {data.deletable && (
-        <button
+        <Tooltip content="Delete node" relationship="label">
+          <Button
+          appearance="subtle"
+          size="small"
+          icon={<Dismiss16Regular />}
           className="nodeDeleteBubble"
-          title="Delete node"
+          aria-label="Delete node"
           onClick={(event) => {
             event.stopPropagation();
             data.onDelete(data.nodeId);
           }}
-        >
-          ×
-        </button>
+          />
+        </Tooltip>
       )}
       <Handle
         className="flowHandle targetHandle"
@@ -1105,13 +1351,23 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
           data.onHandleClick({ nodeId: data.nodeId, handleId: "target", handleType: "target" });
         }}
       />
-      <div className="nodeHead">
-        <span className={`glyph ${colorForType(data.nodeType)}`}>{symbolForType(data.nodeType)}</span>
-        <div className="nodeTitle">
-          <strong>{data.label}</strong>
-          <span>{data.description}</span>
-        </div>
-        <span className={`nodeRunState status ${statusClass(data.status)}`}>{data.status ?? "ready"}</span>
+      <div className="workflowNodePersonaBody canvasNodeBody" data-persona-size="large">
+        <WorkflowNodePersonaContent
+          nodeType={data.nodeType}
+          name={data.label}
+          status={data.status ?? "ready"}
+          description={data.description}
+          nodeId={data.nodeId}
+          metadata={data.metadata}
+          size="large"
+        />
+      </div>
+      <div
+        className={`canvasBranchRail outlets-${outlets.length}`}
+        aria-hidden="true"
+        style={{ gridTemplateRows: `repeat(${outlets.length}, minmax(0, 1fr))` }}
+      >
+        {outlets.map((outlet) => <span className={workflowOutletTone(outlet)} key={outlet} />)}
       </div>
       {outlets.map((outlet, index) => (
         <Handle
@@ -1157,60 +1413,62 @@ function WorkflowInspector({
   onExportDsl: () => void;
   onImportDsl: () => void;
 }) {
+  const [advanced, setAdvanced] = useState(() => window.localStorage.getItem(workflowInspectorModeStorageKey) === "true");
+  useEffect(() => window.localStorage.setItem(workflowInspectorModeStorageKey, String(advanced)), [advanced]);
+
   return (
-    <>
-      <div className="fieldStack">
-        <label>
-          Workflow name
-          <input value={graph?.name ?? ""} onChange={(event) => onMeta({ name: event.target.value })} />
-        </label>
-        <label>
-          Description
-          <input value={workflow?.description ?? ""} onChange={(event) => onMeta({ description: event.target.value })} />
-        </label>
-      </div>
+    <div className="inspectorBody v03Inspector">
+      <InspectorTabs advanced={advanced} onAdvancedChange={setAdvanced} ariaLabel="Workflow inspector view" />
 
-      <div className="panel">
-        <div className="panelTitle">
-          <strong>Promotion readiness</strong>
-          <span className={`status ${validation?.ok === false ? "stop" : validation?.ok ? "pass" : "warn"}`}>{validation ? (validation.ok ? "pass" : "review") : "draft"}</span>
-        </div>
-        <div className="kv">
-          <span>Nodes</span>
-          <b>{graph?.nodes.length ?? 0}</b>
-        </div>
-        <div className="kv">
-          <span>Edges</span>
-          <b>{graph?.edges.length ?? 0}</b>
-        </div>
-        <div className="kv">
-          <span>DSL version</span>
-          <b>{workflow?.dslVersion ?? 1}</b>
-        </div>
-        {validation?.errors[0] && <p className="errorText">{validation.errors[0]}</p>}
-        <div className="buttonGrid">
-          <button onClick={onSave}>Save draft</button>
-          <button onClick={onValidate}>Validate</button>
-          <button className="primary" onClick={onPublish}>
-            Publish
-          </button>
-        </div>
-      </div>
+      {!advanced ? (
+        <>
+          <InspectorSection title="General">
+            <Field label="Workflow name">
+              <Input value={graph?.name ?? ""} onChange={(event) => onMeta({ name: event.target.value })} />
+            </Field>
+            <Field label="Description">
+              <Input value={workflow?.description ?? ""} onChange={(event) => onMeta({ description: event.target.value })} />
+            </Field>
+          </InspectorSection>
 
-      <div className="panel">
-        <div className="panelTitle">
-          <strong>Workflow DSL</strong>
-          <span className="chip">repository source</span>
-        </div>
-        <div className="buttonGrid">
-          <button onClick={onExportDsl}>Export DSL</button>
-          <button onClick={onImportDsl}>
-            Import DSL
-          </button>
-        </div>
-        <textarea className="jsonBox" value={dslText} readOnly placeholder="Export or import a repository DSL to preview its workflow metadata, version, and canvas layout." />
-      </div>
-    </>
+          <InspectorSection title="Promotion readiness" description="Validate the current draft before publishing it.">
+            <div className="workflowMetricList">
+              <Card className="workflowMetric" appearance="filled-alternative" size="small">
+                <Text size={200}>Nodes</Text>
+                <Badge appearance="tint" color="informative" size="small">{graph?.nodes.length ?? 0}</Badge>
+              </Card>
+              <Card className="workflowMetric" appearance="filled-alternative" size="small">
+                <Text size={200}>Edges</Text>
+                <Badge appearance="tint" color="informative" size="small">{graph?.edges.length ?? 0}</Badge>
+              </Card>
+              <Card className="workflowMetric" appearance="filled-alternative" size="small">
+                <Text size={200}>DSL version</Text>
+                <Badge appearance="tint" color="subtle" size="small">{workflow?.dslVersion ?? 1}</Badge>
+              </Card>
+              <Card className="workflowMetric" appearance="filled-alternative" size="small">
+                <Text size={200}>Status</Text>
+                <StatusBadge status={validation ? (validation.ok ? "pass" : "review") : "draft"} />
+              </Card>
+            </div>
+            {validation?.errors[0] && <MessageBar intent="error" layout="multiline"><MessageBarBody>{validation.errors[0]}</MessageBarBody></MessageBar>}
+            <div className="buttonGrid">
+              <Button onClick={onSave}>Save draft</Button>
+              <Button onClick={onValidate}>Validate</Button>
+              <Button appearance="primary" onClick={onPublish}>Publish</Button>
+            </div>
+          </InspectorSection>
+        </>
+      ) : (
+        <InspectorSection title="Workflow DSL" description="Repository representation and canvas metadata for this workflow.">
+          <Badge appearance="tint" color="informative">Repository source</Badge>
+          <div className="buttonGrid">
+            <Button onClick={onExportDsl}>Export DSL</Button>
+            <Button onClick={onImportDsl}>Import DSL</Button>
+          </div>
+          <Textarea className="jsonBox" value={dslText} readOnly resize="vertical" placeholder="Export or import a repository DSL to preview its workflow metadata, version, and canvas layout." />
+        </InspectorSection>
+      )}
+    </div>
   );
 }
 
@@ -1275,16 +1533,6 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-function descriptionForNode(node: UiWorkflowGraph["nodes"][number]) {
-  if (node.type === "agent") return String((node.config.prompt as { template?: string } | undefined)?.template ?? "Task graph and tool plan").slice(0, 42);
-  if (node.type === "shell") return "Execute scoped connector command";
-  if (node.type === "if") return "Choose safe execution path";
-  if (node.type === "approval") return "Human gate for side effects";
-  if (node.type === "loop") return "Repeat while the condition is true";
-  if (node.type === "parallel") return "Fan out independent work";
-  return "Workflow card";
-}
-
 function outletsForNode(node: UiWorkflowGraph["nodes"][number], edges: UiWorkflowGraph["edges"]) {
   if (node.type === "if") return ["true", "false"];
   if (node.type === "loop") return ["body", "done"];
@@ -1303,28 +1551,6 @@ function outletLabel(outlet: string) {
   return labels[outlet] ?? humanizeFieldName(outlet);
 }
 
-function labelForType(type: WorkflowNodeType) {
-  if (type === "shell") return "shell";
-  return type;
-}
-
-function symbolForType(type: WorkflowNodeType) {
-  if (type === "shell") return ">";
-  if (type === "if") return "?";
-  if (type === "loop") return "↻";
-  if (type === "parallel") return "∥";
-  if (type === "approval") return "✓";
-  return "▣";
-}
-
-function colorForType(type: WorkflowNodeType) {
-  if (type === "shell") return "teal";
-  if (type === "if" || type === "approval") return "orange";
-  if (type === "loop") return "green";
-  if (type === "parallel") return "blue";
-  return "purple";
-}
-
 function statusForNode(type: WorkflowNodeType, runStatus?: string) {
   if (runStatus) return runStatus;
   if (type === "if" || type === "approval") return "review";
@@ -1337,12 +1563,14 @@ function terminalPendingStatus(runGraph: RunGraphSnapshot | null, status?: strin
   return status;
 }
 
-function statusClass(status?: string) {
-  if (status === "succeeded" || status === "pass" || status === "validated" || status === "ready") return "pass";
-  if (status === "running") return "running";
-  if (status === "failed" || status === "canceled" || status === "gated") return "stop";
-  if (status === "review" || status === "waiting") return "warn";
-  return "ready";
+function StatusBadge({ status, className }: { status: string; className?: string }) {
+  const normalized = status.toLowerCase();
+  let color: BadgeProps["color"] = "subtle";
+  if (["succeeded", "pass", "validated", "valid", "ready"].includes(normalized)) color = "success";
+  else if (["running", "starting", "inprogress"].includes(normalized)) color = "informative";
+  else if (["failed", "canceled", "gated", "needs review"].includes(normalized)) color = "danger";
+  else if (["review", "waiting", "awaiting", "draft"].includes(normalized)) color = "warning";
+  return <Badge className={className} size="small" appearance="tint" color={color}>{status}</Badge>;
 }
 
 function isRunnableNode(node: UiWorkflowGraph["nodes"][number] | undefined): node is UiWorkflowGraph["nodes"][number] {
@@ -1353,46 +1581,13 @@ function isActiveRun(run: RunRecord | undefined) {
   return run?.status === "created" || run?.status === "preparing" || run?.status === "running" || run?.status === "waiting";
 }
 
-function badgesForNode(node: UiWorkflowGraph["nodes"][number], agents: AgentDetection[]) {
-  const config = node.config;
-  if (node.type === "agent") {
-    const profileId = String(config.agentProfileId ?? "");
-    const profile = agents.find((agent) => agent.profile.id === profileId)?.profile;
-    const skills = literalBindingValue(node, "/skills");
-    const skillCount = Array.isArray(skills) ? skills.length : 0;
-    const mcp = literalBindingValue(node, "/mcp");
-    const mcpCount = mcp && typeof mcp === "object" && !Array.isArray(mcp) ? Object.keys(mcp).length : 0;
-    const cwd = node.io.bindings.find((binding) => binding.target === "/cwd")?.value;
-    const permissions = asRecord(config.permissions);
-    return [
-      profile?.name ?? (profileId || "agent"),
-      permissions.access === "full" ? "full access" : "project only",
-      `${skillCount} skill${skillCount === 1 ? "" : "s"}`,
-      mcpCount ? `${mcpCount} MCP` : "MCP off",
-      cwd ? "cwd set" : "cwd required"
-    ];
-  }
-  if (node.type === "shell") {
-    const shell = asRecord(config.shell);
-    const command = node.io.bindings.find((binding) => binding.target === "/command")?.value;
-    const permissions = asRecord(config.permissions);
-    return [
-      String(shell.kind ?? "direct"),
-      command?.kind === "literal" ? String(command.value) : command?.kind ?? "command",
-      permissions.requiresApproval ? "approval" : "auto"
-    ];
-  }
-  if (node.type === "parallel") return [`max ${String(config.maxConcurrency ?? 2)}`, String(config.failPolicy ?? "waitAll")];
-  if (node.type === "if") return ["logic", String(config.expression ?? "expression").slice(0, 18)];
-  if (node.type === "loop") return [`max ${String(config.maxIterations ?? 1)}`];
-  if (node.type === "join") return [`wait ${String(config.waitFor ?? "all")}`];
-  if (node.type === "approval") return [`${Array.isArray(config.options) ? config.options.length : 2} options`, "human"];
-  return [];
-}
-
 function literalBindingValue(node: UiWorkflowGraph["nodes"][number], target: string) {
   const value = node.io.bindings.find((binding) => binding.target === target)?.value;
   return value?.kind === "literal" ? value.value : undefined;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <FluentProvider className="fluentAppRoot" theme={webLightTheme}>
+    <App />
+  </FluentProvider>
+);

@@ -1,3 +1,5 @@
+> Legacy token snapshot. The renderer now uses Fluent UI React v9 `webLightTheme` through `FluentProvider`; new UI must use Fluent semantic tokens and components instead of the values below.
+
 \---
 
 version: alpha
@@ -3433,4 +3435,3 @@ WCAG 2.2 AA is the floor, not the ceiling, for accessibility in an Atlassian app
 
 
 \---
-

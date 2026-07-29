@@ -1,7 +1,32 @@
 import React, { useMemo, useState } from "react";
-import { IconFolderOpen } from "@douyinfe/semi-icons";
+import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Field,
+  Input,
+  MessageBar,
+  MessageBarBody,
+  Radio,
+  RadioGroup,
+  Select,
+  Switch,
+  Text,
+  Textarea,
+} from "@fluentui/react-components";
+import {
+  Add20Regular,
+  Dismiss16Regular,
+  FolderOpen20Regular
+} from "@fluentui/react-icons";
 import type { BindingValue, FieldBinding, JsonSchema, RunGraphSnapshot, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
 import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "../shared/schema-types";
+import { InspectorSection, InspectorTabs } from "./inspector-components";
 
 type AgentDetection = { profile: { id: string; name: string }; installed: boolean; modes: string[] };
 const inspectorModeStorageKey = "any-harness.inspector-advanced";
@@ -28,31 +53,32 @@ export function NodeInspectorV03({
 
   return (
     <div className="inspectorBody v03Inspector">
-      <div className="modeSwitch" role="tablist" aria-label="Inspector detail">
-        <button className={!advanced ? "active" : ""} onClick={() => setAdvanced(false)}>Simple</button>
-        <button className={advanced ? "active" : ""} onClick={() => setAdvanced(true)}>Advanced</button>
-      </div>
+      <InspectorTabs advanced={advanced} onAdvancedChange={setAdvanced} />
 
-      <InspectorSection title="General">
-        <label>Name<input value={node.name} onChange={(event) => onPatch({ name: event.target.value })} /></label>
-        <div className="fieldRow">
-          <label>Timeout (seconds)<input type="number" min={1} value={node.timeoutSec ?? ""} onChange={(event) => onPatch({ timeoutSec: event.target.value ? Number(event.target.value) : undefined })} /></label>
-          <label>Attempts<input type="number" min={1} max={20} value={node.retry?.maxAttempts ?? 1} onChange={(event) => onPatch({ retry: Number(event.target.value) > 1 ? { ...node.retry, maxAttempts: Number(event.target.value) } : undefined })} /></label>
-        </div>
-      </InspectorSection>
+      {!advanced && (
+        <>
+          <InspectorSection title="General">
+            <Field label="Name"><Input value={node.name} onChange={(event) => onPatch({ name: event.target.value })} /></Field>
+            <div className="fieldRow">
+              <Field label="Timeout (seconds)"><Input type="number" min={1} value={node.timeoutSec === undefined ? "" : String(node.timeoutSec)} onChange={(event) => onPatch({ timeoutSec: event.target.value ? Number(event.target.value) : undefined })} /></Field>
+              <Field label="Attempts"><Input type="number" min={1} max={20} value={String(node.retry?.maxAttempts ?? 1)} onChange={(event) => onPatch({ retry: Number(event.target.value) > 1 ? { ...node.retry, maxAttempts: Number(event.target.value) } : undefined })} /></Field>
+            </div>
+          </InspectorSection>
 
-      {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-      {node.type === "shell" && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
-      {node.type === "if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-      {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
-      {node.type === "join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
-      {node.type === "loop" && <LoopEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-      {node.type === "approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
+          {node.type === "agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+          {node.type === "shell" && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
+          {node.type === "if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+          {node.type === "parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
+          {node.type === "join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
+          {node.type === "loop" && <LoopEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+          {node.type === "approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
 
-      {node.type !== "agent" && node.type !== "if" && node.type !== "loop" && (
-        <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
-          <InputParameterEditor nodeType={node.type} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
-        </InspectorSection>
+          {node.type !== "agent" && node.type !== "if" && node.type !== "loop" && (
+            <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
+              <InputParameterEditor nodeType={node.type} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
+            </InspectorSection>
+          )}
+        </>
       )}
 
       {advanced && (
@@ -94,23 +120,36 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
   return (
     <>
       <InspectorSection title="Agent">
-        <label>Agent profile<select value={String(node.config.agentProfileId ?? "")} onChange={(event) => onConfigPatch({ agentProfileId: event.target.value })}>
-          <option value="" disabled>Select an agent</option>
-          {agents.map((agent) => <option key={agent.profile.id} value={agent.profile.id}>{agent.profile.name}{agent.installed ? "" : " (unavailable)"}</option>)}
-        </select></label>
+        <Field label="Agent profile">
+          <Select value={String(node.config.agentProfileId ?? "")} onChange={(event) => onConfigPatch({ agentProfileId: event.target.value })}>
+            <option value="" disabled>Select an agent</option>
+            {agents.map((agent) => <option key={agent.profile.id} value={agent.profile.id}>{agent.profile.name}{agent.installed ? "" : " (unavailable)"}</option>)}
+          </Select>
+        </Field>
       </InspectorSection>
       <InspectorSection title="Permissions" description="Choose what this agent is allowed to use while it works.">
-        <div className="permissionChoices" role="radiogroup" aria-label="Agent access">
-          <button type="button" className={`permissionChoice ${access === "project" ? "active" : ""}`} aria-pressed={access === "project"} onClick={() => onConfigPatch({ permissions: { access: "project" } })}>
-            <strong>Project only</strong>
-            <span>Edit the working folder. No internet or outside files.</span>
-          </button>
-          <button type="button" className={`permissionChoice full ${access === "full" ? "active" : ""}`} aria-pressed={access === "full"} onClick={() => onConfigPatch({ permissions: { access: "full" } })}>
-            <strong>Full access</strong>
-            <span>Use the internet, install packages, and access this computer.</span>
-          </button>
-        </div>
-        <p className={`permissionNotice ${access === "full" ? "danger" : ""}`}>{access === "full" ? "Runs without a sandbox. Use only for agents and prompts you trust." : "Recommended when the task only changes files in the working folder."}</p>
+        <RadioGroup
+          className="permissionChoices"
+          aria-label="Agent access"
+          value={access}
+          onChange={(_event, data) => onConfigPatch({ permissions: { access: data.value } })}
+        >
+          <Radio
+            className="permissionChoice"
+            value="project"
+            label={<span className="permissionChoiceLabel"><strong>Project only</strong><small>Edit the working folder. No internet or outside files.</small></span>}
+          />
+          <Radio
+            className="permissionChoice"
+            value="full"
+            label={<span className="permissionChoiceLabel"><strong>Full access</strong><small>Use the internet, install packages, and access this computer.</small></span>}
+          />
+        </RadioGroup>
+        <MessageBar className="permissionNotice" intent={access === "full" ? "warning" : "info"} layout="multiline">
+          <MessageBarBody>
+            {access === "full" ? "Runs without a sandbox. Use only for agents and prompts you trust." : "Recommended when the task only changes files in the working folder."}
+          </MessageBarBody>
+        </MessageBar>
       </InspectorSection>
       <InspectorSection title="Input parameters" description="For each parameter, enter a value or choose data produced by an earlier step.">
         <InputParameterEditor
@@ -124,16 +163,20 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
         />
       </InspectorSection>
       <InspectorSection title="Output parameters">
-        <label>Response format<select value={String(result.mode ?? "structuredRequired")} onChange={(event) => {
-          const mode = event.target.value;
-          onConfigPatch({ result: { ...result, mode } });
-          if (mode === "textOnly") updateIo({ outputSchema: { type: "string" } });
-          else if (node.io.outputSchema.type === "string") updateIo({ outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false } });
-        }}>
-          <option value="structuredRequired">Structured result required</option><option value="structuredOptional">Structured when available</option><option value="textOnly">Text response only</option>
-        </select></label>
+        <Field label="Response format">
+          <Select value={String(result.mode ?? "structuredRequired")} onChange={(event) => {
+            const mode = event.target.value;
+            onConfigPatch({ result: { ...result, mode } });
+            if (mode === "textOnly") updateIo({ outputSchema: { type: "string" } });
+            else if (node.io.outputSchema.type === "string") updateIo({ outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false } });
+          }}>
+            <option value="structuredRequired">Structured result required</option>
+            <option value="structuredOptional">Structured when available</option>
+            <option value="textOnly">Text response only</option>
+          </Select>
+        </Field>
         {result.mode !== "textOnly" && <SchemaFieldBuilder schema={resultSchema} onChange={(outputSchema) => updateIo({ outputSchema })} compact />}
-        <p className="parameterHint">Pass continues on Success. Failure or partial work continues on Failure. Blocked work waits for action.</p>
+        <Text className="parameterHint" size={200}>Pass continues on Success. Failure or partial work continues on Failure. Blocked work waits for action.</Text>
       </InspectorSection>
       <PathSummary labels={["Success", "Failure"]} />
     </>
@@ -147,20 +190,24 @@ function ShellEditor({ node, onConfigPatch }: EditorProps) {
   return (
     <>
       <InspectorSection title="Shell">
-        <label>Shell<select value={String(shell.kind ?? "direct")} onChange={(event) => onConfigPatch({ shell: { ...shell, kind: event.target.value } })}>
-          <option value="direct">Direct executable</option>
-          <option value="bash">Bash</option>
-          <option value="git-bash">Git Bash</option>
-          <option value="cmd">Command Prompt (cmd)</option>
-          <option value="powershell">PowerShell</option>
-        </select></label>
+        <Field label="Shell">
+          <Select value={String(shell.kind ?? "direct")} onChange={(event) => onConfigPatch({ shell: { ...shell, kind: event.target.value } })}>
+            <option value="direct">Direct executable</option>
+            <option value="bash">Bash</option>
+            <option value="git-bash">Git Bash</option>
+            <option value="cmd">Command Prompt (cmd)</option>
+            <option value="powershell">PowerShell</option>
+          </Select>
+        </Field>
       </InspectorSection>
       <InspectorSection title="Success">
-        <label>Successful exit codes<input value={Array.isArray(success.exitCodes) ? success.exitCodes.join(", ") : "0"} onChange={(event) => onConfigPatch({ successPolicy: { ...success, exitCodes: event.target.value.split(",").map(Number).filter(Number.isFinite) } })} /></label>
-        <label className="checkLine"><input type="checkbox" checked={Boolean(success.failOnStderr)} onChange={(event) => onConfigPatch({ successPolicy: { ...success, failOnStderr: event.target.checked } })} />Treat stderr as failure</label>
+        <Field label="Successful exit codes">
+          <Input value={Array.isArray(success.exitCodes) ? success.exitCodes.join(", ") : "0"} onChange={(event) => onConfigPatch({ successPolicy: { ...success, exitCodes: event.target.value.split(",").map(Number).filter(Number.isFinite) } })} />
+        </Field>
+        <Switch checked={Boolean(success.failOnStderr)} onChange={(_event, data) => onConfigPatch({ successPolicy: { ...success, failOnStderr: data.checked } })} label="Treat stderr as failure" />
       </InspectorSection>
       <InspectorSection title="Permissions">
-        <label className="checkLine"><input type="checkbox" checked={Boolean(permissions.requiresApproval)} onChange={(event) => onConfigPatch({ permissions: { ...permissions, requiresApproval: event.target.checked } })} />Ask before running</label>
+        <Switch checked={Boolean(permissions.requiresApproval)} onChange={(_event, data) => onConfigPatch({ permissions: { ...permissions, requiresApproval: data.checked } })} label="Ask before running" />
       </InspectorSection>
       <PathSummary labels={["Success", "Failure"]} />
     </>
@@ -203,15 +250,15 @@ function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, pathL
       </InspectorSection>
       {settings}
       <InspectorSection title="Condition" description="Write a boolean JavaScript expression. Input parameters are available on the input object.">
-        <label>JavaScript expression
-          <textarea
+        <Field label="JavaScript expression">
+          <Textarea
             className="mono"
             rows={4}
             placeholder="input.risk >= input.threshold"
             value={String(expression.source ?? "")}
             onChange={(event) => onConfigPatch({ condition: { mode: "expression", expression: { language: "javascript", source: event.target.value } } })}
           />
-        </label>
+        </Field>
         <ExpressionHelp nodeType={node.type} />
         <PathSummary labels={pathLabels} />
       </InspectorSection>
@@ -221,12 +268,59 @@ function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, pathL
 
 function ParallelEditor({ node, graph, onConfigPatch }: EditorProps & { graph: UiWorkflowGraph | null }) {
   const branches = Array.isArray(node.config.branches) ? node.config.branches.map(String) : ["branch-1", "branch-2"];
-  return <InspectorSection title="Parallel branches"><label>Branch names<input value={branches.join(", ")} onChange={(event) => onConfigPatch({ branches: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) })} /></label><label>Join at<select value={String(node.config.joinId ?? "")} onChange={(event) => onConfigPatch({ joinId: event.target.value })}><option value="">Select a Join</option>{graph?.nodes.filter((item) => item.type === "join").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="fieldRow"><label>At once<input type="number" min={1} value={Number(node.config.maxConcurrency ?? 2)} onChange={(event) => onConfigPatch({ maxConcurrency: Number(event.target.value) })} /></label><label>On failure<select value={String(node.config.failPolicy ?? "waitAll")} onChange={(event) => onConfigPatch({ failPolicy: event.target.value })}><option value="failFast">Stop early</option><option value="waitAll">Wait for others</option><option value="continueOnError">Continue</option></select></label></div><PathSummary labels={branches} /></InspectorSection>;
+  return (
+    <InspectorSection title="Parallel branches">
+      <Field label="Branch names">
+        <Input value={branches.join(", ")} onChange={(event) => onConfigPatch({ branches: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) })} />
+      </Field>
+      <Field label="Join at">
+        <Select value={String(node.config.joinId ?? "")} onChange={(event) => onConfigPatch({ joinId: event.target.value })}>
+          <option value="">Select a Join</option>
+          {graph?.nodes.filter((item) => item.type === "join").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </Select>
+      </Field>
+      <div className="fieldRow">
+        <Field label="At once">
+          <Input type="number" min={1} value={String(node.config.maxConcurrency ?? 2)} onChange={(event) => onConfigPatch({ maxConcurrency: Number(event.target.value) })} />
+        </Field>
+        <Field label="On failure">
+          <Select value={String(node.config.failPolicy ?? "waitAll")} onChange={(event) => onConfigPatch({ failPolicy: event.target.value })}>
+            <option value="failFast">Stop early</option>
+            <option value="waitAll">Wait for others</option>
+            <option value="continueOnError">Continue</option>
+          </Select>
+        </Field>
+      </div>
+      <PathSummary labels={branches} />
+    </InspectorSection>
+  );
 }
 
 function JoinEditor({ node, graph, onConfigPatch }: EditorProps & { graph: UiWorkflowGraph | null }) {
   const mapping = asRecord(node.config.mapping);
-  return <InspectorSection title="Join"><label>Parallel step<select value={String(node.config.gatewayId ?? "")} onChange={(event) => onConfigPatch({ gatewayId: event.target.value })}><option value="">Select Parallel</option>{graph?.nodes.filter((item) => item.type === "parallel").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Continue when<select value={String(node.config.waitFor ?? "all")} onChange={(event) => onConfigPatch({ waitFor: event.target.value })}><option value="all">All branches finish</option><option value="any">First successful branch</option></select></label><label>Combined result<select value={String(mapping.mode ?? "objectByBranch")} onChange={(event) => onConfigPatch({ mapping: { mode: event.target.value } })}><option value="objectByBranch">Object by branch</option><option value="array">Array</option><option value="select">First success</option></select></label></InspectorSection>;
+  return (
+    <InspectorSection title="Join">
+      <Field label="Parallel step">
+        <Select value={String(node.config.gatewayId ?? "")} onChange={(event) => onConfigPatch({ gatewayId: event.target.value })}>
+          <option value="">Select Parallel</option>
+          {graph?.nodes.filter((item) => item.type === "parallel").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </Select>
+      </Field>
+      <Field label="Continue when">
+        <Select value={String(node.config.waitFor ?? "all")} onChange={(event) => onConfigPatch({ waitFor: event.target.value })}>
+          <option value="all">All branches finish</option>
+          <option value="any">First successful branch</option>
+        </Select>
+      </Field>
+      <Field label="Combined result">
+        <Select value={String(mapping.mode ?? "objectByBranch")} onChange={(event) => onConfigPatch({ mapping: { mode: event.target.value } })}>
+          <option value="objectByBranch">Object by branch</option>
+          <option value="array">Array</option>
+          <option value="select">First success</option>
+        </Select>
+      </Field>
+    </InspectorSection>
+  );
 }
 
 function LoopEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
@@ -239,11 +333,18 @@ function LoopEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
     updateIo={updateIo}
     onConfigPatch={onConfigPatch}
     pathLabels={["Repeat", "Done"]}
-    settings={<InspectorSection title="Loop"><label>Maximum repeats<input type="number" min={1} max={1000} value={Number(node.config.maxIterations ?? 10)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) })} /></label></InspectorSection>}
+    settings={<InspectorSection title="Loop"><Field label="Maximum repeats"><Input type="number" min={1} max={1000} value={String(node.config.maxIterations ?? 10)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) })} /></Field></InspectorSection>}
   />;
 }
 
-function ApprovalEditor({ node, onConfigPatch }: EditorProps) { return <InspectorSection title="Approval"><label>Message<textarea value={String(node.config.message ?? "")} onChange={(event) => onConfigPatch({ message: event.target.value })} /></label><PathSummary labels={["Approved", "Rejected"]} /></InspectorSection>; }
+function ApprovalEditor({ node, onConfigPatch }: EditorProps) {
+  return (
+    <InspectorSection title="Approval">
+      <Field label="Message"><Textarea value={String(node.config.message ?? "")} onChange={(event) => onConfigPatch({ message: event.target.value })} /></Field>
+      <PathSummary labels={["Approved", "Rejected"]} />
+    </InspectorSection>
+  );
+}
 
 type DataSourceOption = { label: string; value: string; types: SchemaValueType[] };
 type ParameterMode = "unset" | "value" | "source" | "expression" | "legacyTemplate";
@@ -290,7 +391,7 @@ function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {
           onChange={(value) => update(name, value)}
         />;
       })}
-      {names.length === 0 && <p className="parameterHint">No input parameters are defined for this node.</p>}
+      {names.length === 0 && <Text className="parameterHint" size={200}>No input parameters are defined for this node.</Text>}
       {showHelp && <ExpressionHelp nodeType={nodeType} />}
     </div>
   );
@@ -323,30 +424,37 @@ function InputParameterRow({ name, label, definition, required, binding, sources
   const sourceMismatch = mode === "source" && selectedSource && !schemaTypesCompatible(targetTypes, selectedSource.types);
 
   return (
-    <div className="inputParameterCard">
+    <Card className="inputParameterCard" appearance="filled-alternative" size="small">
       <div className="inputParameterHead">
-        <strong>{label}</strong>
-        <span>{formatSchemaValueTypes(targetTypes)}{required ? " · Required" : ""}</span>
+        <Text weight="semibold">{label}</Text>
+        <span className="inputParameterMeta">
+          <Badge appearance="tint" color="informative" size="small">{formatSchemaValueTypes(targetTypes)}</Badge>
+          {required && <Badge appearance="tint" color="important" size="small">Required</Badge>}
+        </span>
       </div>
       <div className="inputParameterControls">
         {literalOnly ? (
           <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : ""} onChange={(value) => onChange({ kind: "literal", value })} />
         ) : <>
-          <select aria-label={`${label} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
+          <Select aria-label={`${label} input mode`} value={mode} onChange={(event) => selectMode(event.target.value as ParameterMode)}>
             {!required && <option value="unset">Not set</option>}
             <option value="value">Enter a value</option>
             <option value="source" disabled={!compatibleSources.length && mode !== "source"}>Use earlier output</option>
             <option value="expression">Use an expression</option>
             {mode === "legacyTemplate" && <option value="legacyTemplate">Legacy text template</option>}
-          </select>
+          </Select>
           {mode === "value" && <LiteralParameterInput name={name} definition={definition} value={binding?.value.kind === "literal" ? binding.value.value : defaultLiteralValue(definition)} onChange={(value) => onChange({ kind: "literal", value })} />}
-          {mode === "source" && <select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${label} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</select>}
-          {sourceMismatch && <small className="parameterTypeError">{label} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</small>}
-          {mode === "expression" && <textarea className="mono parameterExpression" rows={2} aria-label={`${label} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
-          {mode === "legacyTemplate" && <textarea className="mono parameterExpression" rows={2} aria-label={`${label} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
+          {mode === "source" && <Select className={sourceMismatch ? "invalid" : ""} aria-invalid={sourceMismatch ? "true" : undefined} aria-label={`${label} data source`} value={source} onChange={(event) => onChange({ kind: "path", source: event.target.value })}>{sourceOptions.map((item) => <option key={`${item.value}-${item.label}`} value={item.value} disabled={!schemaTypesCompatible(targetTypes, item.types)}>{item.label}</option>)}</Select>}
+          {sourceMismatch && (
+            <MessageBar className="parameterTypeError" intent="error" layout="multiline">
+              <MessageBarBody>{label} expects {formatSchemaValueTypes(targetTypes)}, but the selected source is {formatSchemaValueTypes(selectedSource.types)}. Choose a compatible child parameter or use an expression that returns {formatSchemaValueTypes(targetTypes)}.</MessageBarBody>
+            </MessageBar>
+          )}
+          {mode === "expression" && <Textarea className="mono parameterExpression" rows={2} aria-label={`${label} expression`} placeholder="source.output.task" value={binding?.value.kind === "expression" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "expression", language: "javascript", source: event.target.value })} />}
+          {mode === "legacyTemplate" && <Textarea className="mono parameterExpression" rows={2} aria-label={`${label} legacy template`} value={binding?.value.kind === "template" ? binding.value.source : ""} onChange={(event) => onChange({ kind: "template", source: event.target.value })} />}
         </>}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -355,39 +463,41 @@ function LiteralParameterInput({ name, definition, value, onChange }: { name: st
   if (name === "cwd" && type === "string") {
     const currentPath = typeof value === "string" ? value : "";
     return <span className="pathPicker">
-      <input aria-label="cwd" readOnly placeholder="Select a working directory" value={currentPath} />
-      <button
+      <Input aria-label="cwd" readOnly placeholder="Select a working directory" value={currentPath} />
+      <Button
         type="button"
+        appearance="subtle"
         className="iconButton"
         title="Select working directory"
         aria-label="Select cwd"
         onClick={() => void window.anyHarness.selectDirectory(currentPath).then((path) => path && onChange(path))}
-      ><IconFolderOpen /></button>
+        icon={<FolderOpen20Regular />}
+      />
     </span>;
   }
   if (name === "systemPrompt" && type === "string") {
-    return <textarea rows={6} placeholder="Define the agent role, constraints, and persistent instructions." value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
+    return <Textarea rows={6} placeholder="Define the agent role, constraints, and persistent instructions." value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
   }
   if (name === "skills" && type === "array") {
     return <SkillDirectoriesInput value={Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []} onChange={onChange} />;
   }
-  if (type === "boolean") return <label className="checkLine parameterBoolean"><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />Enabled</label>;
-  if (type === "number" || type === "integer") return <input type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(Number(event.target.value))} />;
+  if (type === "boolean") return <Checkbox className="parameterBoolean" checked={Boolean(value)} onChange={(_event, data) => onChange(data.checked === true)} label="Enabled" />;
+  if (type === "number" || type === "integer") return <Input type="number" step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? String(value) : ""} onChange={(event) => onChange(Number(event.target.value))} />;
   if (type === "object" || type === "array") return <JsonLiteralInput value={value} expectedType={type} onChange={onChange} />;
-  if (name === "task" || name === "prompt") return <textarea rows={4} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
-  return <input value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
+  if (name === "task" || name === "prompt") return <Textarea rows={4} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
+  return <Input value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
 }
 
 function SkillDirectoriesInput({ value, onChange }: { value: string[]; onChange: (value: JsonValue) => void }) {
   const update = (index: number, path: string) => onChange(value.map((item, itemIndex) => itemIndex === index ? path : item));
   return <div className="skillDirectories">
     {value.map((path, index) => <div className="pathPicker" key={`${path}-${index}`}>
-      <input aria-label={`Skill folder ${index + 1}`} readOnly placeholder="Select a skill folder" value={path} />
-      <button type="button" className="iconButton" title="Select skill folder" aria-label={`Select skill folder ${index + 1}`} onClick={() => void window.anyHarness.selectDirectory(path).then((selected) => selected && update(index, selected))}><IconFolderOpen /></button>
-      <button type="button" className="iconTextButton" title="Remove skill folder" aria-label={`Remove skill folder ${index + 1}`} onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}>×</button>
+      <Input aria-label={`Skill folder ${index + 1}`} readOnly placeholder="Select a skill folder" value={path} />
+      <Button appearance="subtle" type="button" className="iconButton" title="Select skill folder" aria-label={`Select skill folder ${index + 1}`} icon={<FolderOpen20Regular />} onClick={() => void window.anyHarness.selectDirectory(path).then((selected) => selected && update(index, selected))} />
+      <Button appearance="subtle" type="button" className="iconTextButton" title="Remove skill folder" aria-label={`Remove skill folder ${index + 1}`} icon={<Dismiss16Regular />} onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))} />
     </div>)}
-    <button type="button" className="secondaryAction" onClick={() => void window.anyHarness.selectDirectory("").then((selected) => selected && onChange([...value, selected]))}>Add skill folder</button>
-    <p className="parameterHint">Each folder must contain a SKILL.md file.</p>
+    <Button appearance="subtle" type="button" className="secondaryAction" icon={<Add20Regular />} onClick={() => void window.anyHarness.selectDirectory("").then((selected) => selected && onChange([...value, selected]))}>Add skill folder</Button>
+    <Text className="parameterHint" size={200}>Each folder must contain a SKILL.md file.</Text>
   </div>;
 }
 
@@ -395,7 +505,7 @@ function JsonLiteralInput({ value, expectedType, onChange }: { value: JsonValue;
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [invalid, setInvalid] = useState(false);
   React.useEffect(() => setText(JSON.stringify(value, null, 2)), [value]);
-  return <div className={`parameterJson ${invalid ? "invalid" : ""}`}><textarea className="mono" rows={4} value={text} onChange={(event) => {
+  return <div className={`parameterJson ${invalid ? "invalid" : ""}`}><Textarea className="mono" rows={4} value={text} onChange={(event) => {
     setText(event.target.value);
     try {
       const next = JSON.parse(event.target.value);
@@ -403,34 +513,34 @@ function JsonLiteralInput({ value, expectedType, onChange }: { value: JsonValue;
       setInvalid(false);
       onChange(next as JsonValue);
     } catch { setInvalid(true); }
-  }} />{invalid && <small>Enter a valid JSON {expectedType}.</small>}</div>;
+  }} />{invalid && <MessageBar intent="error" layout="multiline"><MessageBarBody>Enter a valid JSON {expectedType}.</MessageBarBody></MessageBar>}</div>;
 }
 
 function ExpressionHelp({ nodeType }: { nodeType: WorkflowNodeType }) {
-  if (nodeType === "if" || nodeType === "loop") {
-    const nodeLabel = nodeType === "if" ? "If" : "Loop";
-    return (
-      <details className="expressionHelp">
-        <summary>Data source and expression help</summary>
-        <div>
-          <p><code>input</code> is the resolved object described by this {nodeLabel} node&apos;s Input Schema.</p>
+  const content = nodeType === "if" || nodeType === "loop"
+    ? (
+        <>
+          <p><code>input</code> is the resolved object described by this {nodeType === "if" ? "If" : "Loop"} node&apos;s Input Schema.</p>
           <p>Use a schema field as <code>input.enabled</code> or <code>input[&quot;field-name&quot;]</code>.</p>
           <p>The expression must return a boolean value, for example <code>input.enabled === true</code>.</p>
-        </div>
-      </details>
-    );
-  }
+        </>
+      )
+    : (
+        <>
+          <p><code>source.output</code> is the output from the step connected directly before this one.</p>
+          <p><code>steps["agent"].output.result</code> reads a specific completed upstream step.</p>
+          <p><code>state.run</code> is shared run data. <code>runtime.workspaceRoot</code> is the current folder.</p>
+          <p>Expressions are read-only JavaScript, for example <code>source.output.count + 1</code>, <code>coalesce(source.output.task, "Fallback")</code>, or <code>len(source.output.items)</code>.</p>
+          {nodeType === "agent" && <p>To include upstream values in the task, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
+        </>
+      );
   return (
-    <details className="expressionHelp">
-      <summary>Data source and expression help</summary>
-      <div>
-        <p><code>source.output</code> is the output from the step connected directly before this one.</p>
-        <p><code>steps["agent"].output.result</code> reads a specific completed upstream step.</p>
-        <p><code>state.run</code> is shared run data. <code>runtime.workspaceRoot</code> is the current folder.</p>
-        <p>Expressions are read-only JavaScript, for example <code>source.output.count + 1</code>, <code>coalesce(source.output.task, "Fallback")</code>, or <code>len(source.output.items)</code>.</p>
-        {nodeType === "agent" && <p>To include upstream values in the task, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
-      </div>
-    </details>
+    <Accordion className="expressionHelp" collapsible>
+      <AccordionItem value="expression-help">
+        <AccordionHeader size="small">Data source and expression help</AccordionHeader>
+        <AccordionPanel><div>{content}</div></AccordionPanel>
+      </AccordionItem>
+    </Accordion>
   );
 }
 
@@ -439,18 +549,90 @@ function SchemaFieldBuilder({ schema, onChange, compact = false, fixedTextParame
   const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
   const rows = Object.entries(properties);
   const rename = (oldName: string, name: string) => { const next = { ...properties }; const value = next[oldName]; delete next[oldName]; next[name] = value; const nextRequired = [...required].map((item) => item === oldName ? name : item); onChange({ ...schema, type: "object", properties: next, required: nextRequired }); };
-  return <div className={`schemaBuilder ${compact ? "compact" : ""}`}>{rows.map(([name, definition]) => { const field = asRecord(definition); const fixedText = fixedTextParameters.includes(name); return <div className={`schemaField ${fixedText ? "fixedText" : ""}`} key={name}><input aria-label="Parameter name" value={name} onChange={(event) => rename(name, event.target.value)} />{!fixedText && <select aria-label={`${name} type`} value={String(field.type ?? "string")} onChange={(event) => onChange({ ...schema, properties: { ...properties, [name]: { ...field, type: event.target.value } } })}><option value="string">Text</option><option value="number">Number</option><option value="integer">Whole number</option><option value="boolean">Yes / No</option><option value="object">Object</option><option value="array">List</option></select>}<label className="fieldRequired"><input type="checkbox" checked={required.has(name)} onChange={(event) => { const next = new Set(required); event.target.checked ? next.add(name) : next.delete(name); onChange({ ...schema, required: [...next] }); }} />Required</label><button type="button" className="iconTextButton" title="Remove parameter" onClick={() => { const next = { ...properties }; delete next[name]; onChange({ ...schema, properties: next, required: [...required].filter((item) => item !== name) }); }}>×</button></div>; })}<button type="button" className="secondaryAction" onClick={() => { let index = 1; let name = `parameter${index}`; while (properties[name]) name = `parameter${++index}`; onChange({ ...schema, type: "object", properties: { ...properties, [name]: { type: "string" } }, required: [...required], additionalProperties: false }); }}>Add parameter</button></div>;
+  return (
+    <div className={`schemaBuilder ${compact ? "compact" : ""}`}>
+      {rows.map(([name, definition]) => {
+        const field = asRecord(definition);
+        const fixedText = fixedTextParameters.includes(name);
+        return (
+          <div className={`schemaField ${fixedText ? "fixedText" : ""}`} key={name}>
+            <Input aria-label="Parameter name" value={name} onChange={(event) => rename(name, event.target.value)} />
+            {!fixedText && (
+              <Select aria-label={`${name} type`} value={String(field.type ?? "string")} onChange={(event) => onChange({ ...schema, properties: { ...properties, [name]: { ...field, type: event.target.value } } })}>
+                <option value="string">Text</option>
+                <option value="number">Number</option>
+                <option value="integer">Whole number</option>
+                <option value="boolean">Yes / No</option>
+                <option value="object">Object</option>
+                <option value="array">List</option>
+              </Select>
+            )}
+            <Checkbox
+              className="fieldRequired"
+              checked={required.has(name)}
+              label="Required"
+              onChange={(_event, data) => {
+                const next = new Set(required);
+                data.checked === true ? next.add(name) : next.delete(name);
+                onChange({ ...schema, required: [...next] });
+              }}
+            />
+            <Button
+              appearance="subtle"
+              type="button"
+              className="iconTextButton"
+              title="Remove parameter"
+              aria-label={`Remove ${name}`}
+              icon={<Dismiss16Regular />}
+              onClick={() => {
+                const next = { ...properties };
+                delete next[name];
+                onChange({ ...schema, properties: next, required: [...required].filter((item) => item !== name) });
+              }}
+            />
+          </div>
+        );
+      })}
+      <Button
+        appearance="subtle"
+        type="button"
+        className="secondaryAction"
+        icon={<Add20Regular />}
+        onClick={() => {
+          let index = 1;
+          let name = `parameter${index}`;
+          while (properties[name]) name = `parameter${++index}`;
+          onChange({ ...schema, type: "object", properties: { ...properties, [name]: { type: "string" } }, required: [...required], additionalProperties: false });
+        }}
+      >
+        Add parameter
+      </Button>
+    </div>
+  );
 }
 
 function JsonEditor({ value, onChange, readOnly = false }: { value: unknown; onChange: (value: unknown) => void; readOnly?: boolean }) {
   const [text, setText] = useState(() => JSON.stringify(value, null, 2));
   const [invalid, setInvalid] = useState(false);
   React.useEffect(() => setText(JSON.stringify(value, null, 2)), [value]);
-  return <div className={`jsonEditor ${invalid ? "invalid" : ""} ${readOnly ? "readOnly" : ""}`}><textarea className="mono" value={text} readOnly={readOnly} aria-readonly={readOnly} onChange={(event) => { if (readOnly) return; const next = event.target.value; setText(next); try { onChange(JSON.parse(next)); setInvalid(false); } catch { setInvalid(true); } }} />{invalid && <span>Fix the JSON before continuing.</span>}</div>;
+  return (
+    <div className={`jsonEditor ${invalid ? "invalid" : ""} ${readOnly ? "readOnly" : ""}`}>
+      <Textarea className="mono" value={text} readOnly={readOnly} aria-readonly={readOnly} onChange={(event) => { if (readOnly) return; const next = event.target.value; setText(next); try { onChange(JSON.parse(next)); setInvalid(false); } catch { setInvalid(true); } }} />
+      {invalid && <MessageBar intent="error" layout="multiline"><MessageBarBody>Fix the JSON before continuing.</MessageBarBody></MessageBar>}
+    </div>
+  );
 }
 
-function InspectorSection({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) { return <section className="inspectorSection"><header><strong>{title}</strong>{description && <p>{description}</p>}</header><div className="sectionFields">{children}</div></section>; }
-function PathSummary({ labels }: { labels: string[] }) { return <div className="pathSummary">{labels.map((label) => <span key={label} className={label.toLowerCase().includes("fail") || label === "No" ? "failure" : "success"}>{label}</span>)}</div>; }
+function PathSummary({ labels }: { labels: string[] }) {
+  return (
+    <div className="pathSummary" aria-label="Workflow paths">
+      {labels.map((label) => {
+        const failure = label.toLowerCase().includes("fail") || label === "No";
+        return <Badge key={label} appearance="tint" color={failure ? "danger" : "success"} size="small">{label}</Badge>;
+      })}
+    </div>
+  );
+}
 
 type EditorProps = { node: UiWorkflowGraph["nodes"][number]; onConfigPatch: (patch: Record<string, unknown>) => void };
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };

@@ -3,9 +3,15 @@ import type { UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
 import {
   buildCardForest,
   getCardChildGroups,
-  getCardNodeBadges,
+  getWorkflowNodeMetadata,
+  personaSizeForBounds,
+  presenceForExecutionStatus,
   type CardTreeNode
 } from "./workflow-card-composer";
+import {
+  workflowNodeAvatarProps,
+  workflowNodeTypeLabel
+} from "./workflow-node-visuals";
 
 const emptyIo = { inputSchema: {}, bindings: [], outputSchema: {} };
 
@@ -117,7 +123,7 @@ describe("buildCardForest", () => {
   });
 });
 
-describe("getCardNodeBadges", () => {
+describe("getWorkflowNodeMetadata", () => {
   it("uses inspector skills, MCP servers, and the selected agent profile", () => {
     const node = graph([["agent", "agent", 0, 0]], []).nodes[0];
     node.config = { agentProfileId: "codex-default" };
@@ -126,7 +132,7 @@ describe("getCardNodeBadges", () => {
       { target: "/mcp", value: { kind: "literal", value: { docs: {}, figma: {} } } }
     ];
 
-    expect(getCardNodeBadges(node, [{
+    expect(getWorkflowNodeMetadata(node, [{
       id: "codex-default",
       type: "codex",
       runtimeKind: "codex-app-server",
@@ -143,14 +149,44 @@ describe("getCardNodeBadges", () => {
     const node = graph([["shell", "shell", 0, 0]], []).nodes[0];
     node.io.bindings = [{ target: "/command", value: { kind: "literal", value: "node" } }];
 
-    expect(getCardNodeBadges(node, [])).toEqual(["node"]);
+    expect(getWorkflowNodeMetadata(node, [])).toEqual(["node"]);
   });
 
   it("shows the inspector binding when the shell executable is dynamic", () => {
     const node = graph([["shell", "shell", 0, 0]], []).nodes[0];
     node.io.bindings = [{ target: "/command", value: { kind: "path", source: "source.output.executable" } }];
 
-    expect(getCardNodeBadges(node, [])).toEqual(["source.output.executable"]);
+    expect(getWorkflowNodeMetadata(node, [])).toEqual(["source.output.executable"]);
+  });
+});
+
+describe("responsive card persona", () => {
+  it("selects huge, large, and small Fluent Persona sizes from the card bounds", () => {
+    expect(personaSizeForBounds(900, 300)).toBe("huge");
+    expect(personaSizeForBounds(380, 200)).toBe("large");
+    expect(personaSizeForBounds(220, 100)).toBe("small");
+  });
+
+  it("maps execution states to semantic Fluent presence states", () => {
+    expect(presenceForExecutionStatus("succeeded")).toBe("available");
+    expect(presenceForExecutionStatus("running")).toBe("busy");
+    expect(presenceForExecutionStatus("waiting")).toBe("away");
+    expect(presenceForExecutionStatus("failed")).toBe("do-not-disturb");
+    expect(presenceForExecutionStatus("canceled")).toBe("offline");
+  });
+});
+
+describe("shared workflow node visuals", () => {
+  it("provides a circular icon avatar for every workflow node type", () => {
+    const types: WorkflowNodeType[] = ["agent", "shell", "parallel", "join", "if", "loop", "approval"];
+
+    for (const type of types) {
+      const avatar = workflowNodeAvatarProps(type);
+      expect(avatar.shape).toBe("circular");
+      expect(avatar.name).toBe("");
+      expect(avatar.icon).toBeTruthy();
+      expect(workflowNodeTypeLabel(type)).toBeTruthy();
+    }
   });
 });
 
