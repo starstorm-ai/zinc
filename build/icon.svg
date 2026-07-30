@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="220" fill="#1868DB"/>
+  <text
+    x="512"
+    y="535"
+    fill="#FFFFFF"
+    font-family="Segoe UI, Arial, sans-serif"
+    font-size="650"
+    font-weight="700"
+    text-anchor="middle"
+    dominant-baseline="middle"
+  >A</text>
+</svg>

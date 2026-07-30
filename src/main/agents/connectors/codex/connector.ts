@@ -17,6 +17,7 @@ import type { AgentServerConnector, AgentServerSession, AgentSessionInput } from
 import { nowIso } from "../../core/connector";
 import { AsyncEventQueue } from "../../core/async-event-queue";
 import { mapCodexNotification, mapCodexProtocolMessage } from "./event-mapper";
+import { safeRuntimeEnvironment } from "../../../util/runtime-environment";
 
 export interface CodexAppServerConnectorOptions {
   transportFactory?: () => CodexAppServerTransport;
@@ -349,7 +350,7 @@ function delay(ms: number) {
 }
 
 function withProfileEnv(profile: AgentProfile) {
-  return { ...process.env, ...profile.defaultEnv };
+  return safeRuntimeEnvironment(profile.defaultEnv);
 }
 
 function deferred<T>() {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ShellRunInput, ShellRunResult } from "./core/types";
+import { safeRuntimeEnvironment } from "../util/runtime-environment";
 
 export type { ShellRunEvent, ShellRunInput, ShellRunResult } from "./core/types";
 
@@ -123,12 +124,7 @@ function powerShellLiteral(value: string) {
 }
 
 function buildEnv(extraEnv: Record<string, string> | undefined) {
-  const allowed = new Set(["PATH", "Path", "HOME", "USERPROFILE", "TEMP", "TMP", "SystemRoot", "ComSpec", "APPDATA", "LOCALAPPDATA"]);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value && allowed.has(key)) env[key] = value;
-  }
-  return { ...env, ...(extraEnv ?? {}) };
+  return safeRuntimeEnvironment(extraEnv);
 }
 
 function truncate(value: string, maxBytes: number) {

@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { JsonStore } from "./store/json-store";
 import { WorkflowService } from "./workflows/workflow-service";
 import { AgentRuntimeService } from "./agents/agent-runtime-service";
@@ -11,8 +12,11 @@ import { AgentNodeExecutor } from "./nodes/agent/agent-node-executor";
 import { ShellNodeExecutor } from "./nodes/shell/shell-node-executor";
 import { z } from "zod";
 import type { UiWorkflowGraph } from "../shared/types";
+import { defaultWorkspaceRoot } from "./util/runtime-paths";
 
 let mainWindow: BrowserWindow | undefined;
+const smokeTest = process.env.ANY_HARNESS_SMOKE_TEST === "1";
+const rendererEntryPath = path.join(__dirname, "../renderer/index.html");
 
 const store = new JsonStore();
 const workflowService = new WorkflowService(store);
@@ -22,7 +26,7 @@ const nodeExecutors = new NodeExecutorRegistry([
   new AgentNodeExecutor(agentService),
   new ShellNodeExecutor(shellService)
 ]);
-const runService = new RunService(store, workflowService, nodeExecutors);
+const runService = new RunService(store, workflowService, nodeExecutors, defaultWorkspaceRoot);
 
 const workflowNodeTypeSchema = z.enum(["agent", "shell", "if", "parallel", "join", "loop", "approval"]);
 const workflowNodeDraftSchema = z.object({
@@ -56,6 +60,7 @@ async function createWindow() {
   await workflowService.ensureSeed();
   await runService.recoverActiveRuns();
   mainWindow = new BrowserWindow({
+    show: false,
     width: 1440,
     height: 940,
     minWidth: 1120,
@@ -65,18 +70,52 @@ async function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isTrustedRendererUrl(url)) event.preventDefault();
+  });
+  if (!smokeTest) mainWindow.once("ready-to-show", () => mainWindow?.show());
 
   if (process.env.VITE_DEV_SERVER_URL) {
     await mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    await mainWindow.loadFile(path.join(__dirname, "../../renderer/index.html"));
+    await mainWindow.loadFile(rendererEntryPath);
+  }
+
+  if (smokeTest) {
+    console.log(`ANY_HARNESS_SMOKE_TEST_OK ${process.platform} ${process.arch}`);
+    app.quit();
   }
 }
 
-app.whenReady().then(createWindow);
+app.enableSandbox();
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+  app.whenReady()
+    .then(async () => {
+      if (process.platform === "win32") app.setAppUserModelId("com.anyharness.desktop");
+      configureSessionSecurity();
+      await createWindow();
+    })
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.stack ?? error.message : String(error);
+      dialog.showErrorBox("Any Harness could not start", message);
+      app.quit();
+    });
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
@@ -133,7 +172,7 @@ ipcMain.handle(
     const defaultName = `${dsl.name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "workflow"}.workflow.json`;
     const options: Electron.SaveDialogOptions = {
       title: "Save workflow DSL",
-      defaultPath: path.join(process.cwd(), defaultName),
+      defaultPath: path.join(defaultWorkspaceRoot(), defaultName),
       filters: [{ name: "Workflow DSL", extensions: ["json"] }]
     };
     const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
@@ -147,7 +186,7 @@ ipcMain.handle(
   safeHandle(z.tuple([]), async () => {
     const options: Electron.OpenDialogOptions = {
       title: "Open workflow DSL",
-      defaultPath: process.cwd(),
+      defaultPath: defaultWorkspaceRoot(),
       properties: ["openFile"],
       filters: [{ name: "Workflow DSL", extensions: ["json"] }]
     };
@@ -170,7 +209,7 @@ ipcMain.handle(
     })
   )
 );
-ipcMain.handle("runs:list", () => runService.listRuns());
+ipcMain.handle("runs:list", safeHandle(z.tuple([]), () => runService.listRuns()));
 ipcMain.handle("runs:getGraph", safeHandle(z.tuple([z.string()]), ([runId]) => runService.getRunGraph(runId)));
 ipcMain.handle("runs:retryNode", safeHandle(z.tuple([z.object({ runId: z.string(), nodeId: z.string() })]), ([input]) => runService.retryNode(input.runId, input.nodeId)));
 ipcMain.handle(
@@ -184,7 +223,7 @@ ipcMain.handle(
     runService.resolveApproval(input.runId, input.nodeId, input.decision)
   )
 );
-ipcMain.handle("agents:detect", () => agentService.detectAgents());
+ipcMain.handle("agents:detect", safeHandle(z.tuple([]), () => agentService.detectAgents()));
 ipcMain.handle(
   "agents:resolveRequest",
   safeHandle(z.tuple([z.object({ requestId: z.string(), response: z.unknown() })]), ([input]) => agentService.resolveRequest(input.requestId, input.response))
@@ -215,7 +254,10 @@ function safeHandle<TArgs extends unknown[], TResult>(
   schema: z.ZodType<TArgs>,
   handler: (args: TArgs) => Promise<TResult> | TResult
 ) {
-  return async (_event: Electron.IpcMainInvokeEvent, ...rawArgs: unknown[]) => {
+  return async (event: Electron.IpcMainInvokeEvent, ...rawArgs: unknown[]) => {
+    if (!isTrustedRendererUrl(event.senderFrame?.url ?? "")) {
+      return Promise.reject(Object.assign(new Error("Untrusted IPC sender"), { code: "UNAUTHORIZED" }));
+    }
     const parsed = schema.safeParse(rawArgs);
     if (!parsed.success) {
       return Promise.reject(Object.assign(new Error("Invalid IPC payload"), { code: "BAD_REQUEST", details: parsed.error.flatten() }));
@@ -227,4 +269,21 @@ function safeHandle<TArgs extends unknown[], TResult>(
       throw new Error(String(error));
     }
   };
+}
+
+function configureSessionSecurity() {
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+}
+
+function isTrustedRendererUrl(rawUrl: string) {
+  try {
+    const url = new URL(rawUrl);
+    const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+    if (devServerUrl) return url.origin === new URL(devServerUrl).origin;
+    if (url.protocol !== "file:") return false;
+    return path.normalize(fileURLToPath(url)) === path.normalize(rendererEntryPath);
+  } catch {
+    return false;
+  }
 }

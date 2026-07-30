@@ -5,6 +5,7 @@ import path from "node:path";
 import initSqlJs, { type Database, type SqlJsStatic, type SqlValue } from "sql.js";
 import { drizzle } from "drizzle-orm/sql-js";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { sqlJsAssetPath } from "../util/runtime-paths";
 import type {
   AgentMessageRecord,
   AgentMcpCallRecord,
@@ -289,7 +290,7 @@ export class JsonStore {
 
   private async ensureDb() {
     if (this.db) return;
-    this.SQL = await initSqlJs({ locateFile: (file) => path.join(process.cwd(), "node_modules", "sql.js", "dist", file) });
+    this.SQL = await initSqlJs({ locateFile: sqlJsAssetPath });
     const filePath = this.getFilePath();
     const bytes = fs.existsSync(filePath) ? fs.readFileSync(filePath) : undefined;
     this.db = new this.SQL.Database(bytes);

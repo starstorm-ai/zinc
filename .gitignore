@@ -1,4 +1,8 @@
 node_modules/
 dist/
+out/
 .harness/
+.env
+.env.*
+electron-windows-sign.log
 *.log

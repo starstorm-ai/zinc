@@ -33,7 +33,8 @@ export class RunService {
   constructor(
     private readonly store: StorePort,
     private readonly workflows: WorkflowServicePort,
-    private readonly nodeExecutors: NodeExecutorPort
+    private readonly nodeExecutors: NodeExecutorPort,
+    private readonly workspaceRoot: () => string = () => process.cwd()
   ) {}
 
   async createAndStart(input: { workflowId: string; startNodeId: string; payload: JsonValue }) {
@@ -43,7 +44,7 @@ export class RunService {
     if (initialNode.type !== "agent" && initialNode.type !== "shell") {
       throw new Error(`Run can only start from an Agent or Shell node: ${input.startNodeId}`);
     }
-    const runtimeRoot = process.cwd();
+    const runtimeRoot = this.workspaceRoot();
     const initialInput = resolveInitialNodeInput(initialNode, input.payload, runtimeRoot);
     const created = await this.store.mutate((data) => {
       const now = nowIso();

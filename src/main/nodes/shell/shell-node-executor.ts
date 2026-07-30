@@ -29,7 +29,7 @@ export class ShellNodeExecutor implements NodeExecutor {
     const input = context.input as unknown as ShellNodeInput;
     const commandLine = input.commandLine?.trim();
     if (!commandLine && !input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command or input.commandLine is required", false, emptyOutput());
-    const cwd = resolveCwd(input.cwd);
+    const cwd = resolveCwd(input.cwd, context.snapshot.run.workspaceRoot);
     const displayCommand = commandLine || [input.command, ...(input.args ?? [])].join(" ");
     const permission = evaluatePermission(context, displayCommand);
     await context.emit("command.prepared", { command: displayCommand, args: commandLine ? [] : input.args ?? [], cwd, destructive: permission.destructive, policy: permission.policy });
@@ -98,8 +98,8 @@ function shellKind(value: unknown): ShellKind {
   return kind === "bash" || kind === "git-bash" || kind === "cmd" || kind === "powershell" ? kind : "direct";
 }
 
-function resolveCwd(requested?: string) {
-  return path.resolve(requested?.trim() || process.cwd());
+function resolveCwd(requested: string | undefined, workspaceRoot: string) {
+  return path.resolve(workspaceRoot, requested?.trim() || ".");
 }
 
 function evaluatePermission(context: NodeExecutionContext, commandLine: string) {

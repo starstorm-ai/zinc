@@ -6,6 +6,7 @@ import { agentRuntimeEventSchema, type AgentRuntimeEvent, type AgentRuntimeResul
 import { AgentRuntimeRepository } from "./runtime-repository";
 import { AgentResultRepository } from "../runtime-mcp/result-repository";
 import { RuntimeMcpService } from "../runtime-mcp/runtime-mcp-service";
+import { safeRuntimeEnvironment } from "../../util/runtime-environment";
 
 export interface AgentTurnInput {
   runId: string;
@@ -214,9 +215,5 @@ export class AgentRuntimeService implements AgentServicePort {
 }
 
 function safeEnvironment(profile: AgentProfile, inputEnv?: Record<string, string>) {
-  const allowed = new Set(["PATH", "Path", "HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "SystemRoot", "ComSpec", "APPDATA", "LOCALAPPDATA", "CODEX_HOME"]);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) if (value && allowed.has(key)) env[key] = value;
-  Object.assign(env, profile.defaultEnv, inputEnv ?? {});
-  return env;
+  return safeRuntimeEnvironment(profile.defaultEnv, inputEnv);
 }
