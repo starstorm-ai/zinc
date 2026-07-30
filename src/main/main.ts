@@ -15,6 +15,7 @@ import type { UiWorkflowGraph } from "../shared/types";
 import { defaultWorkspaceRoot } from "./util/runtime-paths";
 
 let mainWindow: BrowserWindow | undefined;
+let directoryDialogRequest: Promise<string | undefined> | undefined;
 const smokeTest = process.env.ANY_HARNESS_SMOKE_TEST === "1";
 const rendererEntryPath = path.join(__dirname, "../renderer/index.html");
 
@@ -230,16 +231,24 @@ ipcMain.handle(
 );
 ipcMain.handle(
   "system:selectDirectory",
-  safeHandle(z.tuple([z.string()]), async ([defaultPath]) => {
+  safeHandle(z.tuple([z.string()]), async ([defaultPath], event) => {
+    if (directoryDialogRequest) return directoryDialogRequest;
     const options: Electron.OpenDialogOptions = {
       title: "Select working directory",
       defaultPath: defaultPath || undefined,
-      properties: ["openDirectory", "createDirectory"]
+      properties: process.platform === "darwin" ? ["openDirectory", "createDirectory"] : ["openDirectory"]
     };
-    const result = mainWindow
-      ? await dialog.showOpenDialog(mainWindow, options)
-      : await dialog.showOpenDialog(options);
-    return result.canceled ? undefined : result.filePaths[0];
+    const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    if (ownerWindow && !ownerWindow.isDestroyed()) ownerWindow.focus();
+    const request = (ownerWindow && !ownerWindow.isDestroyed()
+      ? dialog.showOpenDialog(ownerWindow, options)
+      : dialog.showOpenDialog(options))
+      .then((result) => result.canceled ? undefined : result.filePaths[0])
+      .finally(() => {
+        if (directoryDialogRequest === request) directoryDialogRequest = undefined;
+      });
+    directoryDialogRequest = request;
+    return request;
   })
 );
 runService.events.on("event", (event) => {
@@ -252,7 +261,7 @@ runService.events.on("updated", (runId) => {
 
 function safeHandle<TArgs extends unknown[], TResult>(
   schema: z.ZodType<TArgs>,
-  handler: (args: TArgs) => Promise<TResult> | TResult
+  handler: (args: TArgs, event: Electron.IpcMainInvokeEvent) => Promise<TResult> | TResult
 ) {
   return async (event: Electron.IpcMainInvokeEvent, ...rawArgs: unknown[]) => {
     if (!isTrustedRendererUrl(event.senderFrame?.url ?? "")) {
@@ -263,7 +272,7 @@ function safeHandle<TArgs extends unknown[], TResult>(
       return Promise.reject(Object.assign(new Error("Invalid IPC payload"), { code: "BAD_REQUEST", details: parsed.error.flatten() }));
     }
     try {
-      return await handler(parsed.data);
+      return await handler(parsed.data, event);
     } catch (error) {
       if (error instanceof Error) throw error;
       throw new Error(String(error));

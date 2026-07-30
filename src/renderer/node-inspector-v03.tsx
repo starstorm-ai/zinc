@@ -9,12 +9,14 @@ import {
   Card,
   Checkbox,
   Field,
+  InfoLabel,
   Input,
   MessageBar,
   MessageBarBody,
   Radio,
   RadioGroup,
   Select,
+  SpinButton,
   Switch,
   Text,
   Textarea,
@@ -48,6 +50,8 @@ export function NodeInspectorV03({
 }) {
   const [advanced, setAdvanced] = useState(() => window.localStorage.getItem(inspectorModeStorageKey) === "true");
   React.useEffect(() => window.localStorage.setItem(inspectorModeStorageKey, String(advanced)), [advanced]);
+  const timeoutInputId = React.useId();
+  const attemptsInputId = React.useId();
   const updateIo = (patch: Partial<typeof node.io>) => onPatch({ io: { ...node.io, ...patch } });
   const dataSources = useMemo(() => buildDataSources(graph, node.id, runGraph), [graph, node.id, runGraph]);
 
@@ -60,8 +64,42 @@ export function NodeInspectorV03({
           <InspectorSection title="General">
             <Field label="Name"><Input value={node.name} onChange={(event) => onPatch({ name: event.target.value })} /></Field>
             <div className="fieldRow">
-              <Field label="Timeout (seconds)"><Input type="number" min={1} value={node.timeoutSec === undefined ? "" : String(node.timeoutSec)} onChange={(event) => onPatch({ timeoutSec: event.target.value ? Number(event.target.value) : undefined })} /></Field>
-              <Field label="Attempts"><Input type="number" min={1} max={20} value={String(node.retry?.maxAttempts ?? 1)} onChange={(event) => onPatch({ retry: Number(event.target.value) > 1 ? { ...node.retry, maxAttempts: Number(event.target.value) } : undefined })} /></Field>
+              <div className="inspectorLabeledControl">
+                <InfoLabel
+                  htmlFor={timeoutInputId}
+                  info="Maximum run time for this node. Leave empty to use the workflow default."
+                  size="small"
+                >
+                  Timeout
+                </InfoLabel>
+                <SpinButton
+                  id={timeoutInputId}
+                  min={1}
+                  step={5}
+                  value={node.timeoutSec ?? null}
+                  displayValue={node.timeoutSec === undefined ? "" : `${node.timeoutSec} s`}
+                  onChange={(_event, data) => onPatch({ timeoutSec: data.value ?? undefined })}
+                />
+              </div>
+              <div className="inspectorLabeledControl">
+                <InfoLabel
+                  htmlFor={attemptsInputId}
+                  info="How many times this node may run before its failure path is used."
+                  size="small"
+                >
+                  Attempts
+                </InfoLabel>
+                <SpinButton
+                  id={attemptsInputId}
+                  min={1}
+                  max={20}
+                  value={node.retry?.maxAttempts ?? 1}
+                  onChange={(_event, data) => {
+                    const maxAttempts = data.value ?? 1;
+                    onPatch({ retry: maxAttempts > 1 ? { ...node.retry, maxAttempts } : undefined });
+                  }}
+                />
+              </div>
             </div>
           </InspectorSection>
 
@@ -178,7 +216,6 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
         {result.mode !== "textOnly" && <SchemaFieldBuilder schema={resultSchema} onChange={(outputSchema) => updateIo({ outputSchema })} compact />}
         <Text className="parameterHint" size={200}>Pass continues on Success. Failure or partial work continues on Failure. Blocked work waits for action.</Text>
       </InspectorSection>
-      <PathSummary labels={["Success", "Failure"]} />
     </>
   );
 }
@@ -209,7 +246,6 @@ function ShellEditor({ node, onConfigPatch }: EditorProps) {
       <InspectorSection title="Permissions">
         <Switch checked={Boolean(permissions.requiresApproval)} onChange={(_event, data) => onConfigPatch({ permissions: { ...permissions, requiresApproval: data.checked } })} label="Ask before running" />
       </InspectorSection>
-      <PathSummary labels={["Success", "Failure"]} />
     </>
   );
 }
@@ -218,13 +254,12 @@ function IfEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
   sources: DataSourceOption[];
   updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
 }) {
-  return <ExpressionControlEditor node={node} sources={sources} updateIo={updateIo} onConfigPatch={onConfigPatch} pathLabels={["Yes", "No"]} />;
+  return <ExpressionControlEditor node={node} sources={sources} updateIo={updateIo} onConfigPatch={onConfigPatch} />;
 }
 
-function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, pathLabels, settings }: EditorProps & {
+function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, settings }: EditorProps & {
   sources: DataSourceOption[];
   updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
-  pathLabels: string[];
   settings?: React.ReactNode;
 }) {
   const condition = asRecord(node.config.condition);
@@ -260,7 +295,6 @@ function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, pathL
           />
         </Field>
         <ExpressionHelp nodeType={node.type} />
-        <PathSummary labels={pathLabels} />
       </InspectorSection>
     </>
   );
@@ -268,6 +302,7 @@ function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, pathL
 
 function ParallelEditor({ node, graph, onConfigPatch }: EditorProps & { graph: UiWorkflowGraph | null }) {
   const branches = Array.isArray(node.config.branches) ? node.config.branches.map(String) : ["branch-1", "branch-2"];
+  const concurrencyInputId = React.useId();
   return (
     <InspectorSection title="Parallel branches">
       <Field label="Branch names">
@@ -280,9 +315,21 @@ function ParallelEditor({ node, graph, onConfigPatch }: EditorProps & { graph: U
         </Select>
       </Field>
       <div className="fieldRow">
-        <Field label="At once">
-          <Input type="number" min={1} value={String(node.config.maxConcurrency ?? 2)} onChange={(event) => onConfigPatch({ maxConcurrency: Number(event.target.value) })} />
-        </Field>
+        <div className="inspectorLabeledControl">
+          <InfoLabel
+            htmlFor={concurrencyInputId}
+            info="Maximum number of branches that can run at the same time."
+            size="small"
+          >
+            At once
+          </InfoLabel>
+          <SpinButton
+            id={concurrencyInputId}
+            min={1}
+            value={Number(node.config.maxConcurrency ?? 2)}
+            onChange={(_event, data) => onConfigPatch({ maxConcurrency: data.value ?? 1 })}
+          />
+        </div>
         <Field label="On failure">
           <Select value={String(node.config.failPolicy ?? "waitAll")} onChange={(event) => onConfigPatch({ failPolicy: event.target.value })}>
             <option value="failFast">Stop early</option>
@@ -291,7 +338,6 @@ function ParallelEditor({ node, graph, onConfigPatch }: EditorProps & { graph: U
           </Select>
         </Field>
       </div>
-      <PathSummary labels={branches} />
     </InspectorSection>
   );
 }
@@ -327,13 +373,31 @@ function LoopEditor({ node, sources, updateIo, onConfigPatch }: EditorProps & {
   sources: DataSourceOption[];
   updateIo: (patch: Partial<UiWorkflowGraph["nodes"][number]["io"]>) => void;
 }) {
+  const repeatsInputId = React.useId();
   return <ExpressionControlEditor
     node={node}
     sources={sources}
     updateIo={updateIo}
     onConfigPatch={onConfigPatch}
-    pathLabels={["Repeat", "Done"]}
-    settings={<InspectorSection title="Loop"><Field label="Maximum repeats"><Input type="number" min={1} max={1000} value={String(node.config.maxIterations ?? 10)} onChange={(event) => onConfigPatch({ maxIterations: Number(event.target.value) })} /></Field></InspectorSection>}
+    settings={(
+      <InspectorSection title="Loop">
+        <div className="inspectorLabeledControl">
+          <InfoLabel
+            htmlFor={repeatsInputId}
+            info="Hard limit that prevents an accidental infinite loop."
+          >
+            Maximum repeats
+          </InfoLabel>
+          <SpinButton
+            id={repeatsInputId}
+            min={1}
+            max={1000}
+            value={Number(node.config.maxIterations ?? 10)}
+            onChange={(_event, data) => onConfigPatch({ maxIterations: data.value ?? 1 })}
+          />
+        </div>
+      </InspectorSection>
+    )}
   />;
 }
 
@@ -341,7 +405,6 @@ function ApprovalEditor({ node, onConfigPatch }: EditorProps) {
   return (
     <InspectorSection title="Approval">
       <Field label="Message"><Textarea value={String(node.config.message ?? "")} onChange={(event) => onConfigPatch({ message: event.target.value })} /></Field>
-      <PathSummary labels={["Approved", "Rejected"]} />
     </InspectorSection>
   );
 }
@@ -470,7 +533,7 @@ function LiteralParameterInput({ name, definition, value, onChange }: { name: st
         className="iconButton"
         title="Select working directory"
         aria-label="Select cwd"
-        onClick={() => void window.anyHarness.selectDirectory(currentPath).then((path) => path && onChange(path))}
+        onClick={() => void selectDirectoryOnce(currentPath).then((path) => path && onChange(path))}
         icon={<FolderOpen20Regular />}
       />
     </span>;
@@ -493,10 +556,10 @@ function SkillDirectoriesInput({ value, onChange }: { value: string[]; onChange:
   return <div className="skillDirectories">
     {value.map((path, index) => <div className="pathPicker" key={`${path}-${index}`}>
       <Input aria-label={`Skill folder ${index + 1}`} readOnly placeholder="Select a skill folder" value={path} />
-      <Button appearance="subtle" type="button" className="iconButton" title="Select skill folder" aria-label={`Select skill folder ${index + 1}`} icon={<FolderOpen20Regular />} onClick={() => void window.anyHarness.selectDirectory(path).then((selected) => selected && update(index, selected))} />
+      <Button appearance="subtle" type="button" className="iconButton" title="Select skill folder" aria-label={`Select skill folder ${index + 1}`} icon={<FolderOpen20Regular />} onClick={() => void selectDirectoryOnce(path).then((selected) => selected && update(index, selected))} />
       <Button appearance="subtle" type="button" className="iconTextButton" title="Remove skill folder" aria-label={`Remove skill folder ${index + 1}`} icon={<Dismiss16Regular />} onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))} />
     </div>)}
-    <Button appearance="subtle" type="button" className="secondaryAction" icon={<Add20Regular />} onClick={() => void window.anyHarness.selectDirectory("").then((selected) => selected && onChange([...value, selected]))}>Add skill folder</Button>
+    <Button appearance="subtle" type="button" className="secondaryAction" icon={<Add20Regular />} onClick={() => void selectDirectoryOnce("").then((selected) => selected && onChange([...value, selected]))}>Add skill folder</Button>
     <Text className="parameterHint" size={200}>Each folder must contain a SKILL.md file.</Text>
   </div>;
 }
@@ -623,15 +686,20 @@ function JsonEditor({ value, onChange, readOnly = false }: { value: unknown; onC
   );
 }
 
-function PathSummary({ labels }: { labels: string[] }) {
-  return (
-    <div className="pathSummary" aria-label="Workflow paths">
-      {labels.map((label) => {
-        const failure = label.toLowerCase().includes("fail") || label === "No";
-        return <Badge key={label} appearance="tint" color={failure ? "danger" : "success"} size="small">{label}</Badge>;
-      })}
-    </div>
-  );
+let directoryPickerRequest: Promise<string | undefined> | undefined;
+
+async function selectDirectoryOnce(defaultPath: string) {
+  if (directoryPickerRequest) return undefined;
+  const request = window.anyHarness.selectDirectory(defaultPath) as Promise<string | undefined>;
+  directoryPickerRequest = request;
+  try {
+    return await request;
+  } catch (error) {
+    console.error("Could not open the directory picker", error);
+    return undefined;
+  } finally {
+    if (directoryPickerRequest === request) directoryPickerRequest = undefined;
+  }
 }
 
 type EditorProps = { node: UiWorkflowGraph["nodes"][number]; onConfigPatch: (patch: Record<string, unknown>) => void };

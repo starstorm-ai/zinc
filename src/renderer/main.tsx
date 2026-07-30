@@ -29,8 +29,10 @@ import {
   Add20Regular,
   ArrowUp20Regular,
   Bot24Regular,
+  BranchFork20Regular,
   Delete16Regular,
   Dismiss16Regular,
+  FlashFlow20Regular,
   Person24Regular,
   Server24Regular,
   Stop16Regular,
@@ -75,7 +77,7 @@ import {
   type AgentDialogueMessage
 } from "./node-interaction-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
-import { InspectorSection, InspectorTabs } from "./inspector-components";
+import { InspectorDrawer, InspectorSection, InspectorTabs } from "./inspector-components";
 import {
   getWorkflowNodeMetadata,
   WorkflowCardComposer,
@@ -167,7 +169,7 @@ function App() {
   const [cardAgentPanelHeight, setCardAgentPanelHeight] = useState(cardAgentPanelFallbackHeight);
   const [cardAgentPanelLimit, setCardAgentPanelLimit] = useState(cardAgentPanelFallbackHeight);
   const [resizingCardAgentPanel, setResizingCardAgentPanel] = useState(false);
-  const inspectorRef = useRef<HTMLElement>(null);
+  const inspectorRef = useRef<HTMLDivElement>(null);
   const cardEditorRef = useRef<HTMLElement>(null);
   const cardAgentResizeRef = useRef<{
     pointerId: number;
@@ -176,6 +178,12 @@ function App() {
     maxHeight: number;
   }>();
   const startingRunRef = useRef(false);
+  const inspectorBaselineRef = useRef<{
+    selectionKey: string;
+    node?: UiWorkflowGraph["nodes"][number];
+    edge?: UiWorkflowGraph["edges"][number];
+    workflow?: { name: string; description: string };
+  }>();
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
@@ -183,6 +191,11 @@ function App() {
   const selectedRun = runs.find((run) => run.id === selectedRunId && run.workflowId === selectedWorkflowId);
   const visibleRunGraph = runGraph?.run.workflowId === selectedWorkflowId ? runGraph : null;
   const isRunActive = isActiveRun(selectedRun);
+  const inspectorSelectionKey = selectedNode
+    ? `node:${selectedNode.id}`
+    : selectedEdge
+      ? `edge:${selectedEdge.id}`
+      : `workflow:${selectedWorkflowId}`;
 
   useEffect(() => {
     void bootstrap();
@@ -209,6 +222,10 @@ function App() {
     inspectorRef.current?.scrollTo({ top: 0 });
     setInteractionError("");
   }, [selectedWorkflowId, selectedNodeId, selectedEdgeId]);
+
+  useEffect(() => {
+    captureInspectorBaseline();
+  }, [inspectorSelectionKey]);
 
   useEffect(() => {
     const offEvent = window.anyHarness.onRunEvent(() => {
@@ -521,13 +538,89 @@ function App() {
     setSelectedEdgeId("");
   }
 
-  const inspectorContent = (
-    <>
-      <div className="sectionHead">
-        <Text as="h2" size={500} weight="semibold">{selectedNode?.name ?? selectedWorkflow?.name ?? "Workflow"}</Text>
-        <StatusBadge status={validation ? (validation.ok ? "valid" : "needs review") : "not validated"} />
-      </div>
+  function captureInspectorBaseline() {
+    if (selectedNode) {
+      inspectorBaselineRef.current = {
+        selectionKey: inspectorSelectionKey,
+        node: structuredClone(selectedNode)
+      };
+      return;
+    }
+    if (selectedEdge) {
+      inspectorBaselineRef.current = {
+        selectionKey: inspectorSelectionKey,
+        edge: structuredClone(selectedEdge)
+      };
+      return;
+    }
+    if (selectedWorkflow && graph) {
+      inspectorBaselineRef.current = {
+        selectionKey: inspectorSelectionKey,
+        workflow: {
+          name: graph.name,
+          description: selectedWorkflow.description ?? ""
+        }
+      };
+    }
+  }
 
+  function resetInspectorValues() {
+    const baseline = inspectorBaselineRef.current;
+    if (!baseline || baseline.selectionKey !== inspectorSelectionKey) return;
+    if (selectedNode && baseline.node) {
+      const initialNode = structuredClone(baseline.node);
+      setGraph((current) => current
+        ? {
+            ...current,
+            nodes: current.nodes.map((node) => node.id === selectedNode.id
+              ? { ...initialNode, x: node.x, y: node.y }
+              : node)
+          }
+        : current);
+      return;
+    }
+    if (selectedEdge && baseline.edge) {
+      const initialEdge = structuredClone(baseline.edge);
+      setGraph((current) => current
+        ? { ...current, edges: current.edges.map((edge) => edge.id === selectedEdge.id ? initialEdge : edge) }
+        : current);
+      return;
+    }
+    if (baseline.workflow) updateWorkflowMeta(baseline.workflow);
+  }
+
+  async function applyInspectorValues() {
+    await saveDraft();
+    captureInspectorBaseline();
+  }
+
+  const selectedRunNode = selectedNode
+    ? visibleRunGraph?.nodes.find((node) => node.workflowNodeId === selectedNode.id)
+    : undefined;
+  const inspectorStatus = selectedNode
+    ? selectedRunNode?.status ?? "draft"
+    : validation
+      ? validation.ok ? "valid" : "needs review"
+      : "not validated";
+  const inspectorTypeLabel = selectedNode
+    ? `${workflowNodeTypeLabel(selectedNode.type)} node`
+    : selectedEdge
+      ? "Connection"
+      : "Workflow";
+  const inspectorTitle = selectedNode
+    ? selectedNode.name
+    : selectedEdge
+      ? `${graph?.nodes.find((node) => node.id === selectedEdge.from)?.name ?? "Source"} → ${graph?.nodes.find((node) => node.id === selectedEdge.to)?.name ?? "Target"}`
+      : selectedWorkflow?.name ?? "Workflow";
+  const inspectorObjectId = selectedNode?.id ?? selectedEdge?.id ?? selectedWorkflow?.id;
+  const inspectorAvatar = selectedNode
+    ? <Avatar size={36} {...workflowNodeAvatarProps(selectedNode.type)} />
+    : selectedEdge
+      ? <Avatar size={36} icon={<BranchFork20Regular />} color="blue" />
+      : <Avatar size={36} icon={<FlashFlow20Regular />} color="blue" />;
+
+  const inspectorBody = (
+    <>
       {selectedNode ? (
         <NodeInspectorV03
           node={selectedNode}
@@ -565,7 +658,6 @@ function App() {
           validation={validation}
           dslText={dslText}
           onMeta={updateWorkflowMeta}
-          onSave={saveDraft}
           onValidate={validateDraft}
           onPublish={publishDraft}
           onExportDsl={exportDraftDsl}
@@ -573,6 +665,22 @@ function App() {
         />
       )}
     </>
+  );
+
+  const inspectorContent = (
+    <InspectorDrawer
+      bodyRef={inspectorRef}
+      className={`inspectorPanel ${viewMode === "cards" ? "cardInspectorPanel" : ""}`}
+      title={inspectorTitle}
+      typeLabel={inspectorTypeLabel}
+      objectId={inspectorObjectId}
+      avatar={inspectorAvatar}
+      status={<StatusBadge status={inspectorStatus} />}
+      onReset={resetInspectorValues}
+      onApply={() => void applyInspectorValues()}
+    >
+      {inspectorBody}
+    </InspectorDrawer>
   );
 
   return (
@@ -679,9 +787,7 @@ function App() {
             </div>
           </section>
 
-          <aside ref={inspectorRef} className="inspectorPanel" aria-label="Node inspector">
-            {inspectorContent}
-          </aside>
+          {inspectorContent}
 
           <NodeInteractionPanel
             selectedNode={selectedNode}
@@ -732,9 +838,7 @@ function App() {
               }}
             />
           </section>
-          <aside ref={inspectorRef} className="cardInspectorPanel" aria-label="Node inspector">
-            {inspectorContent}
-          </aside>
+          {inspectorContent}
           <div className={`cardAgentPanel ${resizingCardAgentPanel ? "resizing" : ""}`}>
             <div
               className="cardAgentResizeHandle"
@@ -1396,7 +1500,6 @@ function WorkflowInspector({
   validation,
   dslText,
   onMeta,
-  onSave,
   onValidate,
   onPublish,
   onExportDsl,
@@ -1407,7 +1510,6 @@ function WorkflowInspector({
   validation: WorkflowValidationResult | null;
   dslText: string;
   onMeta: (patch: { name?: string; description?: string }) => void;
-  onSave: () => void;
   onValidate: () => void;
   onPublish: () => void;
   onExportDsl: () => void;
@@ -1418,7 +1520,12 @@ function WorkflowInspector({
 
   return (
     <div className="inspectorBody v03Inspector">
-      <InspectorTabs advanced={advanced} onAdvancedChange={setAdvanced} ariaLabel="Workflow inspector view" />
+      <InspectorTabs
+        advanced={advanced}
+        onAdvancedChange={setAdvanced}
+        ariaLabel="Workflow inspector view"
+        secondaryLabel="DSL"
+      />
 
       {!advanced ? (
         <>
@@ -1431,7 +1538,7 @@ function WorkflowInspector({
             </Field>
           </InspectorSection>
 
-          <InspectorSection title="Promotion readiness" description="Validate the current draft before publishing it.">
+          <InspectorSection title="Review and publish" description="Check this workflow before making it available to run.">
             <div className="workflowMetricList">
               <Card className="workflowMetric" appearance="filled-alternative" size="small">
                 <Text size={200}>Nodes</Text>
@@ -1452,7 +1559,6 @@ function WorkflowInspector({
             </div>
             {validation?.errors[0] && <MessageBar intent="error" layout="multiline"><MessageBarBody>{validation.errors[0]}</MessageBarBody></MessageBar>}
             <div className="buttonGrid">
-              <Button onClick={onSave}>Save draft</Button>
               <Button onClick={onValidate}>Validate</Button>
               <Button appearance="primary" onClick={onPublish}>Publish</Button>
             </div>

@@ -35,6 +35,12 @@ function withDesktopExecutablePath(environment: Record<string, string>) {
     path.join(homeDirectory, ".local", "bin"),
     path.join(homeDirectory, ".npm-global", "bin"),
     path.join(homeDirectory, ".cargo", "bin"),
+    ...(process.platform === "darwin" ? [
+      path.join(homeDirectory, "Applications", "ChatGPT.app", "Contents", "Resources"),
+      path.join(homeDirectory, "Applications", "Codex.app", "Contents", "Resources"),
+      "/Applications/ChatGPT.app/Contents/Resources",
+      "/Applications/Codex.app/Contents/Resources"
+    ] : []),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
