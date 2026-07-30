@@ -15,13 +15,28 @@ import {
   Input,
   MessageBar,
   MessageBarBody,
+  NavCategory,
+  NavCategoryItem,
+  NavDrawer,
+  NavDrawerBody,
+  NavDrawerFooter,
+  NavDrawerHeader,
+  NavSectionHeader,
+  NavSubItem,
+  NavSubItemGroup,
   Select,
+  SplitNavItem,
   Spinner,
-  Tab,
-  TabList,
+  Switch,
   Text,
   Textarea,
+  Toast,
+  ToastBody,
+  Toaster,
+  ToastTitle,
   Tooltip,
+  useId,
+  useToastController,
   webLightTheme,
   type BadgeProps
 } from "@fluentui/react-components";
@@ -30,10 +45,16 @@ import {
   ArrowUp20Regular,
   Bot24Regular,
   BranchFork20Regular,
+  CheckmarkCircle20Filled,
   Delete16Regular,
+  DocumentFlowchart20Regular,
   Dismiss16Regular,
+  ErrorCircle20Filled,
   FlashFlow20Regular,
+  Folder20Regular,
+  FolderAdd20Regular,
   Person24Regular,
+  Save20Regular,
   Server24Regular,
   Stop16Regular,
   WindowConsole20Regular,
@@ -41,7 +62,6 @@ import {
 } from "@fluentui/react-icons";
 import {
   Background,
-  Controls,
   Handle,
   MiniMap,
   Position,
@@ -60,13 +80,13 @@ import "@xyflow/react/dist/style.css";
 import type {
   AgentProfile,
   JsonValue,
+  ProjectRecord,
   RunGraphSnapshot,
   RunRecord,
   UiWorkflowGraph,
   WorkflowNodeType,
   WorkflowRecord,
-  WorkflowValidationResult,
-  WorkflowVersionRecord
+  WorkflowValidationResult
 } from "../shared/types";
 import {
   buildAgentDialogue,
@@ -77,7 +97,7 @@ import {
   type AgentDialogueMessage
 } from "./node-interaction-model";
 import { NodeInspectorV03 } from "./node-inspector-v03";
-import { InspectorDrawer, InspectorSection, InspectorTabs } from "./inspector-components";
+import { InspectorDrawer, InspectorSection } from "./inspector-components";
 import {
   getWorkflowNodeMetadata,
   WorkflowCardComposer,
@@ -110,12 +130,10 @@ type WorkflowFlowNode = Node<WorkflowFlowNodeData>;
 type WorkflowFlowEdge = Edge;
 
 const workflowViewStorageKey = "any-harness.workflow-view";
-const workflowInspectorModeStorageKey = "any-harness.workflow-inspector-advanced";
 type WorkflowViewMode = "canvas" | "cards";
 const cardAgentPanelMinHeight = 180;
 const cardAgentPanelFallbackHeight = 520;
 const cardWorkspaceMinHeight = 260;
-const cardTabsHeight = 44;
 
 type NodeTemplate = { type: WorkflowNodeType; name: string; description: string; config: Record<string, unknown>; disabled?: boolean };
 
@@ -149,6 +167,10 @@ const nodeTemplates: NodeTemplate[] = [
 ];
 
 function App() {
+  const saveToasterId = useId("save-toaster");
+  const { dispatchToast } = useToastController(saveToasterId);
+  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
   const [graph, setGraph] = useState<UiWorkflowGraph | null>(null);
@@ -162,7 +184,7 @@ function App() {
   const [agents, setAgents] = useState<AgentDetection[]>([]);
   const [interactionError, setInteractionError] = useState("");
   const [startingRun, setStartingRun] = useState(false);
-  const [dslText, setDslText] = useState("");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
     window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
   );
@@ -177,6 +199,7 @@ function App() {
     startHeight: number;
     maxHeight: number;
   }>();
+  const cardPanelInitializedRef = useRef(false);
   const startingRunRef = useRef(false);
   const inspectorBaselineRef = useRef<{
     selectionKey: string;
@@ -206,13 +229,16 @@ function App() {
   }, [viewMode]);
 
   React.useLayoutEffect(() => {
-    if (viewMode !== "cards" || !cardEditorRef.current) return;
-    const syncPanelLimit = (maximize: boolean) => {
+    if (!cardEditorRef.current) return;
+    const syncPanelLimit = (useDefault: boolean) => {
       const nextLimit = availableCardAgentPanelMaxHeight();
       setCardAgentPanelLimit(nextLimit);
-      setCardAgentPanelHeight((height) => maximize ? nextLimit : Math.min(height, nextLimit));
+      setCardAgentPanelHeight((height) => useDefault
+        ? nextLimit
+        : Math.max(cardAgentPanelMinHeight, Math.min(height, nextLimit)));
     };
-    syncPanelLimit(true);
+    syncPanelLimit(!cardPanelInitializedRef.current);
+    cardPanelInitializedRef.current = true;
     const observer = new ResizeObserver(() => syncPanelLimit(false));
     observer.observe(cardEditorRef.current);
     return () => observer.disconnect();
@@ -244,32 +270,53 @@ function App() {
   useEffect(() => {
     if (!graph || !selectedWorkflowId) return;
     const timeout = window.setTimeout(() => {
-      void window.anyHarness.updateWorkflowDraft(selectedWorkflowId, graph).then((updated: WorkflowRecord) => {
-        setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
-      });
+      setSaveState("saving");
+      void window.anyHarness.updateWorkflowDraft(selectedWorkflowId, graph)
+        .then((updated: WorkflowRecord) => {
+          setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
+          setSaveState("saved");
+        })
+        .catch((error: unknown) => {
+          setSaveState("error");
+          setInteractionError(error instanceof Error ? error.message : String(error));
+        });
     }, 500);
     return () => window.clearTimeout(timeout);
   }, [graph, selectedWorkflowId]);
 
   async function bootstrap() {
-    const [workflowRows, runRows, agentRows] = await Promise.all([
-      window.anyHarness.listWorkflows() as Promise<WorkflowRecord[]>,
+    const [projectRows, runRows, agentRows] = await Promise.all([
+      window.anyHarness.listProjects() as Promise<ProjectRecord[]>,
       window.anyHarness.listRuns() as Promise<RunRecord[]>,
       (window.anyHarness.detectAgents() as Promise<AgentDetection[]>).catch(() => [])
     ]);
+    const workflowRows = (await window.anyHarness.listWorkflows()) as WorkflowRecord[];
+    setProjects(projectRows);
     setWorkflows(workflowRows);
     setRuns(runRows);
     setAgents(agentRows);
-    const workflow = workflowRows[0];
+    const firstProject = projectRows[0];
+    setSelectedProjectId(firstProject?.id ?? "");
+    const workflow = workflowRows.find((item) => firstProject?.workflowIds.includes(item.id)) ?? workflowRows[0];
     if (workflow) await selectWorkflow(workflow);
     if (runRows[0]) await refreshRunState(runRows[0].id);
   }
 
-  async function loadWorkflows(nextSelectedId?: string) {
+  async function loadWorkflows(nextSelectedId?: string, nextProjectId?: string) {
+    const projectRows = (await window.anyHarness.listProjects()) as ProjectRecord[];
     const rows = (await window.anyHarness.listWorkflows()) as WorkflowRecord[];
+    setProjects(projectRows);
     setWorkflows(rows);
     const next = rows.find((item) => item.id === nextSelectedId) ?? rows.find((item) => item.id === selectedWorkflowId) ?? rows[0];
-    if (next) await selectWorkflow(next);
+    const project = projectRows.find((item) => item.id === nextProjectId)
+      ?? projectRows.find((item) => item.workflowIds.includes(next?.id ?? ""))
+      ?? projectRows[0];
+    setSelectedProjectId(project?.id ?? "");
+    if (next && project?.workflowIds.includes(next.id)) await selectWorkflow(next);
+    else if (project?.workflowIds[0]) {
+      const projectWorkflow = rows.find((item) => item.id === project.workflowIds[0]);
+      if (projectWorkflow) await selectWorkflow(projectWorkflow);
+    }
     else {
       setSelectedWorkflowId("");
       setGraph(null);
@@ -280,6 +327,8 @@ function App() {
 
   async function selectWorkflow(workflow: WorkflowRecord) {
     const fresh = (await window.anyHarness.getWorkflow(workflow.id)) as WorkflowRecord;
+    const project = projects.find((item) => item.workflowIds.includes(fresh.id));
+    if (project) setSelectedProjectId(project.id);
     setSelectedWorkflowId(fresh.id);
     setGraph(fresh.draftGraphJson);
     setSelectedNodeId("");
@@ -299,34 +348,75 @@ function App() {
     setSelectedRunId(runId);
   }
 
-  async function createWorkflow() {
-    const created = (await window.anyHarness.createWorkflow({ name: "New workflow", description: "Draft workflow" })) as WorkflowRecord;
-    await loadWorkflows(created.id);
+  async function createWorkflowInProject(projectId: string) {
+    const created = (await window.anyHarness.createWorkflow(projectId, { description: "Draft workflow" })) as WorkflowRecord;
+    await loadWorkflows(created.id, projectId);
+  }
+
+  async function addProject() {
+    const projectPath = await window.anyHarness.selectProjectDirectory() as string | undefined;
+    if (!projectPath) return;
+    const project = await window.anyHarness.addProject(projectPath) as ProjectRecord;
+    if (project.workflowIds[0]) await loadWorkflows(project.workflowIds[0], project.id);
+    else await createWorkflowInProject(project.id);
+  }
+
+  async function selectProject(project: ProjectRecord) {
+    setSelectedProjectId(project.id);
+    const workflow = workflows.find((item) => project.workflowIds.includes(item.id));
+    if (workflow) await selectWorkflow(workflow);
+    else {
+      setSelectedWorkflowId("");
+      setGraph(null);
+      setSelectedNodeId("");
+      setSelectedNodeIds([]);
+      setSelectedEdgeId("");
+    }
   }
 
   async function deleteWorkflowById(workflowId: string) {
+    const projectId = projects.find((project) => project.workflowIds.includes(workflowId))?.id;
     await window.anyHarness.deleteWorkflow(workflowId);
-    await loadWorkflows(workflowId === selectedWorkflowId ? undefined : selectedWorkflowId);
+    await loadWorkflows(workflowId === selectedWorkflowId ? undefined : selectedWorkflowId, projectId);
   }
 
   async function saveDraft() {
     if (!graph) return;
-    const updated = (await window.anyHarness.updateWorkflowDraft(graph.id, graph)) as WorkflowRecord;
-    setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
+    setSaveState("saving");
+    try {
+      const updated = (await window.anyHarness.updateWorkflowDraft(graph.id, graph)) as WorkflowRecord;
+      setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
+      setSaveState("saved");
+    } catch (error) {
+      setSaveState("error");
+      throw error;
+    }
+  }
+
+  async function saveDraftWithToast() {
+    try {
+      await saveDraft();
+      dispatchToast(
+        <Toast className="saveToast">
+          <ToastTitle media={<CheckmarkCircle20Filled />}>Saved to project</ToastTitle>
+        </Toast>,
+        { intent: "success", timeout: 2500 }
+      );
+    } catch (error) {
+      dispatchToast(
+        <Toast className="saveToast">
+          <ToastTitle media={<ErrorCircle20Filled />}>Save failed</ToastTitle>
+          <ToastBody>{error instanceof Error ? error.message : String(error)}</ToastBody>
+        </Toast>,
+        { intent: "error", timeout: 5000 }
+      );
+    }
   }
 
   async function validateDraft() {
     if (!graph) return;
     const result = (await window.anyHarness.validateWorkflow(graph)) as WorkflowValidationResult;
     setValidation(result);
-  }
-
-  async function publishDraft() {
-    if (!graph) return;
-    await saveDraft();
-    const version = (await window.anyHarness.publishWorkflow(graph.id)) as WorkflowVersionRecord;
-    setValidation(version.validationJson);
-    await loadWorkflows(graph.id);
   }
 
   async function startFromNode(node: UiWorkflowGraph["nodes"][number], payload: Record<string, JsonValue>) {
@@ -370,7 +460,7 @@ function App() {
 
   function availableCardAgentPanelMaxHeight() {
     const layoutHeight = cardEditorRef.current?.getBoundingClientRect().height ?? 0;
-    const availableHeight = layoutHeight - cardTabsHeight - cardWorkspaceMinHeight;
+    const availableHeight = layoutHeight - cardWorkspaceMinHeight;
     return Math.max(
       cardAgentPanelMinHeight,
       availableHeight || cardAgentPanelFallbackHeight
@@ -419,29 +509,19 @@ function App() {
     );
   }
 
-  async function exportDraftDsl() {
-    if (!graph || !selectedWorkflowId) return;
-    await window.anyHarness.updateWorkflowDraft(selectedWorkflowId, graph);
-    const saved = await window.anyHarness.saveWorkflowDslFile(selectedWorkflowId) as { dsl: unknown } | undefined;
-    if (saved) {
-      setDslText(JSON.stringify(saved.dsl, null, 2));
-      await loadWorkflows(selectedWorkflowId);
-    }
-  }
-
-  async function importWorkflowDsl() {
-    const opened = await window.anyHarness.openWorkflowDslFile() as { dsl: unknown; workflow: WorkflowRecord } | undefined;
-    if (!opened) return;
-    setDslText(JSON.stringify(opened.dsl, null, 2));
-    await loadWorkflows(opened.workflow.id);
-  }
-
   function updateWorkflowMeta(patch: { name?: string; description?: string }) {
     if (!graph || !selectedWorkflow) return;
     if (patch.name !== undefined) setGraph({ ...graph, name: patch.name });
-    void window.anyHarness.renameWorkflow(selectedWorkflow.id, patch).then((updated: WorkflowRecord) => {
-      setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
-    });
+    setSaveState("saving");
+    void window.anyHarness.renameWorkflow(selectedWorkflow.id, patch)
+      .then((updated: WorkflowRecord) => {
+        setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
+        setSaveState("saved");
+      })
+      .catch((error: unknown) => {
+        setSaveState("error");
+        setInteractionError(error instanceof Error ? error.message : String(error));
+      });
   }
 
   function addWorkflowNode(template: NodeTemplate, connection?: { sourceId: string; outlet: string }) {
@@ -656,12 +736,8 @@ function App() {
           workflow={selectedWorkflow}
           graph={graph}
           validation={validation}
-          dslText={dslText}
           onMeta={updateWorkflowMeta}
           onValidate={validateDraft}
-          onPublish={publishDraft}
-          onExportDsl={exportDraftDsl}
-          onImportDsl={importWorkflowDsl}
         />
       )}
     </>
@@ -683,37 +759,76 @@ function App() {
     </InspectorDrawer>
   );
 
+  const interactionResizeHandle = (
+    <div
+      className="cardAgentResizeHandle"
+      role="separator"
+      tabIndex={0}
+      aria-label="Resize workflow and interaction areas"
+      aria-orientation="horizontal"
+      aria-valuemin={cardAgentPanelMinHeight}
+      aria-valuemax={Math.round(cardAgentPanelLimit)}
+      aria-valuenow={Math.round(cardAgentPanelHeight)}
+      onPointerDown={beginCardAgentPanelResize}
+      onPointerMove={moveCardAgentPanelResize}
+      onPointerUp={endCardAgentPanelResize}
+      onPointerCancel={endCardAgentPanelResize}
+      onLostPointerCapture={() => {
+        cardAgentResizeRef.current = undefined;
+        setResizingCardAgentPanel(false);
+      }}
+      onKeyDown={resizeCardAgentPanelWithKeyboard}
+    >
+      <span aria-hidden="true" />
+    </div>
+  );
+
   return (
-    <main className={`app ${viewMode === "cards" ? "cardApp" : ""}`}>
-      <header className={`topbar ${viewMode === "cards" ? "cardTopbar" : ""}`}>
+    <main className="app">
+      <header className="topbar">
         <div className="brand">
           <div className="mark">A</div>
           <strong>any harness</strong>
         </div>
-        <TabList
+        <Switch
           className="workflowViewSwitch"
-          aria-label="Workflow editor view"
-          selectedValue={viewMode}
-          onTabSelect={(_event, data) => setViewMode(data.value as WorkflowViewMode)}
+          checked={viewMode === "cards"}
+          label={viewMode === "cards" ? "Cards" : "Canvas"}
+          onChange={(_event, data) => setViewMode(data.checked ? "cards" : "canvas")}
+        />
+        <Button
+          appearance="subtle"
           size="small"
+          icon={<Save20Regular />}
+          disabled={!graph || saveState === "saving"}
+          onClick={() => void saveDraftWithToast()}
         >
-          <Tab value="canvas">Canvas</Tab>
-          <Tab value="cards">Cards</Tab>
-        </TabList>
-        {viewMode === "cards" && (
-          <>
-            <div className="cardTopbarMeta">
-              <span><strong>{graph?.nodes.length ?? 0}</strong> nodes</span>
-              <i />
-              <span><strong>{graph?.edges.length ?? 0}</strong> routes</span>
-              <span className="savedState"><i />local draft</span>
-            </div>
-          </>
-        )}
+          {saveState === "saving" ? "Saving…" : "Save"}
+        </Button>
       </header>
 
-      {viewMode === "canvas" ? (
-        <section className="layout">
+      <Toaster toasterId={saveToasterId} position="top" />
+
+      <div className="workspaceShell">
+        <ProjectNavigation
+          projects={projects}
+          workflows={workflows}
+          selectedProjectId={selectedProjectId}
+          selectedWorkflowId={selectedWorkflowId}
+          onAddProject={() => void addProject()}
+          onSelectProject={(project) => void selectProject(project)}
+          onSelectWorkflow={(workflow) => void selectWorkflow(workflow)}
+          onCreateWorkflow={(projectId) => void createWorkflowInProject(projectId)}
+          onDeleteWorkflow={(workflowId) => void deleteWorkflowById(workflowId)}
+        />
+
+        <section className="workspaceMain">
+        {viewMode === "canvas" ? (
+          <section
+            ref={cardEditorRef}
+            className="layout"
+            style={{ "--card-agent-height": `${cardAgentPanelHeight}px` } as React.CSSProperties}
+          >
           <section className="canvas" aria-label="Flow canvas">
             <WorkflowCanvas
               graph={graph}
@@ -735,43 +850,6 @@ function App() {
               onDeleteNode={deleteNodeById}
             />
 
-            <div className="workflowCards" aria-label="Workflow list">
-              <div className="workflowCardList">
-                <Tooltip content="New workflow" relationship="label">
-                  <Button className="workflowCard workflowCardAdd" onClick={createWorkflow} icon={<Add20Regular />} aria-label="New workflow" />
-                </Tooltip>
-                {workflows.map((workflow) => (
-                  <Card
-                    key={workflow.id}
-                    className={`workflowCard ${workflow.id === selectedWorkflowId ? "selected" : ""}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={workflow.id === selectedWorkflowId}
-                    onClick={() => selectWorkflow(workflow)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        void selectWorkflow(workflow);
-                      }
-                    }}
-                  >
-                    <Button
-                      appearance="subtle"
-                      size="small"
-                      className="workflowDeleteBubble"
-                      icon={<Dismiss16Regular />}
-                      aria-label={`Delete ${workflow.name}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void deleteWorkflowById(workflow.id);
-                      }}
-                    />
-                    <strong>{workflow.name}</strong>
-                  </Card>
-                ))}
-              </div>
-            </div>
-
             <div className="nodeDock">
               {nodeTemplates.map((template) => (
                 <Button key={template.type} className="dockButton" disabled={template.disabled} title={template.disabled ? `${workflowNodeTypeLabel(template.type)} node is unavailable` : `Add ${workflowNodeTypeLabel(template.type)} node`} onClick={() => addWorkflowNode(template)}>
@@ -789,29 +867,26 @@ function App() {
 
           {inspectorContent}
 
-          <NodeInteractionPanel
-            selectedNode={selectedNode}
-            runGraph={visibleRunGraph}
-            active={isRunActive || startingRun}
-            error={interactionError}
-            onAgentSend={startAgent}
-            onShellSend={startShell}
-            onStop={stopRun}
-          />
+          <div className={`canvasInteractionPanel ${resizingCardAgentPanel ? "resizing" : ""}`}>
+            {interactionResizeHandle}
+            <NodeInteractionPanel
+              selectedNode={selectedNode}
+              runGraph={visibleRunGraph}
+              active={isRunActive || startingRun}
+              error={interactionError}
+              onAgentSend={startAgent}
+              onShellSend={startShell}
+              onStop={stopRun}
+              embedded
+            />
+          </div>
         </section>
-      ) : (
+        ) : (
         <section
           ref={cardEditorRef}
           className="cardEditorLayout"
           style={{ "--card-agent-height": `${cardAgentPanelHeight}px` } as React.CSSProperties}
         >
-          <WorkflowTabs
-            workflows={workflows}
-            selectedId={selectedWorkflowId}
-            onSelect={(workflow) => void selectWorkflow(workflow)}
-            onCreate={() => void createWorkflow()}
-            onDelete={(workflowId) => void deleteWorkflowById(workflowId)}
-          />
           <section className="cardWorkspacePanel" aria-label="Card workflow composer">
             <WorkflowCardComposer
               graph={graph}
@@ -840,27 +915,7 @@ function App() {
           </section>
           {inspectorContent}
           <div className={`cardAgentPanel ${resizingCardAgentPanel ? "resizing" : ""}`}>
-            <div
-              className="cardAgentResizeHandle"
-              role="separator"
-              tabIndex={0}
-              aria-label="Resize chat panel"
-              aria-orientation="horizontal"
-              aria-valuemin={cardAgentPanelMinHeight}
-              aria-valuemax={Math.round(cardAgentPanelLimit)}
-              aria-valuenow={Math.round(cardAgentPanelHeight)}
-              onPointerDown={beginCardAgentPanelResize}
-              onPointerMove={moveCardAgentPanelResize}
-              onPointerUp={endCardAgentPanelResize}
-              onPointerCancel={endCardAgentPanelResize}
-              onLostPointerCapture={() => {
-                cardAgentResizeRef.current = undefined;
-                setResizingCardAgentPanel(false);
-              }}
-              onKeyDown={resizeCardAgentPanelWithKeyboard}
-            >
-              <span aria-hidden="true" />
-            </div>
+            {interactionResizeHandle}
             <NodeInteractionPanel
               selectedNode={selectedNode}
               runGraph={visibleRunGraph}
@@ -873,72 +928,129 @@ function App() {
             />
           </div>
         </section>
-      )}
+        )}
+        </section>
+      </div>
     </main>
   );
 }
 
-function WorkflowTabs({
+function ProjectNavigation({
+  projects,
   workflows,
-  selectedId,
-  onSelect,
-  onCreate,
-  onDelete
+  selectedProjectId,
+  selectedWorkflowId,
+  onAddProject,
+  onSelectProject,
+  onSelectWorkflow,
+  onCreateWorkflow,
+  onDeleteWorkflow
 }: {
+  projects: ProjectRecord[];
   workflows: WorkflowRecord[];
-  selectedId: string;
-  onSelect: (workflow: WorkflowRecord) => void;
-  onCreate: () => void;
-  onDelete: (workflowId: string) => void;
+  selectedProjectId: string;
+  selectedWorkflowId: string;
+  onAddProject: () => void;
+  onSelectProject: (project: ProjectRecord) => void;
+  onSelectWorkflow: (workflow: WorkflowRecord) => void;
+  onCreateWorkflow: (projectId: string) => void;
+  onDeleteWorkflow: (workflowId: string) => void;
 }) {
+  const [openProjects, setOpenProjects] = useState<string[]>(() => projects.map((project) => project.id));
+  useEffect(() => {
+    setOpenProjects((current) => [...new Set([...current, ...projects.map((project) => project.id)])]);
+  }, [projects]);
+
   return (
-    <nav className="workflowTabs" aria-label="Open workflows">
-      <TabList
-        className="workflowTabList"
-        selectedValue={selectedId}
-        onTabSelect={(_event, data) => {
-          const workflow = workflows.find((item) => item.id === data.value);
-          if (workflow) onSelect(workflow);
+    <NavDrawer
+      className="projectNav"
+      open
+      type="inline"
+      density="small"
+      selectedValue={selectedWorkflowId}
+      selectedCategoryValue={selectedProjectId}
+      openCategories={openProjects}
+      onNavCategoryItemToggle={(_event, data) => {
+        const projectId = String(data.categoryValue ?? "");
+        setOpenProjects((current) => current.includes(projectId)
+          ? current.filter((item) => item !== projectId)
+          : [...current, projectId]);
+      }}
+      onNavItemSelect={(_event, data) => {
+        const value = String(data.value);
+        if (value.startsWith("new:")) {
+          onCreateWorkflow(value.slice(4));
+          return;
         }}
-        aria-label="Open workflows"
-        appearance="subtle"
-        size="small"
-      >
-        {workflows.map((workflow) => (
-          <Tab
-            className="workflowTab"
-            icon={<span className="workflowTabDot" aria-hidden="true" />}
-            key={workflow.id}
-            value={workflow.id}
-            onKeyDown={(event) => {
-              if (event.key !== "Delete") return;
-              event.preventDefault();
-              onDelete(workflow.id);
-            }}
-          >
-            <span className="workflowTabContent">
-              <span className="workflowTabLabel">{workflow.name}</span>
-              <span
-                className="workflowTabClose"
-                title={`Close ${workflow.name}`}
-                aria-hidden="true"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDelete(workflow.id);
-                }}
-              >
-                <Dismiss16Regular />
-              </span>
-            </span>
-          </Tab>
+      }
+    >
+      <NavDrawerHeader className="projectNavHeader">
+        <div>
+          <Text weight="semibold" size={400}>Projects</Text>
+          <Text size={200}>Workflows saved with your code</Text>
+        </div>
+        <Tooltip content="Add project folder" relationship="label">
+          <Button appearance="subtle" size="small" icon={<FolderAdd20Regular />} onClick={onAddProject} aria-label="Add project folder" />
+        </Tooltip>
+      </NavDrawerHeader>
+      <NavDrawerBody className="projectNavBody">
+        <NavSectionHeader>Workspace</NavSectionHeader>
+        {projects.map((project) => (
+          <NavCategory key={project.id} value={project.id}>
+            <NavCategoryItem
+              icon={<Folder20Regular />}
+              title={project.path}
+              onClick={() => onSelectProject(project)}
+            >
+              {project.name}
+            </NavCategoryItem>
+            <NavSubItemGroup>
+              {project.workflowIds.map((workflowId) => {
+                const workflow = workflows.find((item) => item.id === workflowId);
+                if (!workflow) return null;
+                return (
+                  <SplitNavItem
+                    key={workflow.id}
+                    navItem={{
+                      value: workflow.id,
+                      onClick: () => onSelectWorkflow(workflow),
+                      children: workflow.name
+                    }}
+                    actionButton={{
+                      icon: <Dismiss16Regular />,
+                      "aria-label": `Delete ${workflow.name}`,
+                      onClick: () => onDeleteWorkflow(workflow.id)
+                    }}
+                    actionButtonTooltip={{ content: "Delete workflow", relationship: "label" }}
+                  />
+                );
+              })}
+              <NavSubItem value={`new:${project.id}`}>
+                + New workflow
+              </NavSubItem>
+            </NavSubItemGroup>
+          </NavCategory>
         ))}
-      </TabList>
-      <Tooltip content="New workflow" relationship="label">
-        <Button className="workflowTabAction" appearance="subtle" size="small" icon={<Add20Regular />} type="button" onClick={onCreate} aria-label="New workflow" />
-      </Tooltip>
-      <span className="workflowTabHint">Local workflow windows</span>
-    </nav>
+        {!projects.length && (
+          <div className="projectNavEmpty">
+            <DocumentFlowchart20Regular />
+            <Text>No projects yet</Text>
+            <Button appearance="primary" icon={<FolderAdd20Regular />} onClick={onAddProject}>Add project</Button>
+          </div>
+        )}
+        {projects.flatMap((project) => project.issues).slice(0, 3).map((issue) => (
+          <MessageBar key={issue} intent="warning" layout="multiline">
+            <MessageBarBody>{issue}</MessageBarBody>
+          </MessageBar>
+        ))}
+      </NavDrawerBody>
+      <NavDrawerFooter className="projectNavFooter">
+        <DocumentFlowchart20Regular />
+        <Text size={200} truncate>
+          {workflows.length} workflow{workflows.length === 1 ? "" : "s"}
+        </Text>
+      </NavDrawerFooter>
+    </NavDrawer>
   );
 }
 
@@ -974,6 +1086,7 @@ function NodeInteractionPanel({
           error={error}
           onSend={onAgentSend}
           onStop={onStop}
+          embedded={embedded}
         />
       ) : selectedNode?.type === "shell" ? (
         <ShellNodeTerminal
@@ -984,6 +1097,7 @@ function NodeInteractionPanel({
           error={error}
           onSend={onShellSend}
           onStop={onStop}
+          embedded={embedded}
         />
       ) : (
         <div className="interactionEmpty">
@@ -1002,7 +1116,8 @@ function AgentNodeChat({
   active,
   error,
   onSend,
-  onStop
+  onStop,
+  embedded
 }: {
   node: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
@@ -1011,6 +1126,7 @@ function AgentNodeChat({
   error: string;
   onSend: (prompt: string) => Promise<void>;
   onStop: () => Promise<void>;
+  embedded: boolean;
 }) {
   const chats = useMemo(() => runGraph ? [...buildAgentInputDialogue(runGraph, node.id), ...buildAgentDialogue(runGraph.events, node.id)] : [], [runGraph, node.id]);
   const [prompt, setPrompt] = useState("");
@@ -1022,7 +1138,9 @@ function AgentNodeChat({
   };
   return (
     <div className="agentChat">
-      <InteractionHeader icon={<Bot24Regular />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
+      {!embedded && (
+        <InteractionHeader icon={<Bot24Regular />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
+      )}
       <div className="agentMessages">
         {chats.length > 0 ? (
           <div className="agentDialogueList">
@@ -1189,7 +1307,8 @@ function ShellNodeTerminal({
   active,
   error,
   onSend,
-  onStop
+  onStop,
+  embedded
 }: {
   node: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
@@ -1198,6 +1317,7 @@ function ShellNodeTerminal({
   error: string;
   onSend: (commandLine: string) => Promise<void>;
   onStop: () => Promise<void>;
+  embedded: boolean;
 }) {
   const [command, setCommand] = useState("");
   const commandInputRef = useRef<HTMLInputElement>(null);
@@ -1221,7 +1341,9 @@ function ShellNodeTerminal({
   };
   return (
     <div className="shellTerminal">
-      <InteractionHeader icon={<WindowConsole20Regular />} name={node.name} kind="Shell" status={runNode?.status} workflowActive={active} onStop={onStop} />
+      {!embedded && (
+        <InteractionHeader icon={<WindowConsole20Regular />} name={node.name} kind="Shell" status={runNode?.status} workflowActive={active} onStop={onStop} />
+      )}
       <div className="terminalViewport" role="log" aria-live="polite" onClick={() => commandInputRef.current?.focus()}>
         {commandLine && <div className="terminalCommand"><span>{prompt}</span> {commandLine}</div>}
         {transcript.length > 0 && (
@@ -1416,7 +1538,6 @@ function WorkflowCanvas({
           deleteKeyCode={["Backspace", "Delete"]}
         >
           <Background color="#0B120E24" gap={24} />
-          <Controls position="bottom-left" />
           <MiniMap position="bottom-left" pannable zoomable />
         </ReactFlow>
       </ReactFlowProvider>
@@ -1498,82 +1619,51 @@ function WorkflowInspector({
   workflow,
   graph,
   validation,
-  dslText,
   onMeta,
-  onValidate,
-  onPublish,
-  onExportDsl,
-  onImportDsl
+  onValidate
 }: {
   workflow: WorkflowRecord | undefined;
   graph: UiWorkflowGraph | null;
   validation: WorkflowValidationResult | null;
-  dslText: string;
   onMeta: (patch: { name?: string; description?: string }) => void;
   onValidate: () => void;
-  onPublish: () => void;
-  onExportDsl: () => void;
-  onImportDsl: () => void;
 }) {
-  const [advanced, setAdvanced] = useState(() => window.localStorage.getItem(workflowInspectorModeStorageKey) === "true");
-  useEffect(() => window.localStorage.setItem(workflowInspectorModeStorageKey, String(advanced)), [advanced]);
-
   return (
     <div className="inspectorBody v03Inspector">
-      <InspectorTabs
-        advanced={advanced}
-        onAdvancedChange={setAdvanced}
-        ariaLabel="Workflow inspector view"
-        secondaryLabel="DSL"
-      />
+      <InspectorSection title="General">
+        <Field label="Workflow name">
+          <Input value={graph?.name ?? ""} onChange={(event) => onMeta({ name: event.target.value })} />
+        </Field>
+        <Field label="Description">
+          <Input value={workflow?.description ?? ""} onChange={(event) => onMeta({ description: event.target.value })} />
+        </Field>
+        <Field label="Project file">
+          <Input value={workflow?.filePath ?? "Saved after a project is selected"} readOnly />
+        </Field>
+      </InspectorSection>
 
-      {!advanced ? (
-        <>
-          <InspectorSection title="General">
-            <Field label="Workflow name">
-              <Input value={graph?.name ?? ""} onChange={(event) => onMeta({ name: event.target.value })} />
-            </Field>
-            <Field label="Description">
-              <Input value={workflow?.description ?? ""} onChange={(event) => onMeta({ description: event.target.value })} />
-            </Field>
-          </InspectorSection>
-
-          <InspectorSection title="Review and publish" description="Check this workflow before making it available to run.">
-            <div className="workflowMetricList">
-              <Card className="workflowMetric" appearance="filled-alternative" size="small">
-                <Text size={200}>Nodes</Text>
-                <Badge appearance="tint" color="informative" size="small">{graph?.nodes.length ?? 0}</Badge>
-              </Card>
-              <Card className="workflowMetric" appearance="filled-alternative" size="small">
-                <Text size={200}>Edges</Text>
-                <Badge appearance="tint" color="informative" size="small">{graph?.edges.length ?? 0}</Badge>
-              </Card>
-              <Card className="workflowMetric" appearance="filled-alternative" size="small">
-                <Text size={200}>DSL version</Text>
-                <Badge appearance="tint" color="subtle" size="small">{workflow?.dslVersion ?? 1}</Badge>
-              </Card>
-              <Card className="workflowMetric" appearance="filled-alternative" size="small">
-                <Text size={200}>Status</Text>
-                <StatusBadge status={validation ? (validation.ok ? "pass" : "review") : "draft"} />
-              </Card>
-            </div>
-            {validation?.errors[0] && <MessageBar intent="error" layout="multiline"><MessageBarBody>{validation.errors[0]}</MessageBarBody></MessageBar>}
-            <div className="buttonGrid">
-              <Button onClick={onValidate}>Validate</Button>
-              <Button appearance="primary" onClick={onPublish}>Publish</Button>
-            </div>
-          </InspectorSection>
-        </>
-      ) : (
-        <InspectorSection title="Workflow DSL" description="Repository representation and canvas metadata for this workflow.">
-          <Badge appearance="tint" color="informative">Repository source</Badge>
-          <div className="buttonGrid">
-            <Button onClick={onExportDsl}>Export DSL</Button>
-            <Button onClick={onImportDsl}>Import DSL</Button>
-          </div>
-          <Textarea className="jsonBox" value={dslText} readOnly resize="vertical" placeholder="Export or import a repository DSL to preview its workflow metadata, version, and canvas layout." />
-        </InspectorSection>
-      )}
+      <InspectorSection title="Workflow checks" description="Drafts are always saved. Run performs the same checks and stops when the workflow is invalid.">
+        <div className="workflowMetricList">
+          <Card className="workflowMetric" appearance="filled-alternative" size="small">
+            <Text size={200}>Nodes</Text>
+            <Badge appearance="tint" color="informative" size="small">{graph?.nodes.length ?? 0}</Badge>
+          </Card>
+          <Card className="workflowMetric" appearance="filled-alternative" size="small">
+            <Text size={200}>Edges</Text>
+            <Badge appearance="tint" color="informative" size="small">{graph?.edges.length ?? 0}</Badge>
+          </Card>
+          <Card className="workflowMetric" appearance="filled-alternative" size="small">
+            <Text size={200}>DSL version</Text>
+            <Badge appearance="tint" color="subtle" size="small">{workflow?.dslVersion ?? 1}</Badge>
+          </Card>
+          <Card className="workflowMetric" appearance="filled-alternative" size="small">
+            <Text size={200}>Status</Text>
+            <StatusBadge status={validation ? (validation.ok ? "pass" : "review") : "draft"} />
+          </Card>
+        </div>
+        {validation?.errors[0] && <MessageBar intent="error" layout="multiline"><MessageBarBody>{validation.errors[0]}</MessageBarBody></MessageBar>}
+        <Button onClick={onValidate}>Check workflow</Button>
+      </InspectorSection>
     </div>
   );
 }

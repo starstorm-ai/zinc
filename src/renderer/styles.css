@@ -146,11 +146,6 @@ button:not([class*="fui-"]).primary:hover {
   background: var(--bg-sunken);
 }
 
-.app.cardApp {
-  grid-template-rows: 68px minmax(0, 1fr);
-  background: var(--bg-sunken);
-}
-
 .topbar {
   background: var(--bg);
   border-bottom: 1px solid var(--border);
@@ -186,186 +181,153 @@ button:not([class*="fui-"]).primary:hover {
   box-shadow: var(--shadow-raised);
 }
 
-.workflowViewSwitch {
+.workflowViewSwitch.fui-Switch {
   flex: 0 0 auto;
+  padding: 0;
 }
 
-.workflowViewSwitch button {
-  min-height: 26px;
-  font-size: 12px;
+.workflowViewSwitch .fui-Switch__label {
+  min-width: 48px;
+  color: var(--colorNeutralForeground1);
+  font-weight: var(--fontWeightSemibold);
 }
 
-.cardTopbar {
-  gap: 20px;
-  padding: 0 24px;
-  border-bottom-color: var(--border);
-  background: var(--bg);
-  box-shadow: var(--shadow-raised);
+.saveToast.fui-Toast {
+  grid-template-columns: auto auto;
+  justify-content: center;
+  min-width: 260px;
+  text-align: center;
 }
 
-.cardTopbarMeta {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-sunken);
-  color: var(--text-subtle);
-  font-size: 10px;
+.saveToast .fui-ToastTitle {
+  text-align: center;
 }
 
-.cardTopbarMeta > span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+.saveToast .fui-ToastBody {
+  grid-column: 1 / -1;
+  text-align: center;
 }
 
-.cardTopbarMeta strong {
-  color: var(--text);
-  font-size: 14px;
-}
-
-.cardTopbarMeta > i {
-  width: 1px;
-  height: 16px;
-  background: var(--border);
-}
-
-.cardTopbarMeta .savedState {
-  gap: 6px;
-}
-
-.savedState i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 3px var(--green-bg);
-}
-
-.cardEditorLayout {
+.workspaceShell {
   width: 100%;
-  max-width: 100%;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: 44px minmax(260px, 1fr) var(--card-agent-height, 260px);
-  grid-template-areas:
-    "tabs tabs"
-    "workspace inspector"
-    "agent inspector";
+  grid-template-columns: 280px minmax(0, 1fr);
   overflow: hidden;
-  border-top: 1px solid var(--border);
 }
 
-.workflowTabs {
-  grid-area: tabs;
+.workspaceMain {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.projectNav.fui-NavDrawer {
+  width: 280px;
+  max-width: 280px;
+  min-width: 280px;
+  height: 100%;
+  min-height: 0;
+  border-right: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground1);
+  box-shadow: none;
+}
+
+.projectNavHeader.fui-NavDrawerHeader {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px 10px;
+  border-bottom: 1px solid var(--colorNeutralStroke2);
+}
+
+.projectNavHeader > div {
   min-width: 0;
-  gap: 4px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-sunken);
+  display: grid;
+  gap: 2px;
 }
 
-.workflowTabList {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: calc(100% - 150px);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+.projectNavHeader > div .fui-Text:last-child {
+  overflow: hidden;
+  color: var(--colorNeutralForeground3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.workflowTabList::-webkit-scrollbar {
-  display: none;
+.projectNavBody.fui-NavDrawerBody {
+  min-height: 0;
+  padding: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
-.workflowTab {
-  flex: 0 0 auto;
-  min-width: 0;
-  max-width: 180px;
+.projectNavBody .fui-NavSectionHeader {
+  padding-inline: 8px;
 }
 
-.workflowTab .fui-Tab__content {
-  min-width: 0;
-}
-
-.workflowTabContent {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.projectNavBody .fui-NavCategoryItem,
+.projectNavBody .fui-NavSubItem,
+.projectNavBody .fui-SplitNavItem {
   min-width: 0;
 }
 
-.workflowTabLabel {
-  min-width: 0;
+.projectNavBody .fui-NavCategoryItem,
+.projectNavBody .fui-SplitNavItem__navItem {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.workflowTabClose {
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  margin-right: -6px;
-  border-radius: var(--borderRadiusCircular);
-  color: var(--colorNeutralForeground3);
-  opacity: 0.72;
+.projectNavBody .fui-SplitNavItem__actionButton {
+  opacity: 0;
 }
 
-.workflowTabClose:hover {
-  background: var(--colorPaletteRedBackground1);
-  color: var(--colorPaletteRedForeground1);
+.projectNavBody .fui-SplitNavItem:hover .fui-SplitNavItem__actionButton,
+.projectNavBody .fui-SplitNavItem:focus-within .fui-SplitNavItem__actionButton {
   opacity: 1;
 }
 
-.workflowTabDot {
-  display: block;
-  flex: 0 0 auto;
-  width: 6px;
-  min-width: 6px;
-  height: 6px;
-  min-height: 6px;
-  align-self: center;
-  border-radius: 50%;
-  background: var(--text-subtlest);
+.projectNavEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  color: var(--colorNeutralForeground3);
+  text-align: center;
 }
 
-.workflowTab[aria-selected="true"] .workflowTabDot {
-  background: var(--green);
-  box-shadow: 0 0 0 3px var(--green-bg);
-}
-
-.workflowTabAction.fui-Button {
-  flex: 0 0 28px;
+.projectNavEmpty > svg {
   width: 28px;
-  min-width: 28px;
   height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--borderRadiusCircular) !important;
-  background: transparent;
-  box-shadow: none;
 }
 
-.workflowTabHint {
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 0 4px 0 12px;
-  color: var(--text-subtlest);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.projectNavFooter.fui-NavDrawerFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--colorNeutralStroke2);
+  color: var(--colorNeutralForeground3);
+}
+
+.cardEditorLayout {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(260px, 1fr) var(--card-agent-height, 520px);
+  grid-template-areas:
+    "workspace inspector"
+    "agent inspector";
+  overflow: hidden;
 }
 
 .cardWorkspacePanel {
@@ -379,12 +341,13 @@ button:not([class*="fui-"]).primary:hover {
 .layout {
   position: relative;
   width: 100%;
+  height: 100%;
   max-width: 100%;
   min-height: 0;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(460px, 1fr) 360px;
-  grid-template-rows: minmax(260px, 1fr) 300px;
+  grid-template-rows: minmax(260px, 1fr) var(--card-agent-height, 520px);
   grid-template-areas:
     "canvas inspector"
     "interaction inspector";
@@ -787,6 +750,20 @@ button:not([class*="fui-"]).primary:hover {
   background: var(--bg);
 }
 
+.canvasInteractionPanel {
+  grid-area: interaction;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.canvasInteractionPanel .nodeInteraction {
+  width: 100%;
+  height: 100%;
+}
+
 .cardAgentResizeHandle {
   position: absolute;
   z-index: 20;
@@ -811,7 +788,7 @@ button:not([class*="fui-"]).primary:hover {
 
 .cardAgentResizeHandle:hover > span,
 .cardAgentResizeHandle:focus-visible > span,
-.cardAgentPanel.resizing .cardAgentResizeHandle > span {
+:is(.cardAgentPanel, .canvasInteractionPanel).resizing .cardAgentResizeHandle > span {
   width: 56px;
   background: var(--colorBrandStroke1);
 }
@@ -821,8 +798,8 @@ button:not([class*="fui-"]).primary:hover {
   outline-offset: -2px;
 }
 
-.cardAgentPanel.resizing,
-.cardAgentPanel.resizing * {
+:is(.cardAgentPanel, .canvasInteractionPanel).resizing,
+:is(.cardAgentPanel, .canvasInteractionPanel).resizing * {
   cursor: ns-resize !important;
   user-select: none;
 }
@@ -836,6 +813,14 @@ button:not([class*="fui-"]).primary:hover {
 
 .embeddedInteraction .interactionEmpty {
   background: var(--bg);
+}
+
+.embeddedInteraction .agentChat {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+
+.embeddedInteraction .shellTerminal {
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .dangerButton {
@@ -875,7 +860,6 @@ button:not([class*="fui-"]).primary:hover {
   z-index: 20 !important;
 }
 
-.react-flow__controls,
 .react-flow__minimap {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -892,22 +876,10 @@ button:not([class*="fui-"]).primary:hover {
   z-index: 9;
 }
 
-.react-flow__controls {
-  left: 176px !important;
-  bottom: 0 !important;
-  z-index: 9;
-}
-
 .react-flow__attribution {
   right: 0 !important;
   left: auto !important;
   bottom: 0 !important;
-}
-
-.react-flow__controls-button {
-  border-bottom-color: var(--border);
-  background: var(--bg);
-  color: var(--text-subtle);
 }
 
 .flowNode {
@@ -1132,96 +1104,6 @@ button:not([class*="fui-"]).primary:hover {
 
 .sourceHandle.split.index-1 {
   top: 64%;
-}
-
-.workflowCards {
-  position: absolute;
-  z-index: 7;
-  left: 16px;
-  bottom: 144px;
-  width: 172px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: var(--shadow-overlay);
-  padding: 8px;
-}
-
-.workflowCardList {
-  max-height: 272px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  padding: 2px;
-}
-
-.workflowCard {
-  position: relative;
-  width: 148px;
-  min-height: 48px;
-  flex: 0 0 auto;
-  display: grid;
-  justify-items: start;
-  align-content: center;
-  text-align: left;
-  background: var(--bg);
-  box-shadow: var(--shadow-raised);
-  padding: 8px 30px 8px 12px;
-}
-
-.workflowCard.selected {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 2px var(--brand-subtler), var(--shadow-overlay);
-}
-
-.workflowCard strong {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workflowCardAdd {
-  place-items: center;
-  justify-items: center;
-  padding: 0;
-  color: var(--brand);
-  border-style: dashed;
-  background: var(--brand-subtle);
-  border-color: var(--brand-subtler);
-}
-
-.workflowCardAdd span {
-  font-size: 24px;
-  line-height: 24px;
-  font-weight: 650;
-}
-
-.workflowDeleteBubble {
-  position: absolute;
-  top: -7px;
-  right: -7px;
-  width: 20px;
-  min-width: 20px;
-  min-height: 20px;
-  padding: 0;
-  height: 20px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-  color: var(--text-subtlest);
-  box-shadow: var(--shadow-raised);
-  font-size: 14px;
-  line-height: 18px;
-}
-
-.workflowDeleteBubble:hover {
-  color: var(--red);
-  border-color: var(--red);
-  background: var(--red-bg);
 }
 
 .nodeDock {
@@ -2415,10 +2297,6 @@ td strong {
 }
 
 @media (max-width: 1180px) {
-  .workflowCards {
-    width: 172px;
-  }
-
   .nodeDock {
     left: 50%;
     right: auto;
@@ -2428,6 +2306,16 @@ td strong {
 
   .cardEditorLayout {
     grid-template-columns: minmax(0, 1fr) 330px;
+  }
+
+  .workspaceShell {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+
+  .projectNav.fui-NavDrawer {
+    width: 248px;
+    min-width: 248px;
+    max-width: 248px;
   }
 
 }
@@ -2443,19 +2331,9 @@ td strong {
     height: auto;
   }
 
-  .app.cardApp {
-    height: 100vh;
-    min-height: 720px;
-  }
-
-  .cardTopbarMeta,
-  .workflowTabHint {
-    display: none;
-  }
-
   .cardEditorLayout {
     grid-template-columns: minmax(0, 1fr) 300px;
-    grid-template-rows: 44px minmax(260px, 1fr) var(--card-agent-height, 240px);
+    grid-template-rows: minmax(260px, 1fr) var(--card-agent-height, 520px);
   }
 
   .cardInspectorPanel {
@@ -2464,7 +2342,7 @@ td strong {
 
   .layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 720px 300px auto;
+    grid-template-rows: minmax(260px, 1fr) var(--card-agent-height, 520px) auto;
     grid-template-areas:
       "canvas"
       "interaction"
@@ -2485,25 +2363,6 @@ td strong {
     max-height: none;
     border-top: 1px solid var(--border);
     border-left: 0;
-  }
-
-  .workflowCards {
-    left: 12px;
-    right: 12px;
-    bottom: 150px;
-    width: auto;
-    display: grid;
-  }
-
-  .workflowCardList {
-    max-height: 86px;
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .workflowCard {
-    width: 148px;
   }
 
   .nodeDock {

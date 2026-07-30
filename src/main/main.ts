@@ -1,5 +1,4 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
-import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JsonStore } from "./store/json-store";
@@ -13,6 +12,7 @@ import { ShellNodeExecutor } from "./nodes/shell/shell-node-executor";
 import { z } from "zod";
 import type { UiWorkflowGraph } from "../shared/types";
 import { defaultWorkspaceRoot } from "./util/runtime-paths";
+import { ProjectWorkspaceService } from "./projects/project-workspace-service";
 
 let mainWindow: BrowserWindow | undefined;
 let directoryDialogRequest: Promise<string | undefined> | undefined;
@@ -21,6 +21,10 @@ const rendererEntryPath = path.join(__dirname, "../renderer/index.html");
 
 const store = new JsonStore();
 const workflowService = new WorkflowService(store);
+const projectService = new ProjectWorkspaceService(
+  workflowService,
+  () => path.join(app.getPath("userData"), "projects.json")
+);
 const agentService = new AgentRuntimeService(store);
 const shellService = new ShellRunnerService();
 const nodeExecutors = new NodeExecutorRegistry([
@@ -59,6 +63,7 @@ const workflowEdgePatchSchema = workflowEdgeDraftSchema.partial();
 
 async function createWindow() {
   await workflowService.ensureSeed();
+  await projectService.initialize(defaultWorkspaceRoot());
   await runService.recoverActiveRuns();
   mainWindow = new BrowserWindow({
     show: false,
@@ -131,14 +136,14 @@ app.on("before-quit", () => {
 });
 
 ipcMain.handle("workflows:list", safeHandle(z.tuple([z.object({ includeArchived: z.boolean().optional() }).optional()]), ([query]) => workflowService.listWorkflows(query)));
-ipcMain.handle(
-  "workflows:create",
-  safeHandle(z.tuple([z.object({ name: z.string().optional(), description: z.string().optional(), graph: z.unknown().optional() }).optional()]), ([input]) =>
-    workflowService.createDraft(input ? { ...input, graph: input.graph as UiWorkflowGraph | undefined } : undefined)
-  )
-);
 ipcMain.handle("workflows:get", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.getWorkflow(workflowId)));
-ipcMain.handle("workflows:updateDraft", safeHandle(z.tuple([z.string(), z.unknown()]), ([workflowId, graph]) => workflowService.updateDraft(workflowId, graph as UiWorkflowGraph)));
+ipcMain.handle(
+  "workflows:updateDraft",
+  safeHandle(z.tuple([z.string(), z.unknown()]), async ([workflowId, graph]) => {
+    const updated = await workflowService.updateDraft(workflowId, graph as UiWorkflowGraph);
+    return updated.projectId ? projectService.persistWorkflow(updated.id) : updated;
+  })
+);
 ipcMain.handle("workflows:addNode", safeHandle(z.tuple([z.string(), workflowNodeDraftSchema]), ([workflowId, input]) => workflowService.addNode(workflowId, input)));
 ipcMain.handle(
   "workflows:updateNode",
@@ -153,51 +158,32 @@ ipcMain.handle(
 ipcMain.handle("workflows:deleteEdge", safeHandle(z.tuple([z.string(), z.string()]), ([workflowId, edgeId]) => workflowService.deleteEdge(workflowId, edgeId)));
 ipcMain.handle(
   "workflows:rename",
-  safeHandle(z.tuple([z.string(), z.object({ name: z.string().optional(), description: z.string().optional() })]), ([workflowId, input]) =>
-    workflowService.renameWorkflow(workflowId, input)
-  )
+  safeHandle(z.tuple([z.string(), z.object({ name: z.string().optional(), description: z.string().optional() })]), async ([workflowId, input]) => {
+    const updated = await workflowService.renameWorkflow(workflowId, input);
+    return updated.projectId ? projectService.persistWorkflow(updated.id) : updated;
+  })
 );
 ipcMain.handle("workflows:duplicate", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.duplicate(workflowId)));
 ipcMain.handle("workflows:archive", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.archive(workflowId)));
-ipcMain.handle("workflows:delete", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.deleteWorkflow(workflowId)));
+ipcMain.handle("workflows:delete", safeHandle(z.tuple([z.string()]), ([workflowId]) => projectService.deleteWorkflow(workflowId)));
 ipcMain.handle("workflows:validate", safeHandle(z.tuple([z.unknown()]), ([graph]) => workflowService.validateGraph(graph as UiWorkflowGraph)));
 ipcMain.handle("workflows:validateDraft", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.validateDraft(workflowId)));
-ipcMain.handle("workflows:publish", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.publish(workflowId)));
-ipcMain.handle("workflows:listVersions", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.listVersions(workflowId)));
-ipcMain.handle("workflows:exportDsl", safeHandle(z.tuple([z.string()]), ([workflowId]) => workflowService.exportDsl(workflowId)));
-ipcMain.handle("workflows:importDsl", safeHandle(z.tuple([z.unknown()]), ([file]) => workflowService.importDsl(file as Parameters<typeof workflowService.importDsl>[0])));
+ipcMain.handle("projects:list", safeHandle(z.tuple([]), () => projectService.listProjects()));
+ipcMain.handle("projects:add", safeHandle(z.tuple([z.string().min(1)]), ([projectPath]) => projectService.addProject(projectPath)));
+ipcMain.handle("projects:refresh", safeHandle(z.tuple([z.string()]), ([projectId]) => projectService.refreshProject(projectId)));
 ipcMain.handle(
-  "workflows:saveDslFile",
-  safeHandle(z.tuple([z.string()]), async ([workflowId]) => {
-    const dsl = await workflowService.exportDsl(workflowId);
-    const defaultName = `${dsl.name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "workflow"}.workflow.json`;
-    const options: Electron.SaveDialogOptions = {
-      title: "Save workflow DSL",
-      defaultPath: path.join(defaultWorkspaceRoot(), defaultName),
-      filters: [{ name: "Workflow DSL", extensions: ["json"] }]
-    };
-    const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
-    if (result.canceled || !result.filePath) return undefined;
-    await fsp.writeFile(result.filePath, `${JSON.stringify(dsl, null, 2)}\n`, "utf8");
-    return { dsl };
-  })
+  "projects:createWorkflow",
+  safeHandle(
+    z.tuple([z.string(), z.object({ name: z.string().optional(), description: z.string().optional() }).optional()]),
+    ([projectId, input]) => projectService.createWorkflow(projectId, input)
+  )
 );
 ipcMain.handle(
-  "workflows:openDslFile",
-  safeHandle(z.tuple([]), async () => {
-    const options: Electron.OpenDialogOptions = {
-      title: "Open workflow DSL",
-      defaultPath: defaultWorkspaceRoot(),
-      properties: ["openFile"],
-      filters: [{ name: "Workflow DSL", extensions: ["json"] }]
-    };
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
-    if (result.canceled || !result.filePaths[0]) return undefined;
-    const sourcePath = result.filePaths[0];
-    const dsl = JSON.parse(await fsp.readFile(sourcePath, "utf8"));
-    const workflow = await workflowService.importDsl(dsl);
-    return { dsl, workflow };
-  })
+  "projects:selectDirectory",
+  safeHandle(z.tuple([]), async (_args, event) => selectDirectory(event.sender, {
+    title: "Add project",
+    defaultPath: defaultWorkspaceRoot()
+  }))
 );
 ipcMain.handle(
   "runs:createAndStart",
@@ -231,25 +217,12 @@ ipcMain.handle(
 );
 ipcMain.handle(
   "system:selectDirectory",
-  safeHandle(z.tuple([z.string()]), async ([defaultPath], event) => {
-    if (directoryDialogRequest) return directoryDialogRequest;
-    const options: Electron.OpenDialogOptions = {
+  safeHandle(z.tuple([z.string()]), async ([defaultPath], event) =>
+    selectDirectory(event.sender, {
       title: "Select working directory",
-      defaultPath: defaultPath || undefined,
-      properties: process.platform === "darwin" ? ["openDirectory", "createDirectory"] : ["openDirectory"]
-    };
-    const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
-    if (ownerWindow && !ownerWindow.isDestroyed()) ownerWindow.focus();
-    const request = (ownerWindow && !ownerWindow.isDestroyed()
-      ? dialog.showOpenDialog(ownerWindow, options)
-      : dialog.showOpenDialog(options))
-      .then((result) => result.canceled ? undefined : result.filePaths[0])
-      .finally(() => {
-        if (directoryDialogRequest === request) directoryDialogRequest = undefined;
-      });
-    directoryDialogRequest = request;
-    return request;
-  })
+      defaultPath: defaultPath || undefined
+    })
+  )
 );
 runService.events.on("event", (event) => {
   mainWindow?.webContents.send("runs:event", event);
@@ -258,6 +231,25 @@ runService.events.on("event", (event) => {
 runService.events.on("updated", (runId) => {
   mainWindow?.webContents.send("runs:updated", runId);
 });
+
+function selectDirectory(sender: Electron.WebContents, options: Pick<Electron.OpenDialogOptions, "title" | "defaultPath">) {
+  if (directoryDialogRequest) return directoryDialogRequest;
+  const ownerWindow = BrowserWindow.fromWebContents(sender) ?? mainWindow;
+  if (ownerWindow && !ownerWindow.isDestroyed()) ownerWindow.focus();
+  const dialogOptions: Electron.OpenDialogOptions = {
+    ...options,
+    properties: process.platform === "darwin" ? ["openDirectory", "createDirectory"] : ["openDirectory"]
+  };
+  const request = (ownerWindow && !ownerWindow.isDestroyed()
+    ? dialog.showOpenDialog(ownerWindow, dialogOptions)
+    : dialog.showOpenDialog(dialogOptions))
+    .then((result) => result.canceled ? undefined : result.filePaths[0])
+    .finally(() => {
+      if (directoryDialogRequest === request) directoryDialogRequest = undefined;
+    });
+  directoryDialogRequest = request;
+  return request;
+}
 
 function safeHandle<TArgs extends unknown[], TResult>(
   schema: z.ZodType<TArgs>,

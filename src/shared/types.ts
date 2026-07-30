@@ -136,6 +136,18 @@ export interface WorkflowRecord {
   description?: string;
   status: WorkflowStatus;
   draftGraphJson: UiWorkflowGraph;
+  projectId?: string;
+  filePath?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  path: string;
+  workflowIds: string[];
+  issues: string[];
   createdAt: string;
   updatedAt: string;
 }

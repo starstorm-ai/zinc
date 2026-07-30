@@ -10,6 +10,7 @@ export interface CreateWorkflowInput {
   name?: string;
   description?: string;
   graph?: UiWorkflowGraph;
+  projectId?: string;
 }
 
 export type WorkflowNodeDraft = Omit<WorkflowNode, "config" | "io"> & { config?: Record<string, unknown>; io?: NodeIoContract; x?: number; y?: number };
@@ -41,6 +42,7 @@ export class WorkflowService {
         description: input.description?.trim() || "Draft workflow",
         status: "draft",
         draftGraphJson: graph,
+        projectId: input.projectId,
         createdAt: now,
         updatedAt: now
       };
@@ -307,57 +309,76 @@ export class WorkflowService {
   }
 
   async getRunnableVersion(id: string) {
-    const workflow = await this.getWorkflow(id);
-    const versions = await this.listVersions(id);
-    const latest = versions[0];
-    if (!latest) throw new Error("WORKFLOW_DSL_NOT_PUBLISHED: Publish or import a published DSL before running.");
-    const currentDsl = compileWorkflowDsl(workflow);
-    if (latest.version !== currentDsl.version || stableJson(latest.dslJson) !== stableJson(currentDsl)) {
-      throw new Error(`WORKFLOW_DSL_VERSION_CONFLICT: database version ${latest.version} does not match DSL version ${currentDsl.version}. Publish the current DSL or delete the database workflow and import it again.`);
-    }
-    return latest;
+    return this.store.mutate((data) => {
+      const workflow = data.workflows.find((item) => item.id === id);
+      if (!workflow) throw new Error(`Workflow not found: ${id}`);
+      const dsl = compileWorkflowDsl(normalizeWorkflowRecord(workflow));
+      const validation = validateWorkflowDsl(dsl);
+      if (!validation.ok) {
+        throw new Error(`WORKFLOW_INVALID: Fix the workflow before running.\n${validation.errors.join("\n")}`);
+      }
+      const existing = data.versions.find((item) =>
+        item.workflowId === id && stableJson(item.dslJson) === stableJson(dsl)
+      );
+      if (existing) return normalizeWorkflowVersion(existing);
+      const version: WorkflowVersionRecord = {
+        id: createId("wfv"),
+        workflowId: id,
+        version: dsl.version,
+        dslJson: dsl,
+        validationJson: validation,
+        createdAt: nowIso()
+      };
+      data.versions.push(version);
+      return version;
+    });
   }
 
-  async exportDsl(id: string) {
+  async serializeWorkflow(id: string) {
     return compileWorkflowDsl(await this.getWorkflow(id));
   }
 
-  async importDsl(file: WorkflowDsl) {
+  async assignProjectFile(id: string, projectId: string, filePath: string) {
     return this.store.mutate((data) => {
-      const validation = validateWorkflowDsl(file);
-      if (!validation.ok) throw new Error(validation.errors.join("\n"));
-      const dsl = structuredClone(file);
-      const existing = data.workflows.find((item) => item.id === dsl.id);
-      if (existing) {
-        const databaseDsl = compileWorkflowDsl(normalizeWorkflowRecord(existing));
-        if (stableJson(databaseDsl) === stableJson(dsl)) return normalizeWorkflowRecord(existing);
-        throw new Error(`WORKFLOW_DSL_VERSION_CONFLICT: database version ${databaseDsl.version} does not match imported DSL version ${dsl.version}. Delete the existing workflow before importing this DSL.`);
-      }
-      const graph = structuredClone(graphFromWorkflowDsl(dsl));
-      const workflow: WorkflowRecord = {
-        id: dsl.id,
-        dslVersion: dsl.version,
-        name: graph.name,
-        description: dsl.description,
-        status: dsl.status,
-        draftGraphJson: graph,
-        createdAt: dsl.createdAt,
-        updatedAt: dsl.updatedAt
-      };
-      data.workflows.unshift(workflow);
-      if (dsl.status === "published") {
-        data.versions.push({
-          id: createId("wfv"),
-          workflowId: dsl.id,
-          version: dsl.version,
-          dslJson: dsl,
-          validationJson: validation,
-          createdAt: dsl.updatedAt
-        });
-      }
-      return workflow;
+      const workflow = data.workflows.find((item) => item.id === id);
+      if (!workflow) throw new Error(`Workflow not found: ${id}`);
+      workflow.projectId = projectId;
+      workflow.filePath = filePath;
+      return normalizeWorkflowRecord(workflow);
     });
   }
+
+  async loadProjectDsl(projectId: string, filePath: string, file: WorkflowDsl) {
+    return this.store.mutate((data) => {
+      const dsl = structuredClone(file);
+      if (!dsl || typeof dsl !== "object" || !String(dsl.id ?? "").trim()) {
+        throw new Error("Workflow file must contain an id.");
+      }
+      const graph = normalizeUiGraph(graphFromWorkflowDsl(dsl));
+      graph.id = String(dsl.id);
+      graph.name = String(dsl.name || graph.name || "Untitled workflow");
+      const existing = data.workflows.find((item) => item.id === graph.id);
+      if (existing?.projectId && existing.projectId !== projectId) {
+        throw new Error(`Workflow id ${graph.id} already belongs to another project.`);
+      }
+      const workflow: WorkflowRecord = {
+        id: graph.id,
+        dslVersion: Number(dsl.version) || 1,
+        name: graph.name,
+        description: String(dsl.description ?? ""),
+        status: ["draft", "published", "archived"].includes(String(dsl.status)) ? dsl.status : "draft",
+        draftGraphJson: graph,
+        projectId,
+        filePath,
+        createdAt: String(dsl.createdAt || existing?.createdAt || nowIso()),
+        updatedAt: String(dsl.updatedAt || nowIso())
+      };
+      if (existing) Object.assign(existing, workflow);
+      else data.workflows.unshift(workflow);
+      return normalizeWorkflowRecord(existing ?? workflow);
+    });
+  }
+
 }
 
 export function validateWorkflowDsl(dsl: WorkflowDsl): WorkflowValidationResult {

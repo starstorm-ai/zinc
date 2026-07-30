@@ -21,7 +21,7 @@ export interface StorePort {
 
 export interface WorkflowServicePort {
   ensureSeed(): Promise<void>;
-  createDraft(input?: { name?: string; description?: string; graph?: unknown }): Promise<WorkflowRecord>;
+  createDraft(input?: { name?: string; description?: string; graph?: unknown; projectId?: string }): Promise<WorkflowRecord>;
   getWorkflow(id: string): Promise<WorkflowRecord>;
   listWorkflows(query?: { includeArchived?: boolean }): Promise<WorkflowRecord[]>;
   updateDraft(id: string, graph: unknown): Promise<WorkflowRecord>;
@@ -41,8 +41,9 @@ export interface WorkflowServicePort {
   getRunnableVersion(id: string): Promise<WorkflowVersionRecord>;
   listVersions(workflowId: string): Promise<WorkflowVersionRecord[]>;
   getVersion(versionId: string): Promise<WorkflowVersionRecord>;
-  exportDsl(id: string): Promise<WorkflowDsl>;
-  importDsl(file: unknown): Promise<WorkflowRecord>;
+  serializeWorkflow(id: string): Promise<WorkflowDsl>;
+  assignProjectFile(id: string, projectId: string, filePath: string): Promise<WorkflowRecord>;
+  loadProjectDsl(projectId: string, filePath: string, file: WorkflowDsl): Promise<WorkflowRecord>;
 }
 
 export interface AgentServicePort {

@@ -240,11 +240,11 @@ describe("WorkflowService DSL 0.3", () => {
     expect(agent.io.outputSchema).toEqual(resultSchema);
   });
 
-  it("exports one repository DSL with metadata and canvas coordinates", async () => {
+  it("serializes one project DSL with metadata and canvas coordinates", async () => {
     const service = new WorkflowService(createMemoryStore());
     const draft = await service.createDraft({ name: "Repository workflow", description: "Tracked with the project" });
     await service.publish(draft.id);
-    const dsl = await service.exportDsl(draft.id);
+    const dsl = await service.serializeWorkflow(draft.id);
 
     expect(dsl).toMatchObject({
       schemaVersion: "0.3",
@@ -262,16 +262,16 @@ describe("WorkflowService DSL 0.3", () => {
     expect(dsl).not.toHaveProperty("draftGraphJson");
   });
 
-  it("imports a published repository DSL without regenerating its identity or layout", async () => {
+  it("loads a project DSL without regenerating its identity or layout", async () => {
     const source = new WorkflowService(createMemoryStore());
     const draft = await source.createDraft({ name: "Portable" });
     await source.publish(draft.id);
-    const dsl = await source.exportDsl(draft.id);
+    const dsl = await source.serializeWorkflow(draft.id);
     dsl.nodes[0].x = 321;
     dsl.nodes[0].y = 654;
 
     const target = new WorkflowService(createMemoryStore());
-    const imported = await target.importDsl(dsl);
+    const imported = await target.loadProjectDsl("project", "/project/workflows/Portable.workflow", dsl);
     const runnable = await target.getRunnableVersion(dsl.id);
 
     expect(imported).toMatchObject({ id: dsl.id, dslVersion: dsl.version });
@@ -279,17 +279,21 @@ describe("WorkflowService DSL 0.3", () => {
     expect(runnable.version).toBe(dsl.version);
   });
 
-  it("rejects a changed repository DSL when the same workflow id exists", async () => {
+  it("reloads a changed project DSL from its canonical file", async () => {
     const service = new WorkflowService(createMemoryStore());
     const draft = await service.createDraft({ name: "Stable identity" });
     await service.publish(draft.id);
-    const dsl = await service.exportDsl(draft.id);
+    const dsl = await service.serializeWorkflow(draft.id);
 
-    await expect(service.importDsl({ ...dsl, version: dsl.version + 1, name: "Changed" }))
-      .rejects.toThrow(`WORKFLOW_DSL_VERSION_CONFLICT: database version ${dsl.version} does not match imported DSL version ${dsl.version + 1}`);
+    const loaded = await service.loadProjectDsl(
+      "project",
+      "/project/workflows/Stable identity.workflow",
+      { ...dsl, version: dsl.version + 1, name: "Changed" }
+    );
+    expect(loaded).toMatchObject({ name: "Changed", dslVersion: dsl.version + 1, projectId: "project" });
   });
 
-  it("refuses to run when the editable DSL no longer matches the published database snapshot", async () => {
+  it("creates a fresh validated run snapshot from the current editable DSL", async () => {
     const service = new WorkflowService(createMemoryStore());
     const draft = await service.createDraft({ name: "Version check" });
     await service.publish(draft.id);
@@ -297,7 +301,9 @@ describe("WorkflowService DSL 0.3", () => {
     graph.name = "Changed after publish";
     await service.updateDraft(draft.id, graph);
 
-    await expect(service.getRunnableVersion(draft.id)).rejects.toThrow("WORKFLOW_DSL_VERSION_CONFLICT");
+    const runnable = await service.getRunnableVersion(draft.id);
+    expect(runnable.dslJson.name).toBe("Changed after publish");
+    expect(runnable.validationJson.ok).toBe(true);
   });
 
   it("validates action routes and rejects invalid outlets", async () => {
