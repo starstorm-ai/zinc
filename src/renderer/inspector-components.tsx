@@ -32,7 +32,6 @@ export function InspectorDrawer({
   typeLabel,
   objectId,
   avatar,
-  status,
   children,
   onReset,
   onApply
@@ -43,7 +42,6 @@ export function InspectorDrawer({
   typeLabel: string;
   objectId?: string;
   avatar?: React.ReactNode;
-  status?: React.ReactNode;
   children: React.ReactNode;
   onReset: () => void;
   onApply: () => void;
@@ -64,7 +62,6 @@ export function InspectorDrawer({
       <DrawerHeader className="inspectorDrawerHeader">
         <div className="inspectorEyebrowRow">
           <Text className="inspectorEyebrow" size={100} weight="semibold">Inspector</Text>
-          {status}
         </div>
         <DrawerHeaderTitle
           className="inspectorDrawerTitle"

@@ -665,14 +665,6 @@ function App() {
     captureInspectorBaseline();
   }
 
-  const selectedRunNode = selectedNode
-    ? visibleRunGraph?.nodes.find((node) => node.workflowNodeId === selectedNode.id)
-    : undefined;
-  const inspectorStatus = selectedNode
-    ? selectedRunNode?.status ?? "draft"
-    : validation
-      ? validation.ok ? "valid" : "needs review"
-      : "not validated";
   const inspectorTypeLabel = selectedNode
     ? `${workflowNodeTypeLabel(selectedNode.type)} node`
     : selectedEdge
@@ -742,7 +734,6 @@ function App() {
       typeLabel={inspectorTypeLabel}
       objectId={inspectorObjectId}
       avatar={inspectorAvatar}
-      status={<StatusBadge status={inspectorStatus} />}
       onReset={resetInspectorValues}
       onApply={() => void applyInspectorValues()}
     >
