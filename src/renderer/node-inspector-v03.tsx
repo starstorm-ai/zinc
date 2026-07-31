@@ -27,8 +27,10 @@ import {
   FolderOpen20Regular
 } from "@fluentui/react-icons";
 import type { BindingValue, FieldBinding, JsonSchema, RunGraphSnapshot, UiWorkflowGraph, WorkflowNodeType } from "../shared/types";
+import { DEFAULT_WORKFLOW_TIMEOUT_SEC, MAX_NODE_TIMEOUT_SEC, MIN_NODE_TIMEOUT_SEC } from "../shared/workflow-defaults";
 import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "../shared/schema-types";
 import { InspectorSection, InspectorTabs } from "./inspector-components";
+import { committedIntegerValue } from "./inspector-values";
 
 type AgentDetection = { profile: { id: string; name: string }; installed: boolean; modes: string[] };
 const inspectorModeStorageKey = "any-harness.inspector-advanced";
@@ -54,6 +56,7 @@ export function NodeInspectorV03({
   const attemptsInputId = React.useId();
   const updateIo = (patch: Partial<typeof node.io>) => onPatch({ io: { ...node.io, ...patch } });
   const dataSources = useMemo(() => buildDataSources(graph, node.id, runGraph), [graph, node.id, runGraph]);
+  const effectiveTimeoutSec = node.timeoutSec ?? graph?.settings.defaultTimeoutSec ?? DEFAULT_WORKFLOW_TIMEOUT_SEC;
 
   return (
     <div className="inspectorBody v03Inspector">
@@ -67,18 +70,24 @@ export function NodeInspectorV03({
               <div className="inspectorLabeledControl">
                 <InfoLabel
                   htmlFor={timeoutInputId}
-                  info="Maximum run time for this node. Leave empty to use the workflow default."
+                  info={`Maximum run time for this node in seconds. The workflow default is ${graph?.settings.defaultTimeoutSec ?? DEFAULT_WORKFLOW_TIMEOUT_SEC} seconds.`}
                   size="small"
                 >
-                  Timeout
+                  Timeout (seconds)
                 </InfoLabel>
                 <SpinButton
                   id={timeoutInputId}
-                  min={1}
+                  min={MIN_NODE_TIMEOUT_SEC}
+                  max={MAX_NODE_TIMEOUT_SEC}
                   step={5}
-                  value={node.timeoutSec ?? null}
-                  displayValue={node.timeoutSec === undefined ? "" : `${node.timeoutSec} s`}
-                  onChange={(_event, data) => onPatch({ timeoutSec: data.value ?? undefined })}
+                  value={effectiveTimeoutSec}
+                  onChange={(_event, data) => {
+                    const timeoutSec = committedIntegerValue(data.value, data.displayValue, {
+                      min: MIN_NODE_TIMEOUT_SEC,
+                      max: MAX_NODE_TIMEOUT_SEC
+                    });
+                    if (timeoutSec !== undefined) onPatch({ timeoutSec });
+                  }}
                 />
               </div>
               <div className="inspectorLabeledControl">

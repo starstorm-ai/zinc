@@ -10,7 +10,19 @@ describe("WorkflowService DSL 0.3", () => {
     const graph = createDefaultWorkflowGraph();
     expect(graph.nodes).toHaveLength(1);
     expect(graph.nodes[0]).toMatchObject({ id: "agent", type: "agent", x: 80, y: 180 });
+    expect(graph.settings.defaultTimeoutSec).toBe(3_600);
     expect(graph.nodes.some((node) => String(node.type) === "start")).toBe(false);
+  });
+
+  it("persists an Agent timeout override", async () => {
+    const service = new WorkflowService(createMemoryStore());
+    const draft = await service.createDraft();
+    const graph = structuredClone(draft.draftGraphJson);
+    graph.nodes[0].timeoutSec = 7_200;
+
+    await service.updateDraft(draft.id, graph);
+
+    expect((await service.getWorkflow(draft.id)).draftGraphJson.nodes[0].timeoutSec).toBe(7_200);
   });
 
   it("removes legacy Start nodes and their dangling edges while loading a draft", async () => {

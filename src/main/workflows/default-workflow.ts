@@ -1,4 +1,5 @@
 import type { UiWorkflowGraph } from "../../shared/types";
+import { DEFAULT_WORKFLOW_TIMEOUT_SEC } from "../../shared/workflow-defaults";
 import { agentInputSchema } from "../nodes/core/node-definitions";
 
 export function createDefaultWorkflowGraph(): UiWorkflowGraph {
@@ -7,7 +8,7 @@ export function createDefaultWorkflowGraph(): UiWorkflowGraph {
     name: "Untitled workflow",
     settings: {
       maxConcurrency: 2,
-      defaultTimeoutSec: 60,
+      defaultTimeoutSec: DEFAULT_WORKFLOW_TIMEOUT_SEC,
       workspaceMode: "isolatedPerRun"
     },
     nodes: [{

@@ -1,4 +1,5 @@
 import type { JsonSchema, NodeIoContract, UiWorkflowGraph, WorkflowDsl, WorkflowEdge, WorkflowNode, WorkflowRecord, WorkflowValidationResult, WorkflowVersionRecord } from "../../shared/types";
+import { DEFAULT_WORKFLOW_TIMEOUT_SEC } from "../../shared/workflow-defaults";
 import { compileWorkflowDsl, graphFromWorkflowDsl } from "../../shared/workflow-dsl";
 import { createId, nowIso } from "../util/id";
 import { createDefaultWorkflowGraph } from "./default-workflow";
@@ -447,7 +448,7 @@ function normalizeUiGraph(graph: UiWorkflowGraph): UiWorkflowGraph {
     state: graph.state,
     settings: {
       maxConcurrency: Number(graph.settings?.maxConcurrency ?? 2),
-      defaultTimeoutSec: Number(graph.settings?.defaultTimeoutSec ?? 600),
+      defaultTimeoutSec: Number(graph.settings?.defaultTimeoutSec ?? DEFAULT_WORKFLOW_TIMEOUT_SEC),
       workspaceMode: graph.settings?.workspaceMode ?? "isolatedPerRun"
     },
     nodes,

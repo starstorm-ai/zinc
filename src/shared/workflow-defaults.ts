@@ -1,0 +1,3 @@
+export const DEFAULT_WORKFLOW_TIMEOUT_SEC = 3_600;
+export const MIN_NODE_TIMEOUT_SEC = 1;
+export const MAX_NODE_TIMEOUT_SEC = 86_400;
