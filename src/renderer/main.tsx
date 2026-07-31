@@ -1,15 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Accordion,
-  AccordionHeader,
-  AccordionItem,
-  AccordionPanel,
   Avatar,
   Badge,
   Button,
   Card,
-  CardHeader,
   Field,
   FluentProvider,
   Input,
@@ -53,12 +48,9 @@ import {
   FlashFlow20Regular,
   Folder20Regular,
   FolderAdd20Regular,
-  Person24Regular,
   Save20Regular,
-  Server24Regular,
   Stop16Regular,
-  WindowConsole20Regular,
-  Wrench24Regular
+  WindowConsole20Regular
 } from "@fluentui/react-icons";
 import {
   Background,
@@ -91,11 +83,10 @@ import type {
 import {
   buildAgentDialogue,
   buildAgentInputDialogue,
-  collectShellTranscript,
-  formatRuntimeValue,
-  type AgentDialogueContentItem,
-  type AgentDialogueMessage
+  collectShellTranscript
 } from "./node-interaction-model";
+import { AgentChatTimeline } from "./agent-chat-timeline";
+import { agentDialogueToTimeline } from "./agent-timeline";
 import { NodeInspectorV03 } from "./node-inspector-v03";
 import { InspectorDrawer, InspectorSection } from "./inspector-components";
 import {
@@ -1129,6 +1120,7 @@ function AgentNodeChat({
   embedded: boolean;
 }) {
   const chats = useMemo(() => runGraph ? [...buildAgentInputDialogue(runGraph, node.id), ...buildAgentDialogue(runGraph.events, node.id)] : [], [runGraph, node.id]);
+  const timelineItems = useMemo(() => agentDialogueToTimeline(chats), [chats]);
   const [prompt, setPrompt] = useState("");
   const submit = () => {
     const next = prompt.trim();
@@ -1142,15 +1134,10 @@ function AgentNodeChat({
         <InteractionHeader icon={<Bot24Regular />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
       )}
       <div className="agentMessages">
-        {chats.length > 0 ? (
-          <div className="agentDialogueList">
-            {chats.map((message) => (
-              <AgentMessageCard key={message.id} message={message} agentName={node.name} />
-            ))}
-          </div>
-        ) : (
-          <div className="interactionEmpty"><Bot24Regular /><span>Send a message to start this workflow from {node.name}.</span></div>
-        )}
+        <AgentChatTimeline
+          items={timelineItems}
+          agentName={node.name}
+        />
       </div>
       {error && (
         <MessageBar className="interactionError" intent="error" layout="multiline">
@@ -1197,76 +1184,6 @@ function AgentNodeChat({
         </footer>
       </form>
     </div>
-  );
-}
-
-function AgentMessageCard({ message, agentName }: { message: AgentDialogueMessage; agentName: string }) {
-  const roleName = message.role === "user" ? "You" : message.role === "system" ? "Runtime" : agentName;
-  const icon = message.role === "user" ? <Person24Regular /> : message.role === "system" ? <Server24Regular /> : <Bot24Regular />;
-  return (
-    <Card className={`agentMessageCard ${message.role}`} appearance={message.role === "user" ? "filled-alternative" : "outline"}>
-      <CardHeader
-        image={<Avatar className="agentMessageAvatar" icon={icon} color={message.role === "system" ? "neutral" : "colorful"} shape="square" size={32} />}
-        header={<strong>{roleName}</strong>}
-      />
-      <div className="agentMessageContent">
-        {typeof message.content === "string"
-          ? <p>{message.content}</p>
-          : message.content.map((item, index) => (
-              <AgentMessageContent key={item.type === "message" ? `message-${index}` : item.id ?? `${item.type}-${index}`} item={item} />
-            ))}
-      </div>
-    </Card>
-  );
-}
-
-function AgentMessageContent({ item }: { item: AgentDialogueContentItem }) {
-  if (item.type === "message") {
-    return (
-      <>
-        {item.content.map((part, index) => <p key={`${part.type}-${index}`}>{part.text}</p>)}
-      </>
-    );
-  }
-  return <RuntimeCallBlock kind={item.type === "mcp_call" ? "mcp" : "tool"} item={item as unknown as Record<string, unknown>} />;
-}
-
-function RuntimeCallBlock({ kind, item }: { kind: "tool" | "mcp"; item: Record<string, unknown> }) {
-  const failed = item.status === "failed" || item.status === "declined" || item.status === "canceled";
-  const input = item.runtimeInput ?? item.arguments;
-  const output = item.runtimeOutput;
-  const error = item.runtimeError;
-  return (
-    <div className={`runtimeCallBlock ${kind}`}>
-      <div className="runtimeCallHead">
-        <span className="runtimeCallKind">
-          {kind === "mcp" ? <Server24Regular /> : <Wrench24Regular />}
-          <strong>{kind === "mcp" ? "MCP call" : "Tool call"}</strong>
-        </span>
-        <Badge
-          size="small"
-          appearance="tint"
-          color={failed ? "danger" : item.status === "inProgress" ? "informative" : "success"}
-        >
-          {String(item.status ?? "completed")}
-        </Badge>
-      </div>
-      <div className="runtimeCallName mono">{String(item.name ?? "unknown")}</div>
-      {input !== undefined && <RuntimeValue label="Input" value={input} />}
-      {output !== undefined && <RuntimeValue label="Output" value={output} />}
-      {error !== undefined && <RuntimeValue label="Error" value={error} tone="error" />}
-    </div>
-  );
-}
-
-function RuntimeValue({ label, value, tone }: { label: string; value: unknown; tone?: "error" }) {
-  return (
-    <Accordion collapsible>
-      <AccordionItem className={`runtimeValue ${tone ?? ""}`} value={label}>
-        <AccordionHeader size="small">{label}</AccordionHeader>
-        <AccordionPanel><pre>{formatRuntimeValue(value)}</pre></AccordionPanel>
-      </AccordionItem>
-    </Accordion>
   );
 }
 

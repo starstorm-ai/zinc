@@ -1933,40 +1933,171 @@ textarea:not([class*="fui-"]) {
   scrollbar-width: thin;
 }
 
-.agentDialogueList {
-  display: grid;
-  gap: 10px;
-  padding: 12px 16px;
+.agentTimeline.fui-List {
+  width: min(820px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 auto;
+  padding: 10px 16px 28px;
 }
 
-.agentMessageCard {
-  width: min(760px, 100%);
-  gap: 8px;
-  padding: 12px;
-}
-
-.agentMessageCard.user {
-  justify-self: end;
-  width: min(680px, 92%);
-}
-
-.agentMessageCard > :first-child {
+.agentTimelineListItem.fui-ListItem {
+  display: block;
   padding: 0;
 }
 
-.agentMessageContent {
-  display: grid;
-  gap: 8px;
-  padding-left: 40px;
-  color: var(--text);
-  font-size: 13px;
-  line-height: 19px;
+.agentPlainUserMessage {
+  width: min(680px, 88%);
+  margin: 12px 0 16px auto;
+  color: var(--colorNeutralForeground1);
+  text-align: right;
 }
 
-.agentMessageContent p {
-  margin: 0;
+.agentPlainAgentMessage {
+  width: min(680px, 88%);
+  margin: 12px auto 16px 0;
+  color: var(--colorNeutralForeground1);
+  text-align: left;
+}
+
+.agentTimelineText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase400);
+}
+
+.agentTimelineTitle {
+  color: var(--colorNeutralForeground1);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.agentTimelineSecondary {
+  color: var(--colorNeutralForeground2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agentTimelineMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+}
+
+.agentEventDetails {
+  display: grid;
+  gap: 8px;
+}
+
+.agentPlanSteps,
+.agentReasoningSummary {
+  display: grid;
+  gap: 7px;
+  margin: 2px 0;
+  padding-left: 20px;
+}
+
+.agentPlanSteps li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  color: var(--colorNeutralForeground2);
+}
+
+.agentPlanSteps li.pending svg {
+  color: var(--colorNeutralForegroundDisabled);
+}
+
+.agentPlanSteps li.completed svg {
+  color: var(--colorPaletteGreenForeground1);
+}
+
+.agentRuntimeDetails,
+.agentRuntimeValue {
+  display: grid;
+  gap: 6px;
+}
+
+.agentRuntimeValue + .agentRuntimeValue {
+  padding-top: 8px;
+  border-top: 1px solid var(--colorNeutralStroke2);
+}
+
+.agentRuntimeValue.error {
+  color: var(--colorPaletteRedForeground1);
+}
+
+.agentTimelineCode {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agentFileChangeList.fui-List {
+  display: grid;
+  gap: 7px;
+}
+
+.agentFileChangeList .fui-ListItem {
+  display: grid;
+  grid-template-columns: auto minmax(120px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.agentFileChangeIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--colorNeutralForeground3);
+}
+
+.agentFileChangeIcon.add {
+  color: var(--colorPaletteGreenForeground1);
+}
+
+.agentFileChangeIcon.delete {
+  color: var(--colorPaletteRedForeground1);
+}
+
+.agentFileChangeIcon.update {
+  color: var(--colorBrandForeground1);
+}
+
+.agentTimelineImage {
+  width: min(420px, 100%);
+  max-height: 220px;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: var(--borderRadiusLarge);
+  object-fit: cover;
+}
+
+.agentRequestDialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.agentRequestDialogContent,
+.agentQuestionChoices {
+  display: grid;
+  gap: 12px;
+}
+
+.agentQuestionChoices {
+  padding-top: 4px;
 }
 
 .agentComposer {
@@ -2081,71 +2212,6 @@ textarea:not([class*="fui-"]) {
 
 .interactionError {
   margin: 0 12px;
-}
-
-.runtimeCallBlock {
-  width: min(760px, 100%);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--teal);
-  border-radius: 6px;
-  background: var(--bg-sunken);
-  padding: 9px 10px;
-  display: grid;
-  gap: 6px;
-}
-
-.runtimeCallBlock.mcp {
-  border-left-color: var(--purple);
-}
-
-.runtimeCallHead,
-.runtimeCallKind {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.runtimeCallHead {
-  justify-content: space-between;
-}
-
-.runtimeCallKind {
-  color: var(--text-subtle);
-  font-size: 12px;
-}
-
-.runtimeCallName {
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.runtimeValue {
-  border-top: 1px solid var(--border);
-  padding-top: 5px;
-}
-
-.runtimeValue > button {
-  color: var(--text-subtlest);
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.runtimeValue pre {
-  max-height: 120px;
-  overflow: auto;
-  margin: 6px 0 0;
-  color: var(--text-subtle);
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  line-height: 16px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.runtimeValue.error pre {
-  color: var(--red);
 }
 
 .shellTerminal {
