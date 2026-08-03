@@ -27,57 +27,110 @@ export class ShellNodeExecutor implements NodeExecutor {
 
   async execute(context: NodeExecutionContext): Promise<NodeExecutionOutcome<ShellOutput>> {
     const input = context.input as unknown as ShellNodeInput;
+    const command = input.command?.trim();
     const commandLine = input.commandLine?.trim();
-    if (!commandLine && !input.command?.trim()) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command or input.commandLine is required", false, emptyOutput());
+    if (!command && !commandLine) return failure("SHELL_COMMAND_REQUIRED", "Resolved Shell input.command or input.commandLine is required", false, emptyOutput());
+
     const cwd = resolveCwd(input.cwd, context.snapshot.run.workspaceRoot);
-    const displayCommand = commandLine || [input.command, ...(input.args ?? [])].join(" ");
-    const permission = evaluatePermission(context, displayCommand);
-    await context.emit("command.prepared", { command: displayCommand, args: commandLine ? [] : input.args ?? [], cwd, destructive: permission.destructive, policy: permission.policy });
-    if (permission.decision === "deny") return failure("COMMAND_DENIED", `Command blocked by policy: ${displayCommand}`, false, emptyOutput());
-    if (permission.decision === "ask") {
-      const details = { kind: "command", message: `Approve command: ${displayCommand}`, options: ["approved", "rejected"], destructive: permission.destructive };
+    const steps = [
+      ...(command ? [{
+        displayCommand: [command, ...(input.args ?? [])].join(" "),
+        args: input.args ?? [],
+        stdin: input.stdin,
+        invocation: { command, args: input.args ?? [], shell: shellKind(context.node.config.shell) }
+      }] : []),
+      ...(commandLine ? [{
+        displayCommand: commandLine,
+        args: [] as string[],
+        stdin: command ? undefined : input.stdin,
+        invocation: interactiveInvocation(commandLine)
+      }] : [])
+    ];
+    const preparedSteps = steps.map((step) => ({ ...step, permission: evaluatePermission(context, step.displayCommand) }));
+
+    for (const step of preparedSteps) {
+      await context.emit("command.prepared", {
+        command: step.displayCommand,
+        args: step.args,
+        cwd,
+        destructive: step.permission.destructive,
+        policy: step.permission.policy
+      });
+    }
+
+    const deniedStep = preparedSteps.find((step) => step.permission.decision === "deny");
+    if (deniedStep) return failure("COMMAND_DENIED", `Command blocked by policy: ${deniedStep.displayCommand}`, false, emptyOutput());
+
+    const approvalStep = preparedSteps.find((step) => step.permission.decision === "ask");
+    if (approvalStep) {
+      const displaySequence = preparedSteps.map((step) => step.displayCommand).join(" → ");
+      const details = {
+        kind: "command",
+        message: `Approve command sequence: ${displaySequence}`,
+        options: ["approved", "rejected"],
+        destructive: preparedSteps.some((step) => step.permission.destructive)
+      };
       await context.emit("approval.requested", details);
       return { status: "waiting", reason: "command_approval", details, selectedOutlets: [] };
     }
 
     const outputConfig = (context.node.config.output as { maxOutputBytes?: number; stripAnsi?: boolean } | undefined) ?? {};
     const successPolicy = (context.node.config.successPolicy as { exitCodes?: number[]; failOnStderr?: boolean } | undefined) ?? {};
-    const invocation = commandLine ? interactiveInvocation(commandLine) : {
-      command: input.command,
-      args: input.args ?? [],
-      shell: shellKind(context.node.config.shell)
-    };
+    const maxOutputBytes = outputConfig.maxOutputBytes ?? 256_000;
+    const successExitCodes = successPolicy.exitCodes ?? [0];
+    const timeoutSec = context.node.timeoutSec ?? context.snapshot.workflow.settings.defaultTimeoutSec;
+    const deadline = Date.now() + timeoutSec * 1000;
+    let stdout = "";
+    let stderr = "";
+    let exitCode: number | null = null;
+    let processStatus: ShellOutput["processStatus"] = "failed";
     let eventWrites = Promise.resolve();
-    const runtime = await this.shell.run({
-      runId: context.runId,
-      nodeId: context.node.id,
-      executionId: context.executionId,
-      command: invocation.command,
-      args: invocation.args,
-      shell: invocation.shell,
-      cwd,
-      env: input.env,
-      stdin: input.stdin,
-      timeoutSec: context.node.timeoutSec ?? context.snapshot.workflow.settings.defaultTimeoutSec,
-      maxOutputBytes: outputConfig.maxOutputBytes ?? 256_000,
-      successExitCodes: successPolicy.exitCodes ?? [0],
-      onEvent: (event) => { eventWrites = eventWrites.then(() => forwardShellEvent(context, event, outputConfig.stripAnsi !== false)); }
-    });
+
+    for (const step of preparedSteps) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        processStatus = "timed_out";
+        stderr = appendOutput(stderr, "Command sequence timed out before the next command started.\n", maxOutputBytes);
+        break;
+      }
+
+      const runtime = await this.shell.run({
+        runId: context.runId,
+        nodeId: context.node.id,
+        executionId: context.executionId,
+        command: step.invocation.command,
+        args: step.invocation.args,
+        shell: step.invocation.shell,
+        cwd,
+        env: input.env,
+        stdin: step.stdin,
+        timeoutSec: Math.max(1, Math.ceil(remainingMs / 1000)),
+        maxOutputBytes,
+        successExitCodes,
+        onEvent: (event) => { eventWrites = eventWrites.then(() => forwardShellEvent(context, event, outputConfig.stripAnsi !== false)); }
+      });
+      stdout = appendOutput(stdout, runtime.stdout, maxOutputBytes);
+      stderr = appendOutput(stderr, runtime.stderr, maxOutputBytes);
+      exitCode = runtime.exitCode;
+      processStatus = runtime.processStatus;
+
+      const stepFailed = runtime.processStatus !== "completed"
+        || (successPolicy.failOnStderr === true && runtime.stderr.length > 0);
+      if (stepFailed) break;
+    }
     await eventWrites;
 
-    const stdout = outputConfig.stripAnsi === false ? runtime.stdout : stripAnsi(runtime.stdout);
-    const stderr = outputConfig.stripAnsi === false ? runtime.stderr : stripAnsi(runtime.stderr);
     const output: ShellOutput = {
-      exitCode: runtime.exitCode,
-      processStatus: runtime.processStatus,
-      stdout,
-      stderr
+      exitCode,
+      processStatus,
+      stdout: outputConfig.stripAnsi === false ? stdout : stripAnsi(stdout),
+      stderr: outputConfig.stripAnsi === false ? stderr : stripAnsi(stderr)
     };
-    if (runtime.processStatus === "canceled") return { status: "canceled", output, selectedOutlets: [] };
-    const failed = runtime.processStatus !== "completed" || (successPolicy.failOnStderr === true && stderr.length > 0);
+    if (processStatus === "canceled") return { status: "canceled", output, selectedOutlets: [] };
+    const failed = processStatus !== "completed" || (successPolicy.failOnStderr === true && output.stderr.length > 0);
     if (failed) {
-      const code = runtime.processStatus === "timed_out" ? "COMMAND_TIMEOUT" : successPolicy.failOnStderr && stderr ? "COMMAND_STDERR" : "COMMAND_EXIT_NON_ZERO";
-      return failure(code, stderr || `Command exited with ${runtime.processStatus} (${runtime.exitCode ?? "no exit code"})`, true, output);
+      const code = processStatus === "timed_out" ? "COMMAND_TIMEOUT" : successPolicy.failOnStderr && output.stderr ? "COMMAND_STDERR" : "COMMAND_EXIT_NON_ZERO";
+      return failure(code, output.stderr || `Command exited with ${processStatus} (${exitCode ?? "no exit code"})`, true, output);
     }
     return { status: "succeeded", output, selectedOutlets: ["success"] };
   }
@@ -129,4 +182,13 @@ function failure(code: string, message: string, retryable: boolean, output: Shel
 
 function emptyOutput(): ShellOutput { return { exitCode: null, processStatus: "failed", stdout: "", stderr: "" }; }
 function stripAnsi(value: string) { return value.replace(/[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d\/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g, ""); }
+function appendOutput(current: string, next: string, maxBytes: number) {
+  const combined = current + next;
+  const buffer = Buffer.from(combined, "utf8");
+  if (buffer.length <= maxBytes) return combined;
+  const marker = Buffer.from("\n[output truncated]\n", "utf8");
+  const available = Math.max(0, maxBytes - marker.length);
+  const tail = buffer.subarray(buffer.length - available).toString("utf8").replace(/^\uFFFD+/, "");
+  return `${tail}${marker.toString("utf8")}`;
+}
 function isDestructiveCommand(command: string) { return [/\brm\s+(-[a-zA-Z]*r|-[a-zA-Z]*f)/i, /\bgit\s+reset\s+--hard\b/i, /\bgit\s+clean\b.*-[a-zA-Z]*f/i, /\bgit\s+push\b/i, /\bnpm\s+publish\b/i].some((pattern) => pattern.test(command)); }

@@ -42,19 +42,52 @@ describe("ShellNodeExecutor", () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ shell: "git-bash" }));
   });
 
-  it("runs interactive command lines through the platform shell", async () => {
-    const run = vi.fn(async () => ({ sessionId: "shell", exitCode: 0, processStatus: "completed" as const, stdout: "hello", stderr: "" }));
+  it("runs the configured command before an interactive command line", async () => {
+    const run = vi.fn()
+      .mockResolvedValueOnce({ sessionId: "configured", exitCode: 0, processStatus: "completed" as const, stdout: "configured\n", stderr: "" })
+      .mockResolvedValueOnce({ sessionId: "interactive", exitCode: 0, processStatus: "completed" as const, stdout: "interactive\n", stderr: "" });
     const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);
 
-    await executor.execute(context({ command: "node", args: ["--version"], commandLine: "printf hello | tr a-z A-Z" }));
+    const result = await executor.execute(context({ command: "node", args: ["--version"], commandLine: "printf hello | tr a-z A-Z" }));
 
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({
+    expect(run).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      command: "node",
+      args: ["--version"],
+      shell: "direct"
+    }));
+    expect(run).toHaveBeenNthCalledWith(2, expect.objectContaining({
       command: process.platform === "win32" ? expect.stringMatching(/cmd/i) : expect.stringMatching(/(bash|zsh|sh)$/),
       args: process.platform === "win32"
         ? ["/d", "/s", "/c", "printf hello | tr a-z A-Z"]
         : ["-lc", "printf hello | tr a-z A-Z"],
       shell: "direct"
     }));
+    expect(result).toMatchObject({
+      status: "succeeded",
+      output: { stdout: "configured\ninteractive\n", stderr: "" }
+    });
+  });
+
+  it("only runs the configured command when commandLine is empty", async () => {
+    const run = vi.fn(async () => ({ sessionId: "configured", exitCode: 0, processStatus: "completed" as const, stdout: "configured", stderr: "" }));
+    const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);
+
+    const result = await executor.execute(context({ command: "node", args: ["--version"], commandLine: "   " }));
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ command: "node", args: ["--version"] }));
+    expect(result.status).toBe("succeeded");
+  });
+
+  it("does not run the interactive command when the configured command fails", async () => {
+    const run = vi.fn()
+      .mockResolvedValueOnce({ sessionId: "configured", exitCode: 1, processStatus: "failed" as const, stdout: "", stderr: "failed" });
+    const executor = new ShellNodeExecutor({ run, stopExecution: vi.fn(), stopRun: vi.fn() } as ShellRunnerPort);
+
+    const result = await executor.execute(context({ command: "node", args: ["missing.js"], commandLine: "echo should-not-run" }));
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe("failed");
   });
 
   it("uses its own cwd without constraining it to the Run workspace", async () => {

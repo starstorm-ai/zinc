@@ -458,7 +458,11 @@ function App() {
 
   async function startShell(commandLine: string) {
     if (!selectedNode || selectedNode.type !== "shell") return;
-    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), commandLine });
+    const payload = buildInitialRunPayload(selectedNode);
+    const submittedCommand = commandLine.trim();
+    if (submittedCommand) payload.commandLine = submittedCommand;
+    else delete payload.commandLine;
+    await startFromNode(selectedNode, payload);
   }
 
   async function stopRun() {
@@ -1227,6 +1231,11 @@ function ShellNodeTerminal({
   const inputPacket = runGraph?.packets.find((packet) => packet.id === latestExecution?.inputPacketId);
   const resolvedInput = asRecord(inputPacket?.valueJson);
   const commandLine = String(resolvedInput.commandLine ?? "");
+  const configuredCommand = String(resolvedInput.command ?? "").trim();
+  const configuredArgs = Array.isArray(resolvedInput.args)
+    ? resolvedInput.args.filter((value): value is string => typeof value === "string")
+    : [];
+  const configuredCommandLine = [configuredCommand, ...configuredArgs].filter(Boolean).join(" ");
   const configuredCwd = literalBindingValue(node, "/cwd");
   const cwd = typeof resolvedInput.cwd === "string" && resolvedInput.cwd.trim()
     ? resolvedInput.cwd.trim()
@@ -1236,13 +1245,14 @@ function ShellNodeTerminal({
   const prompt = `${cwd} %`;
   const submit = () => {
     const next = command.trim();
-    if (!next || active) return;
+    if (active) return;
     setCommand("");
     void onSend(next);
   };
   return (
     <div className="shellTerminal">
       <div className="terminalViewport" role="log" aria-live="polite" onClick={() => commandInputRef.current?.focus()}>
+        {configuredCommandLine && <div className="terminalCommand"><span>{prompt}</span> {configuredCommandLine}</div>}
         {commandLine && <div className="terminalCommand"><span>{prompt}</span> {commandLine}</div>}
         {transcript.length > 0 && (
           <div className="terminalOutput">
