@@ -1,4 +1,6 @@
-# Electron Forge packaging
+# Desktop 打包与发布
+
+> 状态：当前实现与发布约束。架构边界见 [desktop.md](../architecture/desktop.md)。`forge.config.cjs` 是打包行为的唯一事实来源，本文说明如何使用和验证它。
 
 Any Harness uses Electron Forge for the complete desktop build pipeline:
 
@@ -38,6 +40,18 @@ npm run verify
 `electron-forge package` and `electron-forge make` also invoke the production
 TypeScript and Vite build through Forge's `generateAssets` lifecycle hook.
 This prevents stale `dist/` files from being packaged.
+
+打包前建议先运行默认回归：
+
+```sh
+npm run verify
+```
+
+真实 Codex E2E 是 opt-in 测试，需要本机 CLI 与认证，不属于可重复的默认打包门禁：
+
+```sh
+npm run test:e2e:codex
+```
 
 ## Local macOS commands
 
@@ -128,9 +142,32 @@ and the MSI. Keep certificates and passwords outside the repository.
 - `forge.config.cjs` is the single source of packaging configuration.
 - Runtime dependencies stay in `dependencies`; build and renderer-only
   dependencies stay in `devDependencies` so Forge can prune them.
+- npm workspace packages are development-time symlinks. Forge's
+  `packageAfterPrune` hook replaces `node_modules/@any-harness/*` symlinks with
+  each runtime package's `package.json` and built `dist/`, so the ASAR never
+  depends on `packages/oss/*` paths that are excluded from the bundle.
+- The runtime workspace allowlist currently contains `core`, `node-schema`,
+  `workflow`, `execution-engine`, `sdk`, and `platform-node`. Adding a runtime
+  package requires updating this allowlist and the packaged-app smoke test in
+  the same change.
+- `packages/pro`, `packages/oss` source trees, CLI/MCP placeholder apps, tests,
+  source maps and repository documentation are excluded from the desktop ASAR.
 - The app is stored in ASAR and uses embedded ASAR integrity validation.
 - The SQL.js WASM asset is copied to Electron's resources directory and loaded
   via `process.resourcesPath` in packaged builds.
 - Application data is stored in Electron's user-data directory; packaged
   workflow runs default to the user's Documents directory rather than the
   application bundle.
+
+## Packaged-app verification
+
+不要只验证 `npm run build`。至少检查：
+
+1. `app.asar` 中存在 `apps/desktop/dist` 和六个 materialized runtime packages。
+2. `node_modules/@any-harness/*` 不是指向仓库 `packages/oss/*` 的 symlink。
+3. SQL.js WASM 位于 Electron resources，并可被 packaged main process 加载。
+4. 应用可启动、创建简单 Workflow，并从 Agent 或 Shell 节点发起一次执行。
+5. macOS ad-hoc/trusted signature 或 Windows Authenticode verification 成功。
+
+若出现 `ENOENT, packages/oss/... not found in app.asar`，说明 workspace package
+没有在 `packageAfterPrune` 中物化，或 runtime allowlist 与实际依赖已漂移；不要通过把整个源码 workspace 塞进 ASAR 来规避。

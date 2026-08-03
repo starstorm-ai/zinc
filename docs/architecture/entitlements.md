@@ -222,9 +222,9 @@ Development bypass 必须：
 - Source map 策略由商业发布决定，但不得暴露签名测试秘密。
 - License 内容不进入应用日志和遥测默认字段。
 
-## 16. 当前代码迁移
+## 16. 当前实现
 
-当前项目尚无正式 entitlement 实现。本包从零建立。
+`packages/pro/entitlements` 当前只导出 `implemented: false` Placeholder，正式实现从零建立。
 
 当前 Agent Profile、Workflow Node Config 中不得新增 `isPro` 字段。Pro 是否注册由 Composition Root 和 EntitlementProvider 决定。
 
@@ -237,7 +237,7 @@ Development bypass 必须：
 - License/Token 不出现在 Workflow、Run Event 和普通日志。
 - Production build 无测试 bypass。
 
-## 18. 重构/实现顺序
+## 18. 实现顺序
 
 1. 确认商业 Feature 和 Capability 映射。
 2. 定义 License schema 和签名算法。

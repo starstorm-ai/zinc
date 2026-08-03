@@ -213,7 +213,8 @@ interface WorkspaceProvider {
 }
 ```
 
-当前 GitService 的 worktree/checkpoint 能力可在 Port 稳定后成为 platform-node 的实现；Pro 只使用接口。
+旧 GitService 已删除，不再作为迁移来源。Port 稳定后，可由 `platform-node`
+提供新的 Git worktree/checkpoint Adapter；Pro 只依赖公开 `WorkspaceProvider` 接口。
 
 ## 15. Scheduling 和 Quota
 
@@ -237,15 +238,9 @@ SchedulingPolicy 必须基于显式输入：
 - 新 Run/Resume/Pro Command 是否允许由产品策略决定。
 - Entitlement 变化以公共 capability change 事件通知 SDK。
 
-## 17. 当前代码迁移
+## 17. 当前实现
 
-可评估迁入：
-
-- `RunService.executeParallel()`。
-- `RunService.executeJoin()`。
-- `RunService.executeLoop()`。
-- Approval waiting/resolution 高级策略。
-- `GitService` 的 worktree/checkpoint/merge 相关高级能力，通过 WorkspaceProvider 使用。
+`packages/pro/execution-engine-pro` 当前只导出 `implemented: false` Placeholder。旧高级控制流实现已经删除，不作为可迁移代码来源；Parallel/Join、Loop、Approval、WorkspaceProvider 和 durable recovery 必须基于公开 SPI 重新实现。
 
 基础 Token/Packet/Scope 模型和通用 Handler SPI 必须留在 OSS Engine。
 
@@ -282,7 +277,7 @@ SchedulingPolicy 必须基于显式输入：
 - 平台资源都通过 Ports 注入。
 - Pro 版本不兼容时 Harness 构建阶段失败。
 
-## 21. 重构顺序
+## 21. 实现顺序
 
 1. 稳定 OSS ExecutionExtension/Handler/Recovery SPI。
 2. 建立私有包和 peer compatibility CI。

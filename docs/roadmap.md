@@ -1,8 +1,8 @@
-# Refactor 后续事项
+# Any Harness Roadmap
 
 日期：2026-08-03
 
-状态：迁移基线后的唯一待办清单。
+状态：当前唯一待办与目标能力清单。
 
 ## 1. 当前基线
 
@@ -16,6 +16,8 @@
 - Execution Aggregate、`TransitionPlan`、乐观 revision 和 Memory/SQLite Store。
 - Agent、Shell、Codex App Server、Runtime MCP、Node VM 表达式执行和 SQLite 持久化。
 - 新 `.workflow.json` 项目文件，不读取或迁移旧存储格式。
+- 同一 Execution Run 的 mutation 单写队列与 revision 冲突保护。
+- 81 个默认自动化测试、真实 Codex opt-in E2E 和 Electron package smoke 验证。
 
 以下事项没有用旧兼容层占位；未实现能力必须显式失败或保持空包。
 

@@ -2,7 +2,7 @@
 
 日期：2026-08-03
 
-状态：目标设计，尚未实现。
+状态：可构建 Placeholder；命令处理尚未实现。
 
 ## 1. 定位
 
@@ -264,18 +264,11 @@ Agent 想调用功能     → 使用 MCP Server
 - OSS 安装包 dependency audit。
 - CLI 启动 MCP Server 的 stdio smoke test。
 
-## 15. 当前代码迁移
+## 15. 当前实现
 
-当前仓库没有 CLI。迁移时不从 `src/main` 复制领域 Service，而是：
+`apps/cli` 已有 package、exports 和 `bin` Placeholder。执行时向 stderr 明确报告未实现并返回 code `2`。后续实现必须调用 `HarnessClient`/`createNodeHarness()`，不得复制领域 Service。
 
-1. 先建立 `sdk` 的 `HarnessClient`。
-2. 由 `platform-node` 提供 `createNodeHarness()`。
-3. CLI 只实现参数、输出和生命周期。
-4. 复用 `@any-harness/testing` fixture 验证与 Desktop 行为一致。
-
-`src/main/runs`、`src/main/workflows`、`src/main/nodes` 中的逻辑必须先迁往相应 library，不能以 CLI helper 名义保留第二份实现。
-
-## 16. 重构顺序
+## 16. 实现顺序
 
 1. 固化 SDK API 和错误模型。
 2. 创建 CLI skeleton、配置和输出协议。

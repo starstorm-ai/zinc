@@ -2,7 +2,7 @@
 
 日期：2026-08-03
 
-状态：目标设计，尚未实现。
+状态：可构建 Placeholder；Tools、Resources 和 transport 尚未实现。
 
 ## 1. 定位
 
@@ -14,7 +14,7 @@
 apps/mcp-server
   → Agent 作为外部调用者创建、修改、校验和运行 Workflow
 
-platform-node/agent/result-channel/runtime-mcp
+packages/oss/platform-node/src/agent/runtime-mcp
   → 正在执行的 Agent Node 向所属 Execution 提交结构化结果
 ```
 
@@ -280,7 +280,7 @@ Transport 只负责连接和身份上下文，不改变 Tool 业务语义。
 
 | 维度 | Authoring/Execution MCP | Runtime MCP Result Channel |
 |---|---|---|
-| 所在位置 | `apps/mcp-server` | `platform-node/agent` |
+| 所在位置 | `apps/mcp-server` | `packages/oss/platform-node/src/agent/runtime-mcp` |
 | 调用者 | 外部 Agent/开发工具 | 某次执行中的 Agent Node |
 | 生命周期 | App/Server Session | Execution/Node Attempt |
 | 权限 | Workspace + Caller | 单次 capability token |
@@ -314,18 +314,18 @@ Transport 只负责连接和身份上下文，不改变 Tool 业务语义。
 - OSS Harness 与带 Pro Extension Harness 运行同一基础 contract suite。
 - 验证 Authoring MCP 无法访问 Runtime MCP result Tool。
 
-## 16. 当前代码迁移
+## 16. 当前实现
 
-当前仓库的 `src/main/agents/runtime-mcp/*` 不迁入本包；它属于 execution-scoped Result Channel，迁到 `platform-node`。
+`apps/mcp-server` 当前只导出 `implemented: false` Placeholder。执行期 Runtime MCP 已位于 `packages/oss/platform-node/src/agent/runtime-mcp`，不得移动或复用为本应用。
 
-本包是新增 Adapter，实施时：
+实施时：
 
 1. 从 `sdk/api` 使用公开 DTO 和 `HarnessClient`。
-2. 不 import `src/main/workflows`、`src/main/runs` 或具体 Store。
+2. 不 import 领域包内部路径或具体 Store。
 3. 复用 `node-schema` 经 SDK 暴露的节点目录和 JSON Schema。
 4. 将 Desktop/CLI/Standalone 需要的 Server 创建逻辑保持为纯 Factory。
 
-## 17. 重构顺序
+## 17. 实现顺序
 
 1. 固化 SDK API、CallerContext、错误和 Event DTO。
 2. 建立 Server Factory 与 Fake HarnessClient contract tests。
@@ -345,4 +345,3 @@ Transport 只负责连接和身份上下文，不改变 Tool 业务语义。
 - OSS 与 Pro 能力通过 capability 统一发现和授权。
 - Authoring MCP 与 Runtime MCP 在包、Tool、Token 和生命周期上完全隔离。
 - stdio stdout 无非协议内容，HTTP 请求具有身份、限额和清理机制。
-

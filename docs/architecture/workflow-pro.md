@@ -191,17 +191,9 @@ Pass 必须纯、确定、可 Golden Snapshot。重复或循环排序依赖在 H
 - 没有 Pro 的 OSS Consumer 不得丢弃未知 Pro 数据。
 - Downgrade 不能静默展开或删除 Pro Feature；返回明确 diagnostics。
 
-## 14. 当前代码迁移
+## 14. 当前实现
 
-可评估迁入的高级逻辑：
-
-- `workflow-validator.ts` 中 Parallel/Join/Loop control region 验证。
-- 与高级节点相关的 Compiler validation。
-- 后续新增 Subflow、Template、Policy。
-
-公开节点 Schema 和基础结构校验仍保留在 node-schema/workflow。
-
-如果当前 Parallel/Join/Loop 代码计划闭源，必须在首次公共仓库发布前迁出。
+`packages/pro/workflow-pro` 当前只导出 `implemented: false` Placeholder。公开高级 Node Schema 和基础结构校验保留在 OSS；本包尚未注册任何 compiler/validation 行为。
 
 ## 15. 测试
 
@@ -232,7 +224,7 @@ Pass 必须纯、确定、可 Golden Snapshot。重复或循环排序依赖在 H
 - Capability 缺失在 Publish/Start 前明确失败。
 - Pro 包可以替换版本而不修改 OSS 源码。
 
-## 18. 重构顺序
+## 18. 实现顺序
 
 1. OSS WorkflowExtension/Capability SPI 稳定。
 2. 建立私有包和 peer compatibility tests。
