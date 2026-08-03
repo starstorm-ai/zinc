@@ -1,0 +1,10 @@
+{
+  "name": "@any-harness/workflow-pro",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "peerDependencies": { "@any-harness/core": "0.1.0", "@any-harness/node-schema": "0.1.0", "@any-harness/workflow": "0.1.0", "@any-harness/entitlements": "0.1.0" }
+}

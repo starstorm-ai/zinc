@@ -1,0 +1,18 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/oss/core" },
+    { "path": "packages/oss/node-schema" },
+    { "path": "packages/oss/workflow" },
+    { "path": "packages/oss/execution-engine" },
+    { "path": "packages/oss/sdk" },
+    { "path": "packages/oss/platform-node" },
+    { "path": "packages/oss/testing" },
+    { "path": "packages/pro/entitlements" },
+    { "path": "packages/pro/workflow-pro" },
+    { "path": "packages/pro/execution-engine-pro" },
+    { "path": "apps/desktop" },
+    { "path": "apps/cli" },
+    { "path": "apps/mcp-server" }
+  ]
+}

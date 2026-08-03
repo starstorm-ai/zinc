@@ -1,21 +1,24 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "useDefineForClassFields": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2022"],
-    "allowJs": false,
-    "skipLibCheck": true,
-    "esModuleInterop": true,
-    "allowSyntheticDefaultImports": true,
-    "strict": true,
-    "forceConsistentCasingInFileNames": true,
-    "module": "CommonJS",
-    "moduleResolution": "Node",
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": false,
+    "noEmit": true,
     "jsx": "react-jsx",
-    "outDir": "dist"
+    "baseUrl": ".",
+    "paths": {
+      "@any-harness/core": ["packages/oss/core/src/index.ts"],
+      "@any-harness/core/*": ["packages/oss/core/src/*"],
+      "@any-harness/node-schema": ["packages/oss/node-schema/src/index.ts"],
+      "@any-harness/node-schema/*": ["packages/oss/node-schema/src/*"],
+      "@any-harness/workflow": ["packages/oss/workflow/src/index.ts"],
+      "@any-harness/workflow/*": ["packages/oss/workflow/src/*"],
+      "@any-harness/execution-engine": ["packages/oss/execution-engine/src/index.ts"],
+      "@any-harness/execution-engine/*": ["packages/oss/execution-engine/src/*"],
+      "@any-harness/sdk": ["packages/oss/sdk/src/index.ts"],
+      "@any-harness/sdk/*": ["packages/oss/sdk/src/*"],
+      "@any-harness/platform-node": ["packages/oss/platform-node/src/index.ts"],
+      "@any-harness/platform-node/*": ["packages/oss/platform-node/src/*"],
+      "@any-harness/testing": ["packages/oss/testing/src/index.ts"]
+    }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx", "vite.config.ts", "vitest.config.ts"]
 }

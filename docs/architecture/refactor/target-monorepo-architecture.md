@@ -2,11 +2,11 @@
 
 日期：2026-08-03
 
-状态：**目标设计，尚未实现**。
+状态：**Monorepo 迁移基线已实现；未完成设计见 [`todo.md`](./todo.md)**。
 
-本文描述 Any Harness 从当前单应用代码库演进为“开源内核 + 闭源 Pro 扩展 + 多宿主入口”的目标 Monorepo 结构。本文不是当前实现说明，不代表文中的目录、包名或接口已经存在。
+本文描述 Any Harness 从单应用代码库演进为“开源内核 + 闭源 Pro 扩展 + 多宿主入口”的目标 Monorepo 结构。包目录和基础运行链路已经按本文落盘；更深入的 SPI、Pro 和多宿主能力以 [`todo.md`](./todo.md) 为准。
 
-当前实现仍以以下文档和 `src/` 代码为准：
+以下旧专题文档仍可作为业务语义背景，但不再代表代码目录：
 
 - [`workflow-dataflow.md`](../workflow-dataflow.md)：当前 Workflow `0.3` 与运行时设计。
 - [`agent-runtime-service.md`](../agent-runtime-service.md)：当前 Agent Runtime 与 Codex Connector。

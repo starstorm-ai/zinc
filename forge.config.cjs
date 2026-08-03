@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process");
+const fs = require("node:fs/promises");
 const path = require("node:path");
 const { FusesPlugin } = require("@electron-forge/plugin-fuses");
 const { FuseV1Options, FuseVersion } = require("@electron/fuses");
@@ -9,6 +10,14 @@ const appId = "com.anyharness.desktop";
 const projectRoot = __dirname;
 const iconBasePath = path.join(projectRoot, "build", "icon");
 const sqlJsWasmPath = path.join(projectRoot, "node_modules", "sql.js", "dist", "sql-wasm.wasm");
+const runtimeWorkspacePackages = [
+  "core",
+  "node-schema",
+  "workflow",
+  "execution-engine",
+  "sdk",
+  "platform-node"
+];
 
 const notarizationCredentials = [
   process.env.APPLE_ID,
@@ -40,9 +49,13 @@ module.exports = {
     extraResource: [sqlJsWasmPath],
     ignore: [
       /^\/(?:\.github|\.harness|build|coverage|docs|scripts|src)(?:\/|$)/,
+      /^\/packages\/pro(?:\/|$)/,
+      /^\/packages\/oss(?:\/|$)/,
+      /^\/apps\/(?:cli|mcp-server)(?:\/|$)/,
+      /^\/apps\/desktop\/(?:src|tsconfig\.json)(?:\/|$)/,
       /^\/\.env(?:\.|$)/,
       /^\/\.(?:gitignore|workflow\.json)$/,
-      /^\/(?:forge\.config\.cjs|tsconfig(?:\.[^/]+)?\.json|vite\.config\.ts|vitest\.config\.ts|\.nvmrc)$/,
+      /^\/(?:forge\.config\.cjs|tsconfig(?:\.[^/]+)?\.json|vite\.config\.ts|vitest(?:\.[^/]+)?\.config\.ts|\.nvmrc)$/,
       /^\/dist\/.*\.(?:map|test\.js|test\.d\.ts)$/,
       /^\/node_modules\/\.(?:package-lock\.json|vite)(?:\/|$)/,
       /^\/node_modules\/sql\.js\/dist\/.*\.wasm$/
@@ -123,6 +136,9 @@ module.exports = {
       buildPromise ??= runNpm(["run", "build"]);
       await buildPromise;
     },
+    packageAfterPrune: async (_forgeConfig, buildPath) => {
+      await materializeRuntimeWorkspacePackages(buildPath);
+    },
     postPackage: async (_forgeConfig, packageResult) => {
       if (packageResult.platform !== "darwin" || shouldSignMac) return;
       for (const outputPath of packageResult.outputPaths) {
@@ -135,6 +151,21 @@ module.exports = {
     }
   }
 };
+
+async function materializeRuntimeWorkspacePackages(buildPath) {
+  const scopePath = path.join(buildPath, "node_modules", "@any-harness");
+  await fs.mkdir(scopePath, { recursive: true });
+  for (const packageName of runtimeWorkspacePackages) {
+    const sourcePath = path.join(projectRoot, "packages", "oss", packageName);
+    const targetPath = path.join(scopePath, packageName);
+    await fs.rm(targetPath, { recursive: true, force: true });
+    await fs.mkdir(targetPath, { recursive: true });
+    await Promise.all([
+      fs.copyFile(path.join(sourcePath, "package.json"), path.join(targetPath, "package.json")),
+      fs.cp(path.join(sourcePath, "dist"), path.join(targetPath, "dist"), { recursive: true })
+    ]);
+  }
+}
 
 function runNpm(args) {
   const command = process.platform === "win32" ? "npm.cmd" : "npm";

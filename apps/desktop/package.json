@@ -1,0 +1,8 @@
+{
+  "name": "@any-harness/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "dist/main/main.js",
+  "dependencies": { "@any-harness/node-schema": "0.1.0", "@any-harness/workflow": "0.1.0", "@any-harness/execution-engine": "0.1.0", "@any-harness/sdk": "0.1.0", "@any-harness/platform-node": "0.1.0", "zod": "^3.24.1" }
+}

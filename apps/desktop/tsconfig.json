@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "composite": true, "rootDir": "src", "outDir": "dist", "tsBuildInfoFile": "dist/.tsbuildinfo", "jsx": "react-jsx" },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"],
+  "references": [{ "path": "../../packages/oss/node-schema" }, { "path": "../../packages/oss/workflow" }, { "path": "../../packages/oss/execution-engine" }, { "path": "../../packages/oss/sdk" }, { "path": "../../packages/oss/platform-node" }]
+}

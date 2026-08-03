@@ -2,7 +2,7 @@
 
 日期：2026-08-03
 
-状态：目标设计，尚未实现。
+状态：已完成 Desktop 迁移基线；产品增强项见 [`todo.md`](./todo.md)。
 
 ## 1. 定位
 
@@ -292,4 +292,3 @@ app quit
 - OSS Desktop 构建产物不包含三个 Pro 包。
 - Electron 安全基线自动测试通过。
 - App 关闭后没有开放数据库、Agent session 或子进程。
-

@@ -1,0 +1,10 @@
+{
+  "name": "@any-harness/entitlements",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "dependencies": { "@any-harness/core": "0.1.0" }
+}

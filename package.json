@@ -3,20 +3,27 @@
   "productName": "Any Harness",
   "version": "0.1.0",
   "private": true,
-  "description": "Local multi-agent workflow orchestrator desktop prototype.",
+  "workspaces": [
+    "packages/oss/*",
+    "packages/pro/*",
+    "apps/*"
+  ],
+  "description": "Embeddable workflow and agent execution platform with a desktop host.",
   "author": "Any Harness",
   "license": "UNLICENSED",
-  "main": "dist/main/main.js",
+  "main": "apps/desktop/dist/main/main.js",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
-    "clean": "node scripts/clean.mjs dist out",
-    "clean:dist": "node scripts/clean.mjs dist",
-    "build": "npm run clean:dist && tsc -p tsconfig.main.json && vite build",
+    "dev": "npm run build:packages && concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
+    "clean": "node scripts/clean.mjs workspace-dist out",
+    "clean:dist": "node scripts/clean.mjs workspace-dist",
+    "build:packages": "tsc -b tsconfig.build.json --force",
+    "build": "npm run clean:dist && npm run build:packages && vite build",
     "start": "electron .",
     "test": "vitest run --config vitest.config.ts",
+    "test:e2e:codex": "cross-env RUN_CODEX_E2E=1 vitest run --config vitest.e2e.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "npm run typecheck && npm test && npm run build",
     "package": "electron-forge package",
@@ -32,9 +39,14 @@
     "checksums": "node scripts/checksums.mjs out/make"
   },
   "dependencies": {
+    "@any-harness/core": "0.1.0",
+    "@any-harness/execution-engine": "0.1.0",
+    "@any-harness/node-schema": "0.1.0",
+    "@any-harness/platform-node": "0.1.0",
+    "@any-harness/sdk": "0.1.0",
+    "@any-harness/workflow": "0.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "ajv": "^8.20.0",
-    "drizzle-orm": "^0.45.2",
     "sql.js": "^1.14.1",
     "zod": "^3.24.1"
   },

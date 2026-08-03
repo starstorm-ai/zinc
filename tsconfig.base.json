@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "baseUrl": ".",
+    "paths": {
+      "@any-harness/core": ["packages/oss/core/src/index.ts"],
+      "@any-harness/core/*": ["packages/oss/core/src/*"],
+      "@any-harness/node-schema": ["packages/oss/node-schema/src/index.ts"],
+      "@any-harness/node-schema/*": ["packages/oss/node-schema/src/*"],
+      "@any-harness/workflow": ["packages/oss/workflow/src/index.ts"],
+      "@any-harness/workflow/*": ["packages/oss/workflow/src/*"],
+      "@any-harness/execution-engine": ["packages/oss/execution-engine/src/index.ts"],
+      "@any-harness/execution-engine/*": ["packages/oss/execution-engine/src/*"],
+      "@any-harness/sdk": ["packages/oss/sdk/src/index.ts"],
+      "@any-harness/sdk/*": ["packages/oss/sdk/src/*"],
+      "@any-harness/platform-node": ["packages/oss/platform-node/src/index.ts"],
+      "@any-harness/platform-node/*": ["packages/oss/platform-node/src/*"],
+      "@any-harness/testing": ["packages/oss/testing/src/index.ts"]
+    }
+  }
+}
