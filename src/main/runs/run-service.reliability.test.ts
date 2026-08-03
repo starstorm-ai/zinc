@@ -37,7 +37,7 @@ describe("RunService reliability", () => {
     expect(snapshot.nodes.find((item) => item.workflowNodeId === "failure")?.status).toBe("skipped");
   });
 
-  it("recovers an interrupted execution from its immutable input packet", async () => {
+  it("cancels an interrupted execution on restart instead of replaying external work", async () => {
     const store = createMemoryStore();
     const workflows = new WorkflowService(store);
     const blocked: NodeExecutor = { nodeTypes: ["shell"], execute: () => new Promise(() => undefined) };
@@ -51,15 +51,44 @@ describe("RunService reliability", () => {
     const run = await first.createAndStart({ workflowId: workflow.id, startNodeId: "work", payload: {} });
     await waitFor(async () => (await store.load()).nodeExecutions.some((item) => item.workflowNodeId === "work" && item.status === "running"));
 
-    const recovered: NodeExecutor = { nodeTypes: ["shell"], async execute() { return passed("recovered"); } };
+    let replayed = false;
+    const recovered: NodeExecutor = { nodeTypes: ["shell"], async execute() { replayed = true; return passed("recovered"); } };
     const service = new RunService(store, workflows, new NodeExecutorRegistry([recovered]));
     await service.recoverActiveRuns();
-    await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "succeeded");
 
     const snapshot = await service.getRunGraph(run.id);
-    const attempts = snapshot.executions.filter((item) => item.workflowNodeId === "work");
-    expect(attempts).toHaveLength(2);
-    expect(snapshot.packets.find((item) => item.id === attempts[0].inputPacketId)?.valueJson).toEqual(snapshot.packets.find((item) => item.id === attempts[1].inputPacketId)?.valueJson);
+    expect(snapshot.run.status).toBe("canceled");
+    expect(snapshot.executions.filter((item) => item.workflowNodeId === "work")).toEqual([
+      expect.objectContaining({ status: "canceled", errorJson: expect.objectContaining({ code: "RUN_CANCELED" }) })
+    ]);
+    expect(snapshot.events.at(-1)?.type).toBe("run.recovered.canceled");
+    expect(replayed).toBe(false);
+  });
+
+  it("cancels a waiting workflow and makes repeated cancellation idempotent", async () => {
+    const store = createMemoryStore();
+    const workflows = new WorkflowService(store);
+    const waiting: NodeExecutor = {
+      nodeTypes: ["shell"],
+      async execute() { return { status: "waiting", reason: "blocked", selectedOutlets: [] }; }
+    };
+    const cancelRun = async () => undefined;
+    const executor = { ...waiting, cancelRun };
+    const service = new RunService(store, workflows, new NodeExecutorRegistry([executor]));
+    const workflow = await workflows.createDraft({ graph: workflowGraph({ nodes: [{ id: "work", type: "shell" }], edges: [] }) });
+    await workflows.publish(workflow.id);
+    const run = await service.createAndStart({ workflowId: workflow.id, startNodeId: "work", payload: {} });
+    await waitFor(async () => (await store.load()).runs.find((item) => item.id === run.id)?.status === "waiting");
+
+    await service.cancelRun(run.id, "test stop");
+    await service.cancelRun(run.id, "test stop again");
+
+    const snapshot = await service.getRunGraph(run.id);
+    expect(snapshot.run.status).toBe("canceled");
+    expect(snapshot.executions.at(-1)?.status).toBe("canceled");
+    expect(snapshot.nodes.find((node) => node.workflowNodeId === "work")?.status).toBe("canceled");
+    expect(snapshot.scopes.every((scope) => scope.status === "canceled")).toBe(true);
+    expect(snapshot.events.filter((event) => event.type === "run.canceled")).toHaveLength(1);
   });
 
   it("marks nodes that never ran as skipped after an unhandled failure", async () => {

@@ -285,7 +285,14 @@ export class JsonStore {
     if (!this.db) return;
     const filePath = this.getFilePath();
     await fsp.mkdir(path.dirname(filePath), { recursive: true });
-    await fsp.writeFile(filePath, Buffer.from(this.db.export()));
+    const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now().toString(36)}`;
+    await fsp.writeFile(temporaryPath, Buffer.from(this.db.export()));
+    try {
+      await fsp.rename(temporaryPath, filePath);
+    } catch (error) {
+      await fsp.unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
   }
 
   private async ensureDb() {

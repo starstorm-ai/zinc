@@ -31,6 +31,10 @@ export class ShellRunnerService {
     await this.stopSessions((session) => session.runId === runId, reason);
   }
 
+  async close(reason = "Shell runtime is closing") {
+    await this.stopSessions(() => true, reason);
+  }
+
   private async stopSessions(predicate: (session: { runId: string; nodeId: string; executionId: string }) => boolean, reason: string) {
     await Promise.all([...this.sessions.values()].filter(predicate).map(async (session) => {
       session.canceled = true;

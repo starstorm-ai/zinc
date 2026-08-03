@@ -27,9 +27,17 @@ export interface AgentTurnInput {
 
 export type AgentTurnResult = AgentRuntimeResult;
 
+interface TrackedAgentSession {
+  runId: string;
+  executionId: string;
+  controller: AbortController;
+  session?: AgentServerSession;
+  cancelPromise?: Promise<void>;
+}
+
 export class AgentRuntimeService implements AgentServicePort {
   private readonly connectors = new Map<string, AgentServerConnector>();
-  private readonly activeSessions = new Map<string, { runId: string; executionId: string; session: AgentServerSession; controller: AbortController }>();
+  private readonly activeSessions = new Map<string, TrackedAgentSession>();
   private readonly requestSessions = new Map<string, string>();
   private readonly repository: AgentRuntimeRepository;
   private readonly runtimeMcp: RuntimeMcpService;
@@ -67,15 +75,17 @@ export class AgentRuntimeService implements AgentServicePort {
       controller.abort();
     }, input.timeoutSec * 1000);
 
-    await this.repository.createSession(localSessionId, input);
-    input.onEvent({
-      type: "message",
-      itemId: `input-${localSessionId}`,
-      role: "user",
-      content: input.prompt,
-      ts: nowIso()
-    });
+    const tracked: TrackedAgentSession = { runId: input.runId, executionId: input.executionId, controller };
+    this.activeSessions.set(localSessionId, tracked);
     try {
+      await this.repository.createSession(localSessionId, input);
+      input.onEvent({
+        type: "message",
+        itemId: `input-${localSessionId}`,
+        role: "user",
+        content: input.prompt,
+        ts: nowIso()
+      });
       const capabilities = await connector.capabilities(input.profile);
       if (input.skills?.length && !capabilities.supportsSkills) throw new Error(`Agent connector ${connector.kind} does not support skills.`);
       if (Object.keys(input.mcpServers ?? {}).length && !capabilities.supportsMcp) throw new Error(`Agent connector ${connector.kind} does not support MCP servers.`);
@@ -111,7 +121,11 @@ export class AgentRuntimeService implements AgentServicePort {
         env: safeEnvironment(input.profile, input.env),
         runtimeMcp: binding
       }, controller.signal);
-      this.activeSessions.set(localSessionId, { runId: input.runId, executionId: input.executionId, session, controller });
+      tracked.session = session;
+      if (controller.signal.aborted) {
+        await session.cancel("canceled during startup");
+        throw Object.assign(new Error("Agent session was canceled during startup."), { name: "AbortError" });
+      }
       await this.repository.markSessionStarted(localSessionId, session.sessionId);
 
       const eventPump = this.consumeEvents(localSessionId, input, session.events);
@@ -155,14 +169,14 @@ export class AgentRuntimeService implements AgentServicePort {
 
   async sendInput(sessionId: string, content: string) {
     const active = this.activeSessions.get(sessionId);
-    if (!active) throw new Error(`Active agent session not found: ${sessionId}`);
+    if (!active?.session) throw new Error(`Active agent session not found: ${sessionId}`);
     await active.session.sendInput(content);
   }
 
   async resolveRequest(requestId: string, response: unknown) {
     const localSessionId = this.requestSessions.get(requestId);
     const active = localSessionId ? this.activeSessions.get(localSessionId) : undefined;
-    if (!localSessionId || !active) throw new Error(`Pending agent server request not found: ${requestId}`);
+    if (!localSessionId || !active?.session) throw new Error(`Pending agent server request not found: ${requestId}`);
     try {
       await active.session.resolveRequest(requestId, response);
       await this.repository.resolveServerRequest(requestId, response);
@@ -177,25 +191,34 @@ export class AgentRuntimeService implements AgentServicePort {
   async stopRun(runId: string, reason = "canceled") {
     await Promise.all([...this.activeSessions.entries()]
       .filter(([, active]) => active.runId === runId)
-      .map(async ([sessionId, active]) => {
-        active.controller.abort();
-        await active.session.cancel(reason);
-        await this.repository.markSessionEnded(sessionId, "canceled", { processStatus: "canceled", outputText: "", metadata: { reason } });
-      }));
+      .map(([sessionId, active]) => this.cancelTrackedSession(sessionId, active, reason)));
   }
 
   async stopExecution(executionId: string, reason = "canceled") {
     await Promise.all([...this.activeSessions.entries()]
       .filter(([, active]) => active.executionId === executionId)
-      .map(async ([sessionId, active]) => {
-        active.controller.abort();
-        await active.session.cancel(reason);
-        await this.repository.markSessionEnded(sessionId, "canceled", { processStatus: "canceled", outputText: "", metadata: { reason } });
-      }));
+      .map(([sessionId, active]) => this.cancelTrackedSession(sessionId, active, reason)));
   }
 
-  close() {
-    return this.runtimeMcp.close();
+  async close(reason = "Agent runtime is closing") {
+    await Promise.allSettled([...this.activeSessions.entries()].map(([sessionId, active]) =>
+      this.cancelTrackedSession(sessionId, active, reason)
+    ));
+    await this.runtimeMcp.close();
+  }
+
+  private cancelTrackedSession(sessionId: string, active: TrackedAgentSession, reason: string) {
+    if (active.cancelPromise) return active.cancelPromise;
+    active.cancelPromise = (async () => {
+      active.controller.abort();
+      await active.session?.cancel(reason);
+      await this.repository.markSessionEnded(sessionId, "canceled", {
+        processStatus: "canceled",
+        outputText: "",
+        metadata: { reason }
+      });
+    })();
+    return active.cancelPromise;
   }
 
   private connectorFor(profile: AgentProfile) {

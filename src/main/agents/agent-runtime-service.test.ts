@@ -7,6 +7,7 @@ import { FakeAgentServerConnector } from "./connectors/fake/connector";
 import { MockCodexTransport } from "./testing/mock-codex-transport";
 import { AgentResultRepository } from "./runtime-mcp/result-repository";
 import { RuntimeMcpService } from "./runtime-mcp/runtime-mcp-service";
+import type { AgentServerConnector } from "./core/connector";
 
 describe("AgentRuntimeService", () => {
   it("persists canonical events emitted by the fake connector", async () => {
@@ -168,6 +169,48 @@ describe("AgentRuntimeService", () => {
 
     expect(transport.sent).toContainEqual({ id: 91, result: { action: "accept", content: null, _meta: null } });
     expect((await store.load()).agentServerRequests).toHaveLength(0);
+  });
+
+  it("cancels a run while its connector session is still starting", async () => {
+    const startingProfile: AgentProfile = { ...fakeProfile, id: "starting", runtimeKind: "starting" };
+    const connector: AgentServerConnector = {
+      kind: "starting",
+      label: "Starting connector",
+      async healthCheck() { return { ok: true }; },
+      async capabilities() {
+        return {
+          modes: ["oneshot"], supportsCancel: true, supportsSkills: false, supportsMcp: false,
+          supportsServerRequests: false, supportsRuntimeMcpBinding: false, protocol: "test"
+        };
+      },
+      async startSession(_input, signal) {
+        if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
+        });
+      }
+    };
+    const store = createMemoryStore([startingProfile]);
+    const service = createService(store, [connector]);
+    const turn = service.runTurn({
+      runId: "run_starting",
+      nodeId: "plan",
+      executionId: "nex_starting",
+      attempt: 1,
+      profile: startingProfile,
+      prompt: "Plan work",
+      cwd: "/workspace/project",
+      timeoutSec: 5,
+      resultContract: resultContract("disabled"),
+      onEvent: () => undefined
+    });
+    await waitFor(async () => (await store.load()).agentSessions[0]);
+
+    await service.stopRun("run_starting", "user stopped");
+
+    await expect(turn).resolves.toMatchObject({ processStatus: "canceled" });
+    expect((await store.load()).agentSessions[0]).toMatchObject({ status: "canceled", metadataJson: { reason: "user stopped" } });
+    await service.close();
   });
 });
 

@@ -16,6 +16,9 @@ import { ProjectWorkspaceService } from "./projects/project-workspace-service";
 
 let mainWindow: BrowserWindow | undefined;
 let directoryDialogRequest: Promise<string | undefined> | undefined;
+let servicesReady: Promise<void> | undefined;
+let shutdownStarted = false;
+let shutdownComplete = false;
 const smokeTest = process.env.ANY_HARNESS_SMOKE_TEST === "1";
 const rendererEntryPath = path.join(__dirname, "../renderer/index.html");
 
@@ -62,9 +65,12 @@ const workflowEdgeDraftSchema = z.object({
 const workflowEdgePatchSchema = workflowEdgeDraftSchema.partial();
 
 async function createWindow() {
-  await workflowService.ensureSeed();
-  await projectService.initialize(defaultWorkspaceRoot());
-  await runService.recoverActiveRuns();
+  await initializeServices();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
   mainWindow = new BrowserWindow({
     show: false,
     width: 1440,
@@ -81,6 +87,9 @@ async function createWindow() {
     }
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.once("closed", () => {
+    mainWindow = undefined;
+  });
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isTrustedRendererUrl(url)) event.preventDefault();
   });
@@ -96,6 +105,15 @@ async function createWindow() {
     console.log(`ANY_HARNESS_SMOKE_TEST_OK ${process.platform} ${process.arch}`);
     app.quit();
   }
+}
+
+function initializeServices() {
+  servicesReady ??= (async () => {
+    await workflowService.ensureSeed();
+    await projectService.initialize(defaultWorkspaceRoot());
+    await runService.recoverActiveRuns();
+  })();
+  return servicesReady;
 }
 
 app.enableSandbox();
@@ -131,8 +149,21 @@ app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) void createWindow();
 });
 
-app.on("before-quit", () => {
-  void agentService.close();
+app.on("before-quit", (event) => {
+  if (shutdownComplete) return;
+  event.preventDefault();
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  void (async () => {
+    await Promise.allSettled([runService.shutdown("Application is quitting")]);
+    await Promise.allSettled([
+      agentService.close("Application is quitting"),
+      shellService.close("Application is quitting")
+    ]);
+  })().finally(() => {
+    shutdownComplete = true;
+    app.quit();
+  });
 });
 
 ipcMain.handle("workflows:list", safeHandle(z.tuple([z.object({ includeArchived: z.boolean().optional() }).optional()]), ([query]) => workflowService.listWorkflows(query)));

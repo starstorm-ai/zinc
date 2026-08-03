@@ -38,7 +38,6 @@ import {
 import {
   Add20Regular,
   ArrowUp20Regular,
-  Bot24Regular,
   BranchFork20Regular,
   CheckmarkCircle20Filled,
   Delete16Regular,
@@ -175,6 +174,7 @@ function App() {
   const [agents, setAgents] = useState<AgentDetection[]>([]);
   const [interactionError, setInteractionError] = useState("");
   const [startingRun, setStartingRun] = useState(false);
+  const [stoppingRunId, setStoppingRunId] = useState("");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
     window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
@@ -205,6 +205,7 @@ function App() {
   const selectedRun = runs.find((run) => run.id === selectedRunId && run.workflowId === selectedWorkflowId);
   const visibleRunGraph = runGraph?.run.workflowId === selectedWorkflowId ? runGraph : null;
   const isRunActive = isActiveRun(selectedRun);
+  const isRunStopping = selectedRun?.status === "canceling" || Boolean(stoppingRunId && stoppingRunId === selectedRunId);
   const inspectorSelectionKey = selectedNode
     ? `node:${selectedNode.id}`
     : selectedEdge
@@ -329,14 +330,31 @@ function App() {
   }
 
   async function loadRuns() {
-    setRuns((await window.anyHarness.listRuns()) as RunRecord[]);
+    const rows = (await window.anyHarness.listRuns()) as RunRecord[];
+    setRuns(rows);
+    if (selectedRunId && !rows.some((run) => run.id === selectedRunId)) {
+      setSelectedRunId("");
+      setRunGraph((current) => current?.run.id === selectedRunId ? null : current);
+    }
+    return rows;
   }
 
   async function refreshRunState(runId: string) {
     if (!runId) return;
-    const snapshot = (await window.anyHarness.getRunGraph(runId)) as RunGraphSnapshot;
-    setRunGraph(snapshot);
-    setSelectedRunId(runId);
+    try {
+      const snapshot = (await window.anyHarness.getRunGraph(runId)) as RunGraphSnapshot;
+      setRunGraph(snapshot);
+      setSelectedRunId(runId);
+    } catch (error) {
+      const rows = (await window.anyHarness.listRuns()) as RunRecord[];
+      setRuns(rows);
+      if (!rows.some((run) => run.id === runId)) {
+        setSelectedRunId((current) => current === runId ? "" : current);
+        setRunGraph((current) => current?.run.id === runId ? null : current);
+        return;
+      }
+      setInteractionError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async function createWorkflowInProject(projectId: string) {
@@ -445,8 +463,18 @@ function App() {
 
   async function stopRun() {
     if (!selectedRunId) return;
-    await window.anyHarness.cancelRun({ runId: selectedRunId, reason: "Stopped from node interaction" });
-    await refreshRunState(selectedRunId);
+    const runId = selectedRunId;
+    try {
+      setStoppingRunId(runId);
+      setInteractionError("");
+      await window.anyHarness.cancelRun({ runId, reason: "Stopped from node interaction" });
+      const rows = await loadRuns();
+      if (rows.some((run) => run.id === runId)) await refreshRunState(runId);
+    } catch (error) {
+      setInteractionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setStoppingRunId((current) => current === runId ? "" : current);
+    }
   }
 
   function availableCardAgentPanelMaxHeight() {
@@ -855,11 +883,11 @@ function App() {
               selectedNode={selectedNode}
               runGraph={visibleRunGraph}
               active={isRunActive || startingRun}
+              stopping={isRunStopping}
               error={interactionError}
               onAgentSend={startAgent}
               onShellSend={startShell}
               onStop={stopRun}
-              embedded
             />
           </div>
         </section>
@@ -902,11 +930,11 @@ function App() {
               selectedNode={selectedNode}
               runGraph={visibleRunGraph}
               active={isRunActive || startingRun}
+              stopping={isRunStopping}
               error={interactionError}
               onAgentSend={startAgent}
               onShellSend={startShell}
               onStop={stopRun}
-              embedded
             />
           </div>
         </section>
@@ -1040,35 +1068,34 @@ function NodeInteractionPanel({
   selectedNode,
   runGraph,
   active,
+  stopping,
   error,
   onAgentSend,
   onShellSend,
-  onStop,
-  embedded = false
+  onStop
 }: {
   selectedNode?: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
   active: boolean;
+  stopping: boolean;
   error: string;
   onAgentSend: (prompt: string) => Promise<void>;
   onShellSend: (commandLine: string) => Promise<void>;
   onStop: () => Promise<void>;
-  embedded?: boolean;
 }) {
   const runNode = selectedNode ? runGraph?.nodes.find((node) => node.workflowNodeId === selectedNode.id) : undefined;
 
   return (
-    <section className={`nodeInteraction ${embedded ? "embeddedInteraction" : ""}`} aria-label="Node interaction">
+    <section className="nodeInteraction" aria-label="Node interaction">
       {selectedNode?.type === "agent" ? (
         <AgentNodeChat
           node={selectedNode}
           runGraph={runGraph}
-          runNodeStatus={runNode?.status}
           active={active}
+          stopping={stopping}
           error={error}
           onSend={onAgentSend}
           onStop={onStop}
-          embedded={embedded}
         />
       ) : selectedNode?.type === "shell" ? (
         <ShellNodeTerminal
@@ -1076,10 +1103,10 @@ function NodeInteractionPanel({
           runGraph={runGraph}
           runNode={runNode}
           active={active}
+          stopping={stopping}
           error={error}
           onSend={onShellSend}
           onStop={onStop}
-          embedded={embedded}
         />
       ) : (
         <div className="interactionEmpty">
@@ -1094,21 +1121,19 @@ function NodeInteractionPanel({
 function AgentNodeChat({
   node,
   runGraph,
-  runNodeStatus,
   active,
+  stopping,
   error,
   onSend,
-  onStop,
-  embedded
+  onStop
 }: {
   node: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
-  runNodeStatus?: string;
   active: boolean;
+  stopping: boolean;
   error: string;
   onSend: (prompt: string) => Promise<void>;
   onStop: () => Promise<void>;
-  embedded: boolean;
 }) {
   const chats = useMemo(() => runGraph ? [...buildAgentInputDialogue(runGraph, node.id), ...buildAgentDialogue(runGraph.events, node.id)] : [], [runGraph, node.id]);
   const timelineItems = useMemo(() => agentDialogueToTimeline(chats), [chats]);
@@ -1121,9 +1146,6 @@ function AgentNodeChat({
   };
   return (
     <div className="agentChat">
-      {!embedded && (
-        <InteractionHeader icon={<Bot24Regular />} name={node.name} kind="Agent" status={runNodeStatus} workflowActive={active} onStop={onStop} />
-      )}
       <div className="agentMessages">
         <AgentChatTimeline
           items={timelineItems}
@@ -1147,7 +1169,7 @@ function AgentNodeChat({
             className="agentChatInput"
             aria-label={`Message ${node.name}`}
             aria-keyshortcuts="Enter"
-            placeholder={active ? "Workflow is running…" : `Message ${node.name}…`}
+            placeholder={stopping ? "Stopping workflow…" : active ? "Workflow is running…" : `Message ${node.name}…`}
             resize="none"
             disabled={active}
             value={prompt}
@@ -1159,14 +1181,15 @@ function AgentNodeChat({
               }
             }}
           />
-          <Tooltip content="Send message" relationship="label">
+          <Tooltip content={stopping ? "Stopping workflow" : active ? "Stop workflow" : "Send message"} relationship="label">
             <Button
-              appearance="primary"
-              className="agentComposerSend"
-              aria-label="Send message"
-              type="submit"
-              disabled={active || !prompt.trim()}
-              icon={runNodeStatus === "running" ? <Spinner size="tiny" /> : <ArrowUp20Regular />}
+              appearance={active ? "secondary" : "primary"}
+              className={`agentComposerSend ${active ? "agentComposerStop" : ""}`}
+              aria-label={stopping ? "Stopping workflow" : active ? "Stop workflow" : "Send message"}
+              type={active ? "button" : "submit"}
+              disabled={stopping || (!active && !prompt.trim())}
+              onClick={active ? () => void onStop() : undefined}
+              icon={stopping ? <Spinner size="tiny" /> : active ? <Stop16Regular /> : <ArrowUp20Regular />}
             />
           </Tooltip>
         </div>
@@ -1178,54 +1201,24 @@ function AgentNodeChat({
   );
 }
 
-function InteractionHeader({
-  icon,
-  name,
-  kind,
-  status,
-  workflowActive,
-  onStop
-}: {
-  icon: React.ReactNode;
-  name: string;
-  kind: "Agent" | "Shell";
-  status?: string;
-  workflowActive: boolean;
-  onStop: () => Promise<void>;
-}) {
-  const displayStatus = status ?? (workflowActive ? "starting" : "ready");
-  return (
-    <header className="interactionHeader">
-      <span className="interactionIdentity">{icon}<strong>{name}</strong></span>
-      <Badge size="small" appearance="tint" color={kind === "Agent" ? "brand" : "informative"}>{kind}</Badge>
-      <StatusBadge className="interactionStatus" status={displayStatus} />
-      {workflowActive && (
-        <Button className="interactionStop" appearance="secondary" size="small" icon={<Stop16Regular />} type="button" onClick={() => void onStop()}>
-          Stop
-        </Button>
-      )}
-    </header>
-  );
-}
-
 function ShellNodeTerminal({
   node,
   runGraph,
   runNode,
   active,
+  stopping,
   error,
   onSend,
-  onStop,
-  embedded
+  onStop
 }: {
   node: UiWorkflowGraph["nodes"][number];
   runGraph: RunGraphSnapshot | null;
   runNode?: RunGraphSnapshot["nodes"][number];
   active: boolean;
+  stopping: boolean;
   error: string;
   onSend: (commandLine: string) => Promise<void>;
   onStop: () => Promise<void>;
-  embedded: boolean;
 }) {
   const [command, setCommand] = useState("");
   const commandInputRef = useRef<HTMLInputElement>(null);
@@ -1249,9 +1242,6 @@ function ShellNodeTerminal({
   };
   return (
     <div className="shellTerminal">
-      {!embedded && (
-        <InteractionHeader icon={<WindowConsole20Regular />} name={node.name} kind="Shell" status={runNode?.status} workflowActive={active} onStop={onStop} />
-      )}
       <div className="terminalViewport" role="log" aria-live="polite" onClick={() => commandInputRef.current?.focus()}>
         {commandLine && <div className="terminalCommand"><span>{prompt}</span> {commandLine}</div>}
         {transcript.length > 0 && (
@@ -1281,6 +1271,23 @@ function ShellNodeTerminal({
               }
             }}
           />
+          {active && (
+            <Tooltip content={stopping ? "Stopping workflow" : "Stop workflow"} relationship="label">
+              <Button
+                className="terminalStop"
+                appearance="subtle"
+                size="small"
+                aria-label={stopping ? "Stopping workflow" : "Stop workflow"}
+                type="button"
+                disabled={stopping}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void onStop();
+                }}
+                icon={stopping ? <Spinner size="tiny" /> : <Stop16Regular />}
+              />
+            </Tooltip>
+          )}
         </div>
       </div>
     </div>
@@ -1682,7 +1689,7 @@ function isRunnableNode(node: UiWorkflowGraph["nodes"][number] | undefined): nod
 }
 
 function isActiveRun(run: RunRecord | undefined) {
-  return run?.status === "created" || run?.status === "preparing" || run?.status === "running" || run?.status === "waiting";
+  return run?.status === "created" || run?.status === "preparing" || run?.status === "running" || run?.status === "waiting" || run?.status === "canceling";
 }
 
 function literalBindingValue(node: UiWorkflowGraph["nodes"][number], target: string) {

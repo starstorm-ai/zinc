@@ -24,6 +24,8 @@ import { createId, nowIso } from "../util/id";
 
 const terminalRunStatuses = new Set(["succeeded", "failed", "canceled"]);
 const activeExecutionStatuses = new Set(["ready", "running", "retrying", "canceling"]);
+const cancellableExecutionStatuses = new Set(["ready", "running", "waiting", "retrying", "canceling"]);
+const recoverableRunStatuses = new Set(["created", "preparing", "running", "waiting", "canceling"]);
 
 export class RunService {
   readonly events = new EventEmitter();
@@ -94,33 +96,17 @@ export class RunService {
 
   async recoverActiveRuns() {
     const recovered = await this.store.mutate((data) => {
-      const runIds: string[] = [];
       const events: RunEvent[] = [];
-      for (const run of data.runs.filter((item) => ["preparing", "running", "waiting", "canceling"].includes(item.status))) {
-        if (run.status === "canceling") {
-          run.status = "canceled";
-          run.endedAt = nowIso();
-          events.push(appendEvent(data, run.id, undefined, "run.recovered.canceled", {}));
-          continue;
-        }
-        const workflow = requireVersion(data, run.workflowVersionId).dslJson;
-        run.status = "running";
-        for (const execution of data.nodeExecutions.filter((item) => item.runId === run.id && ["running", "canceling", "retrying"].includes(item.status))) {
-          execution.status = "failed";
-          execution.errorJson = { code: "ORCHESTRATOR_RESTARTED", message: "Execution was interrupted by application restart." };
-          execution.endedAt = nowIso();
-          const node = workflow.nodes.find((item) => item.id === execution.workflowNodeId);
-          if (!node) execution.failureDisposition = "unhandled";
-          else if (execution.attempt < (node.retry?.maxAttempts ?? 1)) createRetryExecution(data, execution, node);
-          else execution.failureDisposition = "unhandled";
-        }
-        events.push(appendEvent(data, run.id, undefined, "run.recovered", {}));
-        runIds.push(run.id);
+      for (const run of data.runs.filter((item) => recoverableRunStatuses.has(item.status))) {
+        cancelPersistedRun(data, run.id, "Application restarted before the workflow completed");
+        events.push(appendEvent(data, run.id, undefined, "run.recovered.canceled", {
+          reason: "Application restarted before the workflow completed"
+        }));
       }
-      return { runIds, events };
+      repairOrphanedRuntimeRecords(data, "Application restarted before the workflow completed");
+      return events;
     });
-    this.publishEvents(recovered.events);
-    for (const runId of recovered.runIds) this.schedulePump(runId);
+    this.publishEvents(recovered);
   }
 
   async listRuns() { return (await this.store.load()).runs; }
@@ -183,33 +169,44 @@ export class RunService {
   async resumeFromNode(runId: string, nodeId: string) { await this.restartFromNode(runId, nodeId, "run.resume_from_node.requested"); }
 
   async cancelRun(runId: string, reason = "User requested cancel") {
-    const executionIds = await this.store.mutate((data) => {
-      const run = requireRun(data, runId);
-      if (terminalRunStatuses.has(run.status)) return [] as string[];
-      run.status = "canceling";
+    const requested = await this.store.mutate((data) => {
+      const run = data.runs.find((item) => item.id === runId);
+      const events: RunEvent[] = [];
+      if (run && !terminalRunStatuses.has(run.status)) {
+        run.status = "canceling";
+        events.push(appendEvent(data, runId, undefined, "run.cancel.requested", { reason }));
+      }
       const ids: string[] = [];
-      for (const execution of data.nodeExecutions.filter((item) => item.runId === runId && activeExecutionStatuses.has(item.status))) {
+      for (const execution of data.nodeExecutions.filter((item) => item.runId === runId && cancellableExecutionStatuses.has(item.status))) {
         execution.status = "canceling";
         ids.push(execution.id);
       }
       for (const token of data.flowTokens.filter((item) => item.runId === runId && ["available", "claimed"].includes(item.status))) token.status = "canceled";
-      appendEvent(data, runId, undefined, "run.cancel.requested", { reason });
-      return ids;
+      return { executionIds: ids, events };
     });
-    await Promise.all(executionIds.map((id) => this.nodeExecutors.cancelExecution(id, reason)));
-    await this.nodeExecutors.cancelRun(runId, reason);
-    const event = await this.store.mutate((data) => {
-      const run = requireRun(data, runId);
-      for (const execution of data.nodeExecutions.filter((item) => item.runId === runId && item.status === "canceling")) {
-        execution.status = "canceled";
-        execution.endedAt = nowIso();
-        projectNode(data, execution, "canceled");
-      }
-      run.status = "canceled";
-      run.endedAt = nowIso();
-      return appendEvent(data, runId, undefined, "run.canceled", { reason });
+    this.publishEvents(requested.events);
+
+    await Promise.allSettled([
+      ...requested.executionIds.map((id) => this.nodeExecutors.cancelExecution(id, reason)),
+      this.nodeExecutors.cancelRun(runId, reason)
+    ]);
+
+    const completed = await this.store.mutate((data) => {
+      const run = data.runs.find((item) => item.id === runId);
+      const shouldPublish = Boolean(run && !terminalRunStatuses.has(run.status));
+      cancelPersistedRun(data, runId, reason);
+      return shouldPublish
+        ? appendEvent(data, runId, undefined, "run.canceled", { reason })
+        : undefined;
     });
-    this.publishEvents([event]);
+    if (completed) this.publishEvents([completed]);
+  }
+
+  async shutdown(reason = "Application is quitting") {
+    const runIds = (await this.store.load()).runs
+      .filter((run) => recoverableRunStatuses.has(run.status))
+      .map((run) => run.id);
+    await Promise.allSettled(runIds.map((runId) => this.cancelRun(runId, reason)));
   }
 
   private async startRun(runId: string) {
@@ -1065,6 +1062,53 @@ function failRunState(data: HarnessStoreShape, run: RunRecord, error: unknown) {
     node.status = "skipped";
     node.endedAt = nowIso();
   }
+}
+
+function cancelPersistedRun(data: HarnessStoreShape, runId: string, reason: string) {
+  const now = nowIso();
+  const run = data.runs.find((item) => item.id === runId);
+  if (run && !terminalRunStatuses.has(run.status)) {
+    run.status = "canceled";
+    run.endedAt = now;
+  }
+  for (const execution of data.nodeExecutions.filter((item) => item.runId === runId && !["succeeded", "failed", "skipped", "canceled"].includes(item.status))) {
+    execution.status = "canceled";
+    execution.errorJson = { code: "RUN_CANCELED", message: reason };
+    execution.endedAt = now;
+    projectNode(data, execution, "canceled", { errorJson: execution.errorJson });
+  }
+  for (const node of data.runNodes.filter((item) => item.runId === runId && !["succeeded", "failed", "skipped", "canceled"].includes(item.status))) {
+    node.status = "canceled";
+    node.endedAt = now;
+  }
+  for (const token of data.flowTokens.filter((item) => item.runId === runId && ["available", "claimed"].includes(item.status))) token.status = "canceled";
+  for (const scope of data.controlScopes.filter((item) => item.runId === runId && ["open", "closing"].includes(item.status))) {
+    scope.status = "canceled";
+    scope.endedAt = now;
+  }
+  for (const session of data.agentSessions.filter((item) => item.runId === runId && ["created", "running"].includes(item.status))) {
+    session.status = "canceled";
+    session.endedAt = now;
+    session.metadataJson = { ...(session.metadataJson ?? {}), reason };
+  }
+  for (const request of data.agentServerRequests.filter((item) => item.runId === runId && item.status === "pending")) {
+    request.status = "canceled";
+    request.errorJson = { code: "RUN_CANCELED", message: reason };
+    request.resolvedAt = now;
+  }
+  for (const binding of data.agentRuntimeBindings.filter((item) => item.runId === runId && item.status !== "closed")) {
+    binding.status = "closed";
+    binding.closedAt = now;
+  }
+}
+
+function repairOrphanedRuntimeRecords(data: HarnessStoreShape, reason: string) {
+  const runIds = new Set(data.runs.map((run) => run.id));
+  const orphanRunIds = new Set<string>();
+  for (const execution of data.nodeExecutions) if (!runIds.has(execution.runId)) orphanRunIds.add(execution.runId);
+  for (const session of data.agentSessions) if (!runIds.has(session.runId)) orphanRunIds.add(session.runId);
+  for (const binding of data.agentRuntimeBindings) if (!runIds.has(binding.runId)) orphanRunIds.add(binding.runId);
+  for (const runId of orphanRunIds) cancelPersistedRun(data, runId, reason);
 }
 
 function appendEvent(data: HarnessStoreShape, runId: string, nodeId: string | undefined, type: string, payload: unknown): RunEvent {

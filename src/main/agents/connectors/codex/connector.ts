@@ -216,6 +216,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
     signal.addEventListener("abort", abort, { once: true });
 
     try {
+      if (signal.aborted) throw Object.assign(new Error("Codex session was canceled before startup."), { name: "AbortError" });
       await client.start({ profile: input.profile, cwd: input.workspaceRoot, env: input.env });
       await client.request("initialize", {
         clientInfo: { name: "any_harness", title: "Any Harness", version: this.clientVersion },

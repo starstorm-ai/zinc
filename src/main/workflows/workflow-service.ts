@@ -237,12 +237,30 @@ export class WorkflowService {
     return this.store.mutate((data) => {
       const existed = data.workflows.some((item) => item.id === id);
       if (!existed) throw new Error(`Workflow not found: ${id}`);
+      const deletedRunIds = new Set(data.runs.filter((item) => item.workflowId === id).map((item) => item.id));
       data.workflows = data.workflows.filter((item) => item.id !== id);
       data.versions = data.versions.filter((item) => item.workflowId !== id);
       data.runs = data.runs.filter((item) => item.workflowId !== id);
-      const runIds = new Set(data.runs.map((item) => item.id));
-      data.runNodes = data.runNodes.filter((item) => runIds.has(item.runId));
-      data.events = data.events.filter((item) => runIds.has(item.runId));
+      data.runNodes = data.runNodes.filter((item) => !deletedRunIds.has(item.runId));
+      data.events = data.events.filter((item) => !deletedRunIds.has(item.runId));
+      data.nodeExecutions = data.nodeExecutions.filter((item) => !deletedRunIds.has(item.runId));
+      data.flowTokens = data.flowTokens.filter((item) => !deletedRunIds.has(item.runId));
+      data.controlScopes = data.controlScopes.filter((item) => !deletedRunIds.has(item.runId));
+      data.joinArrivals = data.joinArrivals.filter((item) => !deletedRunIds.has(item.runId));
+      data.dataPackets = data.dataPackets.filter((item) => !deletedRunIds.has(item.runId));
+      data.stateSnapshots = data.stateSnapshots.filter((item) => !deletedRunIds.has(item.runId));
+      data.stateUpdates = data.stateUpdates.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentSessions = data.agentSessions.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentMessages = data.agentMessages.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentToolCalls = data.agentToolCalls.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentMcpCalls = data.agentMcpCalls.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentProtocolEvents = data.agentProtocolEvents.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentServerRequests = data.agentServerRequests.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentRuntimeBindings = data.agentRuntimeBindings.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentResultSubmissions = data.agentResultSubmissions.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentResultMetrics = data.agentResultMetrics.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentResultIssues = data.agentResultIssues.filter((item) => !deletedRunIds.has(item.runId));
+      data.agentResultArtifacts = data.agentResultArtifacts.filter((item) => !deletedRunIds.has(item.runId));
       return { ok: true };
     });
   }
