@@ -12,6 +12,7 @@ export interface ExecutionRun {
   workflowId: string;
   workflowVersionId: string;
   startNodeId: string;
+  agentThreadId?: string;
   status: ExecutionRunStatus;
   initialInput: JsonValue;
   workspaceRoot: string;

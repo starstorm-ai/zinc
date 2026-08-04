@@ -56,7 +56,7 @@ describe("AgentNodeExecutor", () => {
       additionalProperties: false
     };
     const snapshot = {
-      run: { workspaceRoot: "/workspace" },
+      run: { workspaceRoot: "/workspace", agentThreadId: "thread-existing" },
       workflow: { settings: { defaultTimeoutMs: 60_000 } }
     } as unknown as ExecutionSnapshot;
 
@@ -80,6 +80,7 @@ describe("AgentNodeExecutor", () => {
     });
     expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({
       cwd: "/workspace/project",
+      threadId: "thread-existing",
       resultContract: expect.objectContaining({ resultSchema: node.io.outputSchema })
     }));
   });

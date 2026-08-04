@@ -9,10 +9,13 @@ import "./node-interaction-panel.css";
 export interface NodeInteractionPanelProps {
   selectedNode?: EditableWorkflowGraph["nodes"][number];
   runGraph: ExecutionSnapshot | null;
+  agentRunGraphs: ExecutionSnapshot[];
+  agentConversationLoading: boolean;
   active: boolean;
   stopping: boolean;
   error: string;
   onAgentSend: (prompt: string) => Promise<void>;
+  onAgentReset: () => void;
   onShellSend: (commandLine: string) => Promise<void>;
   onStop: () => Promise<void>;
 }
@@ -20,10 +23,13 @@ export interface NodeInteractionPanelProps {
 export function NodeInteractionPanel({
   selectedNode,
   runGraph,
+  agentRunGraphs,
+  agentConversationLoading,
   active,
   stopping,
   error,
   onAgentSend,
+  onAgentReset,
   onShellSend,
   onStop
 }: NodeInteractionPanelProps) {
@@ -36,11 +42,13 @@ export function NodeInteractionPanel({
       {selectedNode?.kind === "any-harness:agent" ? (
         <AgentNodeChat
           node={selectedNode}
-          runGraph={runGraph}
+          runGraphs={agentRunGraphs}
+          conversationLoading={agentConversationLoading}
           active={active}
           stopping={stopping}
           error={error}
           onSend={onAgentSend}
+          onResetConversation={onAgentReset}
           onStop={onStop}
         />
       ) : selectedNode?.kind === "any-harness:shell" ? (

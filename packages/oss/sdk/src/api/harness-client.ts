@@ -46,7 +46,7 @@ export interface WorkflowApi {
 }
 
 export interface ExecutionApi {
-  start(input: { workflowId: string; startNodeId: string; payload: JsonValue }): Promise<ExecutionRun>;
+  start(input: { workflowId: string; startNodeId: string; payload: JsonValue; agentThreadId?: string }): Promise<ExecutionRun>;
   get(input: { runId: string }): Promise<ExecutionSnapshot>;
   list(): Promise<ExecutionRun[]>;
   cancel(input: { runId: string; reason?: string }): Promise<void>;

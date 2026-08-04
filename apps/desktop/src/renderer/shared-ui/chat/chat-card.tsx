@@ -27,6 +27,9 @@ export interface ChatCardProps {
   activePlaceholder?: string;
   stoppingPlaceholder?: string;
   hint?: React.ReactNode;
+  composerAction?: React.ReactNode;
+  disabled?: boolean;
+  disabledPlaceholder?: string;
   onValueChange?: (value: string) => void;
   onSend: (message: string) => void | Promise<void>;
   onStop?: () => void | Promise<void>;
@@ -46,6 +49,9 @@ export function ChatCard({
   activePlaceholder = "Running…",
   stoppingPlaceholder = "Stopping…",
   hint = "Enter to send · Shift+Enter for a new line",
+  composerAction,
+  disabled = false,
+  disabledPlaceholder = "Loading…",
   onValueChange,
   onSend,
   onStop
@@ -57,7 +63,7 @@ export function ChatCard({
     onValueChange?.(next);
   };
   const submit = () => {
-    const message = messageToSubmit(draft, active);
+    const message = messageToSubmit(draft, active || disabled);
     if (!message) return;
     updateDraft("");
     void onSend(message);
@@ -73,7 +79,7 @@ export function ChatCard({
         </MessageBar>
       )}
       <form
-        className={`chatCardComposer ${active ? "disabled" : ""}`}
+        className={`chatCardComposer ${active || disabled ? "disabled" : ""}`}
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -84,9 +90,9 @@ export function ChatCard({
             className="chatCardInput"
             aria-label={inputAriaLabel}
             aria-keyshortcuts="Enter"
-            placeholder={stopping ? stoppingPlaceholder : active ? activePlaceholder : placeholder}
+            placeholder={stopping ? stoppingPlaceholder : active ? activePlaceholder : disabled ? disabledPlaceholder : placeholder}
             resize="none"
-            disabled={active}
+            disabled={active || disabled}
             value={draft}
             onChange={(_event, data) => updateDraft(data.value)}
             onKeyDown={(event) => {
@@ -102,13 +108,18 @@ export function ChatCard({
               className={`chatCardAction ${active ? "stop" : ""}`}
               aria-label={actionLabel}
               type={active ? "button" : "submit"}
-              disabled={stopping || (active ? !onStop : !draft.trim())}
+              disabled={disabled || stopping || (active ? !onStop : !draft.trim())}
               onClick={active && onStop ? () => void onStop() : undefined}
               icon={stopping ? <Spinner size="tiny" /> : active ? <Stop16Regular /> : <ArrowUp20Regular />}
             />
           </Tooltip>
         </div>
-        {hint && <footer className="chatCardFooter">{hint}</footer>}
+        {(composerAction || hint) && (
+          <footer className="chatCardFooter">
+            <span className="chatCardFooterAction">{composerAction}</span>
+            {hint && <span className="chatCardHint">{hint}</span>}
+          </footer>
+        )}
       </form>
     </section>
   );

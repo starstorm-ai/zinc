@@ -122,6 +122,31 @@ describe("AgentRuntimeService", () => {
     expect(result.structuredResultDiagnostics).toMatchObject({ acceptedCount: 0, rejectedCount: 0 });
   });
 
+  it("resumes an existing Codex thread before starting the next turn", async () => {
+    const transport = new MockCodexTransport();
+    const connector = new CodexAppServerConnector({ transportFactory: () => transport, detectVersion: async () => "codex-cli 0.134.0" });
+    const store = createMemoryStore([codexProfile]);
+    const service = createService(store, [connector]);
+
+    await expect(service.runTurn({
+      runId: "run_continued",
+      nodeId: "impl",
+      executionId: "nex_continued",
+      attempt: 1,
+      profile: codexProfile,
+      prompt: "Continue from the previous answer",
+      threadId: "thr_existing",
+      cwd: "/workspace/project",
+      timeoutSec: 5,
+      resultContract: resultContract("optional"),
+      onEvent: () => undefined
+    })).resolves.toMatchObject({ processStatus: "completed", threadId: "thr_existing" });
+
+    expect(transport.sent.slice(0, 4).map((message) => message.method)).toEqual(["initialize", "initialized", "thread/resume", "turn/start"]);
+    expect(transport.sent[2]).toMatchObject({ params: { threadId: "thr_existing", cwd: "/workspace/project" } });
+    expect(transport.sent[3]).toMatchObject({ params: { threadId: "thr_existing", input: [{ type: "text", text: "Continue from the previous answer" }] } });
+  });
+
   it("persists and resolves Codex server requests through the active connector session", async () => {
     const transport = new MockCodexTransport(true);
     const connector = new CodexAppServerConnector({ transportFactory: () => transport, detectVersion: async () => "codex-cli 0.134.0" });

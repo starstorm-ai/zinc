@@ -85,14 +85,28 @@
 
 .chatCardFooter {
   min-width: 0;
-  padding: 4px 14px 10px 10px;
+  min-height: 34px;
+  padding: 2px 10px 8px;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--colorNeutralForeground3);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
-  text-align: right;
+}
+
+.chatCardFooterAction {
+  display: flex;
+  min-width: 28px;
+}
+
+.chatCardHint {
+  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+  overflow: hidden;
 }
 
 .chatCardAction.fui-Button {

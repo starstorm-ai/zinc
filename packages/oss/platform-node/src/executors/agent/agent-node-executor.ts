@@ -63,6 +63,7 @@ export class AgentNodeExecutor implements NodeExecutor {
       profile,
       systemPrompt: input.systemPrompt,
       prompt: input.prompt,
+      threadId: context.snapshot.run.agentThreadId,
       skills,
       mcpServers,
       cwd: input.cwd,

@@ -11,6 +11,7 @@ export interface AgentSessionInput {
   profile: AgentProfile;
   systemPrompt?: string;
   prompt: string;
+  threadId?: string;
   skills: AgentSkillInput[];
   mcpServers: Record<string, JsonValue>;
   workspaceRoot: string;

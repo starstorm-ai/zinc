@@ -24,6 +24,12 @@ import appIconUrl from "../assets/app-icon.png";
 import type { AgentDetection } from "../features/agents/types";
 import { SelectionInspectorPanel } from "../features/inspector/selection-inspector-panel";
 import { NodeInteractionPanel } from "../features/node-interaction";
+import {
+  agentThreadId,
+  currentAgentConversation,
+  type AgentConversation,
+  upsertAgentConversationGraph
+} from "../features/node-interaction/agent-conversation";
 import { ProjectNavigationPanel } from "../features/projects/project-navigation-panel";
 import {
   WorkflowCardComposer
@@ -37,6 +43,7 @@ import { applyDefaultNodeCwds, createNodeIo } from "./workflow-node-defaults";
 import "../styles.css";
 
 const workflowViewStorageKey = "any-harness.workflow-view";
+const agentConversationResetStoragePrefix = "any-harness.agent-conversation-reset.";
 type WorkflowViewMode = "canvas" | "cards";
 const cardAgentPanelMinHeight = 180;
 const cardAgentPanelFallbackHeight = 520;
@@ -88,6 +95,7 @@ export function DesktopApp() {
   const [runs, setRuns] = useState<ExecutionRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState("");
   const [runGraph, setRunGraph] = useState<ExecutionSnapshot | null>(null);
+  const [agentConversations, setAgentConversations] = useState<Record<string, AgentConversation>>({});
   const [agents, setAgents] = useState<AgentDetection[]>([]);
   const [interactionError, setInteractionError] = useState("");
   const [startingRun, setStartingRun] = useState(false);
@@ -121,6 +129,13 @@ export function DesktopApp() {
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = graph?.edges.find((edge) => edge.id === selectedEdgeId);
   const selectedRun = runs.find((run) => run.id === selectedRunId && run.workflowId === selectedWorkflowId);
+  const selectedAgentConversationKey = selectedNode?.kind === "any-harness:agent"
+    ? agentConversationKey(selectedWorkflowId, selectedNode.id)
+    : "";
+  const selectedAgentConversation = selectedAgentConversationKey ? agentConversations[selectedAgentConversationKey] : undefined;
+  const selectedAgentConversationLoading = Boolean(
+    selectedAgentConversationKey && (!selectedAgentConversation?.loaded || selectedAgentConversation.loading)
+  );
   const visibleRunGraph = runGraph?.run.workflowId === selectedWorkflowId ? runGraph : null;
   const isRunActive = isActiveRun(selectedRun);
   const isRunStopping = selectedRun?.status === "canceling" || Boolean(stoppingRunId && stoppingRunId === selectedRunId);
@@ -162,6 +177,41 @@ export function DesktopApp() {
   useEffect(() => {
     captureInspectorBaseline();
   }, [inspectorSelectionKey]);
+
+  useEffect(() => {
+    if (!selectedAgentConversationKey || !selectedNode || selectedNode.kind !== "any-harness:agent") return;
+    const existing = agentConversations[selectedAgentConversationKey];
+    if (existing?.loaded || existing?.loading) return;
+    const resetAt = readAgentConversationReset(selectedAgentConversationKey);
+    setAgentConversations((current) => ({
+      ...current,
+      [selectedAgentConversationKey]: { graphs: [], loading: true, loaded: false, resetAt }
+    }));
+    const matchingRuns = runs.filter((run) =>
+      run.workflowId === selectedWorkflowId &&
+      run.startNodeId === selectedNode.id &&
+      (!resetAt || Date.parse(run.createdAt) >= resetAt)
+    );
+    void Promise.all(matchingRuns.map((run) => window.anyHarness.getRunGraph(run.id) as Promise<ExecutionSnapshot>))
+      .then((snapshots) => {
+        const conversation = currentAgentConversation(snapshots, selectedNode.id);
+        setAgentConversations((current) => {
+          const currentValue = current[selectedAgentConversationKey];
+          if (currentValue?.loaded) return current;
+          return {
+            ...current,
+            [selectedAgentConversationKey]: { ...conversation, loading: false, loaded: true, resetAt }
+          };
+        });
+      })
+      .catch((error: unknown) => {
+        setAgentConversations((current) => ({
+          ...current,
+          [selectedAgentConversationKey]: { graphs: [], loading: false, loaded: true, resetAt }
+        }));
+        setInteractionError(error instanceof Error ? error.message : String(error));
+      });
+  }, [selectedAgentConversationKey, runs]);
 
   useEffect(() => {
     const offEvent = window.anyHarness.onExecutionEvent(() => {
@@ -264,6 +314,7 @@ export function DesktopApp() {
       const snapshot = (await window.anyHarness.getRunGraph(runId)) as ExecutionSnapshot;
       setRunGraph(snapshot);
       setSelectedRunId(runId);
+      updateAgentConversation(snapshot);
     } catch (error) {
       const rows = (await window.anyHarness.listRuns()) as ExecutionRun[];
       setRuns(rows);
@@ -367,7 +418,7 @@ export function DesktopApp() {
     setValidation(result);
   }
 
-  async function startFromNode(node: EditableWorkflowGraph["nodes"][number], payload: Record<string, JsonValue>) {
+  async function startFromNode(node: EditableWorkflowGraph["nodes"][number], payload: Record<string, JsonValue>, agentThreadId?: string) {
     if (!selectedWorkflowId || !isRunnableNode(node) || isRunActive || startingRunRef.current) return;
     try {
       startingRunRef.current = true;
@@ -377,7 +428,8 @@ export function DesktopApp() {
       const run = (await window.anyHarness.createAndStartRun({
         workflowId: selectedWorkflowId,
         startNodeId: node.id,
-        payload
+        payload,
+        agentThreadId
       })) as ExecutionRun;
       setSelectedRunId(run.id);
       await loadRuns();
@@ -392,7 +444,41 @@ export function DesktopApp() {
 
   async function startAgent(prompt: string) {
     if (!selectedNode || selectedNode.kind !== "any-harness:agent") return;
-    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), prompt });
+    if (!selectedAgentConversation?.loaded || selectedAgentConversation.loading) return;
+    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), prompt }, selectedAgentConversation?.threadId);
+  }
+
+  function resetAgentConversation() {
+    if (!selectedAgentConversationKey || isRunActive || startingRun) return;
+    const resetAt = Date.now();
+    window.localStorage.setItem(agentConversationResetStorageKey(selectedAgentConversationKey), String(resetAt));
+    setAgentConversations((current) => ({
+      ...current,
+      [selectedAgentConversationKey]: { graphs: [], loading: false, loaded: true, resetAt }
+    }));
+    setInteractionError("");
+  }
+
+  function updateAgentConversation(snapshot: ExecutionSnapshot) {
+    const nodeId = snapshot.run.startNodeId;
+    const key = agentConversationKey(snapshot.run.workflowId, nodeId);
+    setAgentConversations((current) => {
+      const conversation = current[key];
+      if (!conversation) return current;
+      if (conversation.resetAt && Date.parse(snapshot.run.createdAt) < conversation.resetAt) return current;
+      const snapshotThreadId = agentThreadId(snapshot, nodeId);
+      if (conversation.threadId && snapshotThreadId && conversation.threadId !== snapshotThreadId) return current;
+      return {
+        ...current,
+        [key]: {
+          ...conversation,
+          graphs: upsertAgentConversationGraph(conversation.graphs, snapshot),
+          threadId: conversation.threadId ?? snapshotThreadId,
+          loading: false,
+          loaded: true
+        }
+      };
+    });
   }
 
   async function startShell(commandLine: string) {
@@ -776,10 +862,13 @@ export function DesktopApp() {
             <NodeInteractionPanel
               selectedNode={selectedNode}
               runGraph={visibleRunGraph}
+              agentRunGraphs={selectedAgentConversation?.graphs ?? []}
+              agentConversationLoading={selectedAgentConversationLoading}
               active={isRunActive || startingRun}
               stopping={isRunStopping}
               error={interactionError}
               onAgentSend={startAgent}
+              onAgentReset={resetAgentConversation}
               onShellSend={startShell}
               onStop={stopRun}
             />
@@ -823,10 +912,13 @@ export function DesktopApp() {
             <NodeInteractionPanel
               selectedNode={selectedNode}
               runGraph={visibleRunGraph}
+              agentRunGraphs={selectedAgentConversation?.graphs ?? []}
+              agentConversationLoading={selectedAgentConversationLoading}
               active={isRunActive || startingRun}
               stopping={isRunStopping}
               error={interactionError}
               onAgentSend={startAgent}
+              onAgentReset={resetAgentConversation}
               onShellSend={startShell}
               onStop={stopRun}
             />
@@ -852,6 +944,19 @@ function buildInitialRunPayload(node: EditableWorkflowGraph["nodes"][number]) {
     result[match[1].replace(/~1/g, "/").replace(/~0/g, "~")] = structuredClone(binding.value.value);
   }
   return result;
+}
+
+function agentConversationKey(workflowId: string, nodeId: string) {
+  return `${workflowId}:${nodeId}`;
+}
+
+function agentConversationResetStorageKey(conversationKey: string) {
+  return `${agentConversationResetStoragePrefix}${conversationKey}`;
+}
+
+function readAgentConversationReset(conversationKey: string) {
+  const value = Number(window.localStorage.getItem(agentConversationResetStorageKey(conversationKey)));
+  return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function isJsonValue(value: unknown): value is JsonValue {

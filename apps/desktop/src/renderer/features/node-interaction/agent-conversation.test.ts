@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import type { ExecutionSnapshot } from "@any-harness/execution-engine";
+import { agentThreadId, currentAgentConversation, upsertAgentConversationGraph } from "./agent-conversation";
+
+describe("agent conversation history", () => {
+  it("groups all runs from the latest thread and leaves older threads behind", () => {
+    const graphs = [
+      snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-old"),
+      snapshot("run-2", "2026-01-02T00:00:00.000Z", "thread-current"),
+      snapshot("run-3", "2026-01-03T00:00:00.000Z", "thread-current")
+    ];
+
+    const conversation = currentAgentConversation(graphs, "agent");
+
+    expect(conversation.threadId).toBe("thread-current");
+    expect(conversation.graphs.map((graph) => graph.run.id)).toEqual(["run-2", "run-3"]);
+  });
+
+  it("uses the requested thread while a resumed run has not emitted events yet", () => {
+    const graph = snapshot("run-1", "2026-01-01T00:00:00.000Z", undefined, "thread-current");
+
+    expect(agentThreadId(graph, "agent")).toBe("thread-current");
+  });
+
+  it("keeps the latest run visible before a new thread id is available", () => {
+    const graph = snapshot("run-1", "2026-01-01T00:00:00.000Z");
+
+    expect(currentAgentConversation([graph], "agent")).toEqual({ graphs: [graph], threadId: undefined });
+  });
+
+  it("updates a run snapshot without duplicating it", () => {
+    const initial = snapshot("run-1", "2026-01-01T00:00:00.000Z");
+    const updated = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current");
+
+    expect(upsertAgentConversationGraph([initial], updated)).toEqual([updated]);
+  });
+});
+
+function snapshot(id: string, createdAt: string, eventThreadId?: string, requestedThreadId?: string) {
+  return {
+    run: { id, createdAt, startNodeId: "agent", workflowId: "workflow", agentThreadId: requestedThreadId },
+    events: eventThreadId ? [{ id: `event-${id}`, nodeId: "agent", type: "agent.message", payload: { threadId: eventThreadId } }] : []
+  } as unknown as ExecutionSnapshot;
+}

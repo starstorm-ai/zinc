@@ -223,7 +223,9 @@ export class CodexAppServerConnector implements AgentServerConnector {
         capabilities: null
       });
       client.notify("initialized", {});
-      const thread = threadStartResponseSchema.parse(await client.request("thread/start", {
+      const threadMethod = input.threadId ? "thread/resume" : "thread/start";
+      const thread = threadStartResponseSchema.parse(await client.request(threadMethod, {
+        ...(input.threadId ? { threadId: input.threadId } : {}),
         model,
         cwd: input.workspaceRoot,
         approvalPolicy: input.profile.approvalPolicy ?? "never",

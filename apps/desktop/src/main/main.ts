@@ -180,7 +180,7 @@ ipcMain.handle("projects:remove", safeHandle(z.tuple([z.string()]), ([projectId]
 ipcMain.handle("projects:selectDirectory", safeHandle(z.tuple([]), (_args, event) => selectDirectory(event.sender, { title: "Add project", defaultPath: defaultWorkspaceRoot(app.getPath("documents")) })));
 ipcMain.handle("projects:selectWorkflowFile", safeHandle(z.tuple([z.string()]), ([defaultPath], event) => selectWorkflowFile(event.sender, defaultPath)));
 
-ipcMain.handle("executions:start", safeHandle(z.tuple([z.object({ workflowId: z.string(), startNodeId: z.string().min(1), payload: z.unknown() })]), ([input]) =>
+ipcMain.handle("executions:start", safeHandle(z.tuple([z.object({ workflowId: z.string(), startNodeId: z.string().min(1), payload: z.unknown(), agentThreadId: z.string().min(1).optional() })]), ([input]) =>
   requireHarness().executions.start({ ...input, payload: input.payload as JsonValue })));
 ipcMain.handle("executions:list", safeHandle(z.tuple([]), () => requireHarness().executions.list()));
 ipcMain.handle("executions:get", safeHandle(z.tuple([z.string()]), ([runId]) => requireHarness().executions.get({ runId })));

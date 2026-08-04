@@ -18,6 +18,7 @@ export interface AgentTurnInput {
   profile: AgentProfile;
   systemPrompt?: string;
   prompt: string;
+  threadId?: string;
   skills?: AgentSkillInput[];
   mcpServers?: Record<string, JsonValue>;
   cwd: string;
@@ -86,6 +87,7 @@ export class AgentRuntimeService implements AgentServicePort {
         itemId: `input-${localSessionId}`,
         role: "user",
         content: input.prompt,
+        threadId: input.threadId,
         ts: nowIso()
       });
       const capabilities = await connector.capabilities(input.profile);
@@ -117,6 +119,7 @@ export class AgentRuntimeService implements AgentServicePort {
         profile: input.profile,
         systemPrompt: input.systemPrompt,
         prompt: input.prompt,
+        threadId: input.threadId,
         skills: input.skills ?? [],
         mcpServers: input.mcpServers ?? {},
         workspaceRoot: input.cwd,

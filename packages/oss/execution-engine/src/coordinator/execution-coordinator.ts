@@ -101,7 +101,7 @@ export class ExecutionCoordinator {
 
   private readonly capabilities: ReadonlySet<CapabilityId>;
 
-  async createAndStart(input: { workflowId: string; startNodeId: string; payload: JsonValue }) {
+  async createAndStart(input: { workflowId: string; startNodeId: string; payload: JsonValue; agentThreadId?: string }) {
     const version = await this.workflows.getRunnableVersion(input.workflowId);
     const workflow = version.compiledWorkflow;
     const missingCapabilities = workflow.requiredCapabilities.filter((capability) => !this.capabilities.has(capability));
@@ -126,6 +126,7 @@ export class ExecutionCoordinator {
       workflowId: version.workflowId,
       workflowVersionId: version.id,
       startNodeId: initialNode.id,
+      agentThreadId: initialNode.kind === BUILTIN_NODE_KINDS.agent ? input.agentThreadId : undefined,
       status: "created",
       initialInput,
       workspaceRoot: runtimeRoot,

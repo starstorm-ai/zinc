@@ -42,7 +42,7 @@ export class FakeAgentServerConnector implements AgentServerConnector {
   }
 
   async startSession(input: AgentSessionInput, signal: AbortSignal) {
-    const sessionId = `fake-${input.localSessionId}`;
+    const sessionId = input.threadId ?? `fake-${input.localSessionId}`;
     const queue = new AsyncEventQueue<AgentRuntimeEvent>();
     let canceled = false;
     const result = this.run(input, sessionId, queue, signal, () => canceled);
