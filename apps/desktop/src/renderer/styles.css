@@ -173,11 +173,8 @@ button:not([class*="fui-"]).primary:hover {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  background: var(--brand);
-  color: var(--text-inverse);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
+  display: block;
+  object-fit: cover;
   box-shadow: var(--shadow-raised);
 }
 

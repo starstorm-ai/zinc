@@ -20,6 +20,7 @@ import type { BuiltinNodeKind } from "@any-harness/node-schema";
 import type { ExecutionRun, ExecutionSnapshot } from "@any-harness/execution-engine";
 import { editableGraphFromDocument, type EditableWorkflowGraph, type WorkflowRecord, type WorkflowValidationResult } from "@any-harness/workflow";
 import type { ProjectRecord } from "../../shared/project";
+import appIconUrl from "../assets/app-icon.png";
 import type { AgentDetection } from "../features/agents/types";
 import { SelectionInspectorPanel } from "../features/inspector/selection-inspector-panel";
 import { NodeInteractionPanel } from "../features/node-interaction";
@@ -685,7 +686,7 @@ export function DesktopApp() {
     <main className="app">
       <header className="topbar">
         <div className="brand">
-          <div className="mark">A</div>
+          <img className="mark" src={appIconUrl} alt="" aria-hidden="true" />
           <strong>any harness</strong>
         </div>
         <Switch
