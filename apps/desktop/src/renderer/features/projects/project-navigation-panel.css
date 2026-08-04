@@ -8,6 +8,31 @@
   min-width: 0;
 }
 
+.projectCategoryHeader {
+  position: relative;
+  min-width: 0;
+}
+
+.projectCategoryHeader .fui-NavCategoryItem {
+  width: 100%;
+  padding-right: 36px;
+}
+
+.projectRemoveButton {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 1;
+  min-width: 24px;
+  opacity: 0.55;
+  transform: translateY(-50%);
+}
+
+.projectCategoryHeader:hover .projectRemoveButton,
+.projectCategoryHeader:focus-within .projectRemoveButton {
+  opacity: 1;
+}
+
 .projectNavigationPanel .fui-NavCategoryItem,
 .projectNavigationPanel .fui-SplitNavItem__navItem {
   overflow: hidden;
@@ -36,4 +61,46 @@
 .projectNavigationEmpty > svg {
   width: 28px;
   height: 28px;
+}
+
+.workflowChoiceDialog {
+  max-width: 520px;
+}
+
+.workflowChoiceContent,
+.workflowChoiceOptions {
+  display: grid;
+  gap: 12px;
+}
+
+.workflowChoiceOptions {
+  margin-top: 4px;
+}
+
+.workflowChoiceOption {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+.workflowChoiceOption > span:last-child,
+.workflowChoiceOption > span:last-child > span {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+
+.workflowChoiceOption small {
+  color: var(--colorNeutralForeground3);
+  font-weight: 400;
+}
+
+.projectRemoveConfirm {
+  background: var(--colorPaletteRedBackground3);
+}
+
+.projectRemoveConfirm:hover {
+  filter: brightness(0.9);
 }

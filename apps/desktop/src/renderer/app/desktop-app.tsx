@@ -277,6 +277,17 @@ export function DesktopApp() {
     await loadWorkflows(created.id, projectId);
   }
 
+  async function chooseWorkflowForProject(project: ProjectRecord) {
+    try {
+      const workflowPath = await window.anyHarness.selectWorkflowFile(project.path) as string | undefined;
+      if (!workflowPath) return;
+      const imported = (await window.anyHarness.importWorkflow(project.id, workflowPath)) as WorkflowRecord;
+      await loadWorkflows(imported.id, project.id);
+    } catch (error) {
+      setInteractionError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async function addProject() {
     const projectPath = await window.anyHarness.selectProjectDirectory() as string | undefined;
     if (!projectPath) return;
@@ -295,6 +306,15 @@ export function DesktopApp() {
       setSelectedNodeId("");
       setSelectedNodeIds([]);
       setSelectedEdgeId("");
+    }
+  }
+
+  async function removeProjectById(projectId: string) {
+    try {
+      await window.anyHarness.removeProject(projectId);
+      await loadWorkflows();
+    } catch (error) {
+      setInteractionError(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -697,6 +717,8 @@ export function DesktopApp() {
           onSelectProject={(project) => void selectProject(project)}
           onSelectWorkflow={(workflow) => void selectWorkflow(workflow)}
           onCreateWorkflow={(projectId) => void createWorkflowInProject(projectId)}
+          onChooseWorkflow={(project) => void chooseWorkflowForProject(project)}
+          onRemoveProject={(projectId) => void removeProjectById(projectId)}
           onDeleteWorkflow={(workflowId) => void deleteWorkflowById(workflowId)}
         />
 

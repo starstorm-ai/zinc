@@ -9,6 +9,7 @@ import { ProjectWorkspaceService } from "./projects/project-workspace-service";
 
 let mainWindow: BrowserWindow | undefined;
 let directoryDialogRequest: Promise<string | undefined> | undefined;
+let workflowFileDialogRequest: Promise<string | undefined> | undefined;
 let initialization: Promise<void> | undefined;
 let harness: NodeHarness | undefined;
 let projects: ProjectWorkspaceService | undefined;
@@ -174,7 +175,10 @@ ipcMain.handle("projects:list", safeHandle(z.tuple([]), () => requireProjects().
 ipcMain.handle("projects:add", safeHandle(z.tuple([z.string().min(1)]), ([projectPath]) => requireProjects().addProject(projectPath)));
 ipcMain.handle("projects:refresh", safeHandle(z.tuple([z.string()]), ([projectId]) => requireProjects().refreshProject(projectId)));
 ipcMain.handle("projects:createWorkflow", safeHandle(z.tuple([z.string(), z.object({ name: z.string().optional(), description: z.string().optional() }).optional()]), ([projectId, input]) => requireProjects().createWorkflow(projectId, input)));
+ipcMain.handle("projects:importWorkflow", safeHandle(z.tuple([z.string(), z.string().min(1)]), ([projectId, workflowPath]) => requireProjects().importWorkflow(projectId, workflowPath)));
+ipcMain.handle("projects:remove", safeHandle(z.tuple([z.string()]), ([projectId]) => requireProjects().removeProject(projectId)));
 ipcMain.handle("projects:selectDirectory", safeHandle(z.tuple([]), (_args, event) => selectDirectory(event.sender, { title: "Add project", defaultPath: defaultWorkspaceRoot(app.getPath("documents")) })));
+ipcMain.handle("projects:selectWorkflowFile", safeHandle(z.tuple([z.string()]), ([defaultPath], event) => selectWorkflowFile(event.sender, defaultPath)));
 
 ipcMain.handle("executions:start", safeHandle(z.tuple([z.object({ workflowId: z.string(), startNodeId: z.string().min(1), payload: z.unknown() })]), ([input]) =>
   requireHarness().executions.start({ ...input, payload: input.payload as JsonValue })));
@@ -200,6 +204,26 @@ function selectDirectory(sender: Electron.WebContents, options: Pick<Electron.Op
     .then((result) => result.canceled ? undefined : result.filePaths[0])
     .finally(() => { if (directoryDialogRequest === request) directoryDialogRequest = undefined; });
   directoryDialogRequest = request;
+  return request;
+}
+
+function selectWorkflowFile(sender: Electron.WebContents, defaultPath: string): Promise<string | undefined> {
+  if (workflowFileDialogRequest) return workflowFileDialogRequest;
+  const ownerWindow = BrowserWindow.fromWebContents(sender) ?? mainWindow;
+  if (ownerWindow && !ownerWindow.isDestroyed()) ownerWindow.focus();
+  const dialogOptions: Electron.OpenDialogOptions = {
+    title: "Choose workflow",
+    defaultPath: defaultPath || undefined,
+    properties: ["openFile"],
+    filters: [
+      { name: "Any Harness workflows", extensions: ["json"] },
+      { name: "All files", extensions: ["*"] }
+    ]
+  };
+  const request = (ownerWindow && !ownerWindow.isDestroyed() ? dialog.showOpenDialog(ownerWindow, dialogOptions) : dialog.showOpenDialog(dialogOptions))
+    .then((result) => result.canceled ? undefined : result.filePaths[0])
+    .finally(() => { if (workflowFileDialogRequest === request) workflowFileDialogRequest = undefined; });
+  workflowFileDialogRequest = request;
   return request;
 }
 
