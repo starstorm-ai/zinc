@@ -33,6 +33,7 @@ import {
   workflowNodeAvatarProps,
   workflowNodeTypeLabel,
 } from "../features/workflow-editor/workflow-node-visuals";
+import { applyDefaultNodeCwds, createNodeIo } from "./workflow-node-defaults";
 import "../styles.css";
 
 const workflowViewStorageKey = "any-harness.workflow-view";
@@ -116,6 +117,7 @@ export function DesktopApp() {
   }>();
 
   const selectedWorkflow = workflows.find((item) => item.id === selectedWorkflowId);
+  const selectedProject = projects.find((item) => item.id === selectedProjectId);
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = graph?.edges.find((edge) => edge.id === selectedEdgeId);
   const selectedRun = runs.find((run) => run.id === selectedRunId && run.workflowId === selectedWorkflowId);
@@ -204,9 +206,10 @@ export function DesktopApp() {
     setRuns(runRows);
     setAgents(agentRows);
     const firstProject = projectRows[0];
-    setSelectedProjectId(firstProject?.id ?? "");
     const workflow = workflowRows.find((item) => firstProject?.workflowIds.includes(item.id)) ?? workflowRows[0];
-    if (workflow) await selectWorkflow(workflow);
+    const workflowProject = projectRows.find((item) => item.workflowIds.includes(workflow?.id ?? "")) ?? firstProject;
+    setSelectedProjectId(workflowProject?.id ?? "");
+    if (workflow) await selectWorkflow(workflow, workflowProject?.path);
     if (runRows[0]) await refreshRunState(runRows[0].id);
   }
 
@@ -220,10 +223,10 @@ export function DesktopApp() {
       ?? projectRows.find((item) => item.workflowIds.includes(next?.id ?? ""))
       ?? projectRows[0];
     setSelectedProjectId(project?.id ?? "");
-    if (next && project?.workflowIds.includes(next.id)) await selectWorkflow(next);
+    if (next && project?.workflowIds.includes(next.id)) await selectWorkflow(next, project.path);
     else if (project?.workflowIds[0]) {
       const projectWorkflow = rows.find((item) => item.id === project.workflowIds[0]);
-      if (projectWorkflow) await selectWorkflow(projectWorkflow);
+      if (projectWorkflow) await selectWorkflow(projectWorkflow, project.path);
     }
     else {
       setSelectedWorkflowId("");
@@ -233,12 +236,12 @@ export function DesktopApp() {
     }
   }
 
-  async function selectWorkflow(workflow: WorkflowRecord) {
+  async function selectWorkflow(workflow: WorkflowRecord, workspacePath?: string) {
     const fresh = (await window.anyHarness.getWorkflow(workflow.id)) as WorkflowRecord;
     const project = projects.find((item) => item.workflowIds.includes(fresh.id));
     if (project) setSelectedProjectId(project.id);
     setSelectedWorkflowId(fresh.id);
-    setGraph(editableGraphFromDocument(fresh.document));
+    setGraph(applyDefaultNodeCwds(editableGraphFromDocument(fresh.document), workspacePath ?? project?.path ?? ""));
     setSelectedNodeId("");
     setSelectedNodeIds([]);
     setSelectedEdgeId("");
@@ -300,7 +303,7 @@ export function DesktopApp() {
   async function selectProject(project: ProjectRecord) {
     setSelectedProjectId(project.id);
     const workflow = workflows.find((item) => project.workflowIds.includes(item.id));
-    if (workflow) await selectWorkflow(workflow);
+    if (workflow) await selectWorkflow(workflow, project.path);
     else {
       setSelectedWorkflowId("");
       setGraph(null);
@@ -498,7 +501,7 @@ export function DesktopApp() {
       kindVersion: 1,
       name: template.name,
       config: structuredClone(template.config),
-      io: createNodeIo(template.kind),
+      io: createNodeIo(template.kind, selectedProject?.path),
       x: source ? source.x + 292 : 72 + column * 292,
       y: source ? source.y + outgoingCount * 176 : 108 + row * 176
     };
@@ -834,37 +837,6 @@ export function DesktopApp() {
       </div>
     </main>
   );
-}
-
-function createNodeIo(type: BuiltinNodeKind): EditableWorkflowGraph["nodes"][number]["io"] {
-  const objectSchema = { type: "object", additionalProperties: true };
-  if (type === "any-harness:agent") return {
-    inputSchema: {
-      type: "object",
-      properties: {
-        systemPrompt: { type: "string" },
-        prompt: { type: "string", minLength: 1 },
-        cwd: { type: "string", minLength: 1 },
-        skills: { type: "array", items: { type: "string", minLength: 1 } },
-        mcp: { type: "object", additionalProperties: true }
-      },
-      required: ["prompt", "cwd"],
-      additionalProperties: false
-    },
-    bindings: [
-      { target: "/systemPrompt", value: { kind: "literal", value: "" } },
-      { target: "/skills", value: { kind: "literal", value: [] } },
-      { target: "/mcp", value: { kind: "literal", value: {} } }
-    ],
-    outputSchema: {}
-  };
-  if (type === "any-harness:shell") return {
-    inputSchema: { type: "object", properties: { command: { type: "string" }, commandLine: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, required: ["command"], additionalProperties: true },
-    bindings: [{ target: "/command", value: { kind: "literal", value: "node" } }, { target: "/args", value: { kind: "literal", value: ["--version"] } }],
-    outputSchema: { type: "object", properties: { exitCode: { type: ["integer", "null"] }, processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] }, stdout: { type: "string" }, stderr: { type: "string" } }, required: ["exitCode", "processStatus", "stdout", "stderr"], additionalProperties: false }
-  };
-  if (type === "any-harness:if" || type === "any-harness:loop") return { inputSchema: objectSchema, bindings: [], outputSchema: {} };
-  return { inputSchema: objectSchema, bindings: [], outputSchema: objectSchema };
 }
 
 function buildInitialRunPayload(node: EditableWorkflowGraph["nodes"][number]) {

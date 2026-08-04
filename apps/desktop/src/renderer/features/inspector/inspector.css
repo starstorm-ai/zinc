@@ -507,29 +507,6 @@ textarea:not([class*="fui-"]) {
   line-height: var(--lineHeightBase200);
 }
 
-.expressionHelp {
-  color: var(--text-subtle);
-  font-size: 11px;
-}
-
-.expressionHelp [role="region"] > div {
-  display: grid;
-  gap: 6px;
-  padding: 9px;
-  border-radius: var(--borderRadiusMedium);
-  background: var(--colorNeutralBackground2);
-}
-
-.expressionHelp p {
-  margin: 0;
-  line-height: 1.45;
-}
-
-.expressionHelp code {
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
 .bindingRow {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr) 30px;
@@ -622,4 +599,3 @@ textarea:not([class*="fui-"]) {
   border-color: var(--colorPaletteRedBorder2);
   background: var(--colorPaletteRedBackground1);
 }
-

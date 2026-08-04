@@ -1,9 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  Accordion,
-  AccordionHeader,
-  AccordionItem,
-  AccordionPanel,
   Badge,
   Button,
   Card,
@@ -27,7 +23,7 @@ import {
   FolderOpen20Regular
 } from "@fluentui/react-icons";
 import type { JsonSchema, JsonValue } from "@any-harness/core";
-import type { BindingValue, FieldBinding, NodeKind } from "@any-harness/node-schema";
+import type { BindingValue, FieldBinding } from "@any-harness/node-schema";
 import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "@any-harness/node-schema";
 import type { ExecutionSnapshot } from "@any-harness/execution-engine";
 import { DEFAULT_WORKFLOW_TIMEOUT_MS, MAX_NODE_TIMEOUT_MS, MIN_NODE_TIMEOUT_MS, type EditableWorkflowGraph } from "@any-harness/workflow";
@@ -124,7 +120,7 @@ export function NodeInspector({
 
           {node.kind !== "any-harness:agent" && node.kind !== "any-harness:if" && node.kind !== "any-harness:loop" && (
             <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
-              <InputParameterEditor nodeType={node.kind} schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
+              <InputParameterEditor schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
             </InspectorSection>
           )}
         </>
@@ -202,13 +198,11 @@ function AgentEditor({ node, agents, sources, updateIo, onConfigPatch }: EditorP
       </InspectorSection>
       <InspectorSection title="Input parameters" description="For each parameter, enter a value or choose data produced by an earlier step.">
         <InputParameterEditor
-          nodeType="any-harness:agent"
           schema={agentInputSchema}
           bindings={agentBindings}
           sources={sources}
           aliases={{ systemPrompt: "System Prompt", prompt: "Prompt", cwd: "Working directory", skills: "Skills", mcp: "MCP" }}
           onChange={(bindings) => updateIo({ bindings: [...otherBindings, ...bindings] })}
-          showHelp={false}
         />
       </InspectorSection>
       <InspectorSection title="Output parameters">
@@ -286,12 +280,10 @@ function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, setti
           })}
         />
         <InputParameterEditor
-          nodeType="any-harness:if"
           schema={node.io.inputSchema}
           bindings={node.io.bindings}
           sources={sources}
           onChange={(bindings) => updateIo({ bindings })}
-          showHelp={false}
         />
       </InspectorSection>
       {settings}
@@ -305,7 +297,6 @@ function ExpressionControlEditor({ node, sources, updateIo, onConfigPatch, setti
             onChange={(event) => onConfigPatch({ condition: { mode: "expression", expression: { language: "javascript", source: event.target.value } } })}
           />
         </Field>
-        <ExpressionHelp nodeType={node.kind} />
       </InspectorSection>
     </>
   );
@@ -423,13 +414,11 @@ function ApprovalEditor({ node, onConfigPatch }: EditorProps) {
 type DataSourceOption = { label: string; value: string; types: SchemaValueType[] };
 type ParameterMode = "unset" | "value" | "source" | "expression" | "legacyTemplate";
 
-function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {}, showHelp = true, onChange }: {
-  nodeType: NodeKind;
+function InputParameterEditor({ schema, bindings, sources, aliases = {}, onChange }: {
   schema: JsonSchema;
   bindings: FieldBinding[];
   sources: DataSourceOption[];
   aliases?: Record<string, string>;
-  showHelp?: boolean;
   onChange: (bindings: FieldBinding[]) => void;
 }) {
   const properties = asRecord(schema.properties);
@@ -466,7 +455,6 @@ function InputParameterEditor({ nodeType, schema, bindings, sources, aliases = {
         />;
       })}
       {names.length === 0 && <Text className="parameterHint" size={200}>No input parameters are defined for this node.</Text>}
-      {showHelp && <ExpressionHelp nodeType={nodeType} />}
     </div>
   );
 }
@@ -588,34 +576,6 @@ function JsonLiteralInput({ value, expectedType, onChange }: { value: JsonValue;
       onChange(next as JsonValue);
     } catch { setInvalid(true); }
   }} />{invalid && <MessageBar intent="error" layout="multiline"><MessageBarBody>Enter a valid JSON {expectedType}.</MessageBarBody></MessageBar>}</div>;
-}
-
-function ExpressionHelp({ nodeType }: { nodeType: NodeKind }) {
-  const content = nodeType === "any-harness:if" || nodeType === "any-harness:loop"
-    ? (
-        <>
-          <p><code>input</code> is the resolved object described by this {nodeType === "any-harness:if" ? "If" : "Loop"} node&apos;s Input Schema.</p>
-          <p>Use a schema field as <code>input.enabled</code> or <code>input[&quot;field-name&quot;]</code>.</p>
-          <p>The expression must return a boolean value, for example <code>input.enabled === true</code>.</p>
-        </>
-      )
-    : (
-        <>
-          <p><code>source.output</code> is the output from the step connected directly before this one.</p>
-          <p><code>steps["agent"].output.result</code> reads a specific completed upstream step.</p>
-          <p><code>state.run</code> is shared run data. <code>runtime.workspaceRoot</code> is the current folder.</p>
-          <p>Expressions are read-only JavaScript, for example <code>source.output.count + 1</code>, <code>coalesce(source.output.task, "Fallback")</code>, or <code>len(source.output.items)</code>.</p>
-          {nodeType === "any-harness:agent" && <p>To include upstream values in the task, use an expression such as <code>{'`Review this task: ${source.output.task}`'}</code>.</p>}
-        </>
-      );
-  return (
-    <Accordion className="expressionHelp" collapsible>
-      <AccordionItem value="expression-help">
-        <AccordionHeader size="small">Data source and expression help</AccordionHeader>
-        <AccordionPanel><div>{content}</div></AccordionPanel>
-      </AccordionItem>
-    </Accordion>
-  );
 }
 
 function SchemaFieldBuilder({ schema, onChange, compact = false, fixedTextParameters = [] }: { schema: JsonSchema; onChange: (schema: JsonSchema) => void; compact?: boolean; fixedTextParameters?: string[] }) {
