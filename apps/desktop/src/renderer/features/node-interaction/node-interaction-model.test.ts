@@ -3,7 +3,7 @@ import type { JsonValue } from "@any-harness/core";
 import type { ExecutionEvent } from "@any-harness/execution-engine";
 import { buildAgentDialogue, collectShellTranscript } from "./node-interaction-model";
 
-describe("node interaction model", () => {
+describe("node interaction event model", () => {
   it("maps agent messages, tool calls, and MCP calls into dialogue content", () => {
     const chats = buildAgentDialogue([
       event(1, "agent.message", { itemId: "input-1", role: "user", content: "Inspect the project." }),

@@ -3,6 +3,7 @@ import type {
   AgentDialogueMessage
 } from "./node-interaction-model";
 
+/** UI-facing status vocabulary derived from provider-neutral execution events. */
 export type AgentTimelineStatus =
   | "pending"
   | "inProgress"

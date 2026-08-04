@@ -1,3 +1,4 @@
+/** Commits a bounded integer from Fluent UI's numeric or display-value channels. */
 export function committedIntegerValue(
   value: number | null | undefined,
   displayValue: string | undefined,

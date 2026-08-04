@@ -1,0 +1,39 @@
+.projectNavigationPanel .fui-NavSectionHeader {
+  padding-inline: 8px;
+}
+
+.projectNavigationPanel .fui-NavCategoryItem,
+.projectNavigationPanel .fui-NavSubItem,
+.projectNavigationPanel .fui-SplitNavItem {
+  min-width: 0;
+}
+
+.projectNavigationPanel .fui-NavCategoryItem,
+.projectNavigationPanel .fui-SplitNavItem__navItem {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projectNavigationPanel .fui-SplitNavItem__actionButton {
+  opacity: 0;
+}
+
+.projectNavigationPanel .fui-SplitNavItem:hover .fui-SplitNavItem__actionButton,
+.projectNavigationPanel .fui-SplitNavItem:focus-within .fui-SplitNavItem__actionButton {
+  opacity: 1;
+}
+
+.projectNavigationEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  color: var(--colorNeutralForeground3);
+  text-align: center;
+}
+
+.projectNavigationEmpty > svg {
+  width: 28px;
+  height: 28px;
+}

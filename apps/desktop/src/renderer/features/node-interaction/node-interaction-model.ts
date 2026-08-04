@@ -1,5 +1,6 @@
 import type { ExecutionEvent, ExecutionSnapshot } from "@any-harness/execution-engine";
 
+/** Provider-neutral dialogue consumed by the Desktop agent interaction feature. */
 export type AgentDialogueRole = "assistant" | "system" | "user";
 export type AgentDialogueTextItem = {
   type: "message";

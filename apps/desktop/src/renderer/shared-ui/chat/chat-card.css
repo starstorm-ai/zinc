@@ -1,0 +1,133 @@
+.chatCard {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  background: var(--colorNeutralBackground1);
+}
+
+.chatCardMessages {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.chatCardComposer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 10px 14px 14px;
+  overflow: hidden;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 24px;
+  background: var(--colorNeutralBackground1);
+  box-shadow: var(--shadow4);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.chatCardComposer:focus-within {
+  border-color: var(--colorNeutralStroke1);
+  box-shadow: var(--shadow8);
+}
+
+.chatCardComposerTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 88px;
+}
+
+.chatCardInput.fui-Textarea {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 82px;
+  max-height: 180px;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 24px 0 0 0;
+  background: transparent;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.chatCardInput.fui-Textarea::after,
+.chatCardInput.fui-Textarea:focus-within::after {
+  display: none !important;
+  content: none !important;
+}
+
+.chatCardInput.fui-Textarea:hover,
+.chatCardInput.fui-Textarea:focus-within {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.chatCardInput textarea {
+  min-height: 82px;
+  max-height: 180px;
+  padding: 18px 20px 8px;
+  border: 0 !important;
+  border-radius: inherit;
+  outline: 0 !important;
+  background: transparent;
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  resize: none;
+}
+
+.chatCardInput textarea::placeholder {
+  color: var(--colorNeutralForeground3);
+}
+
+.chatCardFooter {
+  min-width: 0;
+  padding: 4px 14px 10px 10px;
+  overflow: hidden;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatCardAction.fui-Button {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  margin-right: 16px;
+  padding: 0;
+  border-radius: var(--borderRadiusCircular) !important;
+}
+
+.chatCardAction.fui-Button:disabled {
+  border-color: var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground3);
+  color: var(--colorNeutralForegroundDisabled);
+  opacity: 1;
+}
+
+.chatCardAction.stop.fui-Button {
+  border-color: var(--colorPaletteRedBorder2);
+  background: var(--colorPaletteRedBackground1);
+  color: var(--colorPaletteRedForeground1);
+}
+
+.chatCardAction.stop.fui-Button:hover {
+  border-color: var(--colorPaletteRedBorder2);
+  background: var(--colorPaletteRedBackground2);
+}
+
+.chatCardComposer.disabled {
+  background: var(--colorNeutralBackground2);
+}
+
+.chatCardError {
+  margin: 0 12px;
+}

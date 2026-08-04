@@ -3,7 +3,7 @@ import { committedIntegerValue } from "./inspector-values";
 
 const timeoutBounds = { min: 1, max: 86_400 };
 
-describe("committedIntegerValue", () => {
+describe("inspector committedIntegerValue", () => {
   it("uses the numeric value emitted by SpinButton controls", () => {
     expect(committedIntegerValue(3_605, undefined, timeoutBounds)).toBe(3_605);
   });

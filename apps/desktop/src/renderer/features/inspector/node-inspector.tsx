@@ -31,13 +31,13 @@ import type { BindingValue, FieldBinding, NodeKind } from "@any-harness/node-sch
 import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "@any-harness/node-schema";
 import type { ExecutionSnapshot } from "@any-harness/execution-engine";
 import { DEFAULT_WORKFLOW_TIMEOUT_MS, MAX_NODE_TIMEOUT_MS, MIN_NODE_TIMEOUT_MS, type EditableWorkflowGraph } from "@any-harness/workflow";
-import { InspectorSection, InspectorTabs } from "./inspector-components";
+import type { AgentDetection } from "../agents/types";
+import { InspectorSection, InspectorTabs } from "./inspector-fields";
 import { committedIntegerValue } from "./inspector-values";
 
-type AgentDetection = { profile: { id: string; name: string }; installed: boolean; modes: string[] };
 const inspectorModeStorageKey = "any-harness.inspector-advanced";
 
-export function NodeInspectorV03({
+export function NodeInspector({
   node,
   graph,
   runGraph,
@@ -61,7 +61,7 @@ export function NodeInspectorV03({
   const effectiveTimeoutSec = (node.timeout?.durationMs ?? graph?.settings.defaultTimeoutMs ?? DEFAULT_WORKFLOW_TIMEOUT_MS) / 1000;
 
   return (
-    <div className="inspectorBody v03Inspector">
+    <div className="inspectorBody selectionInspector">
       <InspectorTabs advanced={advanced} onAdvancedChange={setAdvanced} />
 
       {!advanced && (

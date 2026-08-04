@@ -1,0 +1,48 @@
+.navigationPanel.fui-NavDrawer {
+  width: var(--navigation-panel-width, 280px);
+  max-width: var(--navigation-panel-width, 280px);
+  min-width: var(--navigation-panel-width, 280px);
+  height: 100%;
+  min-height: 0;
+  border-right: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground1);
+  box-shadow: none;
+}
+
+.navigationPanelHeader.fui-NavDrawerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px 10px;
+  border-bottom: 1px solid var(--colorNeutralStroke2);
+}
+
+.navigationPanelHeading {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.navigationPanelHeading .fui-Text:last-child {
+  overflow: hidden;
+  color: var(--colorNeutralForeground3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navigationPanelBody.fui-NavDrawerBody {
+  min-height: 0;
+  padding: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.navigationPanelFooter.fui-NavDrawerFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--colorNeutralStroke2);
+  color: var(--colorNeutralForeground3);
+}

@@ -37,6 +37,7 @@ export type CardTreeNode = {
   children: CardTreeNode[];
 };
 
+/** Any Harness adapter that maps an editable workflow graph into the card composer UI. */
 export function WorkflowCardComposer({
   graph,
   selectedNodeId,

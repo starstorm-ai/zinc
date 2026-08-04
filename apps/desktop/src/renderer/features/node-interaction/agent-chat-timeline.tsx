@@ -52,11 +52,13 @@ import type {
   AgentTimelineItem,
   ApprovalDecision
 } from "./agent-timeline";
+import "./agent-chat-timeline.css";
 
 type ApprovalRequestItem = Extract<AgentTimelineItem, { kind: "approval_request" }>;
 type UserInputRequestItem = Extract<AgentTimelineItem, { kind: "user_input_request" }>;
 type InterruptRequestItem = ApprovalRequestItem | UserInputRequestItem;
 
+/** Renders the Any Harness agent event view model inside a host-provided chat surface. */
 export function AgentChatTimeline({
   items,
   agentName,

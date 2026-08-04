@@ -17,6 +17,7 @@ import {
 import type { BuiltinNodeKind, NodeKind } from "@any-harness/node-schema";
 import type { EditableWorkflowGraph } from "@any-harness/workflow";
 
+/** Central display vocabulary for workflow nodes across canvas, cards, and inspectors. */
 export function workflowNodeTypeLabel(type: NodeKind) {
   const labels: Record<BuiltinNodeKind, string> = {
     "any-harness:agent": "Agent",
