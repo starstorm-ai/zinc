@@ -29,6 +29,7 @@ export function currentAgentConversation(graphs: ExecutionSnapshot[], nodeId: st
 
 export function upsertAgentConversationGraph(graphs: ExecutionSnapshot[], graph: ExecutionSnapshot) {
   const existing = graphs.findIndex((item) => item.run.id === graph.run.id);
+  if (existing >= 0 && graphs[existing].run.revision > graph.run.revision) return graphs;
   const next = existing >= 0
     ? graphs.map((item, index) => index === existing ? graph : item)
     : [...graphs, graph];

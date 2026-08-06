@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { ExecutionEvent } from "@any-harness/execution-engine";
 
 const api = {
   listWorkflows: (query?: unknown) => ipcRenderer.invoke("workflows:list", query),
@@ -34,8 +35,8 @@ const api = {
   detectAgents: () => ipcRenderer.invoke("agents:detect"),
   resolveAgentRequest: (input: unknown) => ipcRenderer.invoke("agents:resolveRequest", input),
   selectDirectory: (defaultPath = "") => ipcRenderer.invoke("system:selectDirectory", defaultPath),
-  onExecutionEvent: (callback: (event: unknown) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+  onExecutionEvent: (callback: (event: ExecutionEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: ExecutionEvent) => callback(payload);
     ipcRenderer.on("executions:event", listener);
     return () => ipcRenderer.off("executions:event", listener);
   },

@@ -29,16 +29,23 @@ describe("agent conversation history", () => {
   });
 
   it("updates a run snapshot without duplicating it", () => {
-    const initial = snapshot("run-1", "2026-01-01T00:00:00.000Z");
-    const updated = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current");
+    const initial = snapshot("run-1", "2026-01-01T00:00:00.000Z", undefined, undefined, 1);
+    const updated = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 2);
 
     expect(upsertAgentConversationGraph([initial], updated)).toEqual([updated]);
   });
+
+  it("does not replace a conversation run with an older revision", () => {
+    const current = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 4);
+    const stale = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 2);
+
+    expect(upsertAgentConversationGraph([current], stale)).toEqual([current]);
+  });
 });
 
-function snapshot(id: string, createdAt: string, eventThreadId?: string, requestedThreadId?: string) {
+function snapshot(id: string, createdAt: string, eventThreadId?: string, requestedThreadId?: string, revision = 1) {
   return {
-    run: { id, createdAt, startNodeId: "agent", workflowId: "workflow", agentThreadId: requestedThreadId },
+    run: { id, revision, createdAt, startNodeId: "agent", workflowId: "workflow", agentThreadId: requestedThreadId },
     events: eventThreadId ? [{ id: `event-${id}`, nodeId: "agent", type: "agent.message", payload: { threadId: eventThreadId } }] : []
   } as unknown as ExecutionSnapshot;
 }
