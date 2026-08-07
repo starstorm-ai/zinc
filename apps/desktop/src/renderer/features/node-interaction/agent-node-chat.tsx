@@ -34,7 +34,7 @@ export function AgentNodeChat({
       ...buildAgentInputDialogue(graph, node.id),
       ...buildAgentDialogue(graph.events, node.id)
     ]),
-    [runGraphs, node.id]
+    [node.id, runGraphs]
   );
   const timelineItems = useMemo(() => agentDialogueToTimeline(dialogue), [dialogue]);
 

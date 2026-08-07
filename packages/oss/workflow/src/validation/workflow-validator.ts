@@ -295,7 +295,11 @@ function dataPathSegments(path: string) {
 function validateRequiredInputBindings(dsl: CompiledWorkflow, node: WorkflowNodeSpec, errors: string[]) {
   const hasIncomingEdge = dsl.edges.some((edge) => edge.to === node.id);
   if (!hasIncomingEdge && (node.kind === BUILTIN_NODE_KINDS.agent || node.kind === BUILTIN_NODE_KINDS.shell)) return;
-  const required = Array.isArray(node.io.inputSchema.required) ? node.io.inputSchema.required.map(String) : [];
+  if (node.kind === BUILTIN_NODE_KINDS.agent && !bindingProvidesAgentInstructions(node)) {
+    errors.push(`${node.id}: required input /prompt has no binding`);
+  }
+  const required = (Array.isArray(node.io.inputSchema.required) ? node.io.inputSchema.required.map(String) : [])
+    .filter((field) => node.kind !== BUILTIN_NODE_KINDS.agent || field !== "prompt");
   const properties = node.io.inputSchema.properties && typeof node.io.inputSchema.properties === "object"
     ? node.io.inputSchema.properties as Record<string, unknown>
     : {};
@@ -319,6 +323,28 @@ function validateRequiredInputBindings(dsl: CompiledWorkflow, node: WorkflowNode
       }
     }
   }
+}
+
+function bindingProvidesAgentInstructions(node: WorkflowNodeSpec) {
+  const rootBinding = node.io.bindings.find((binding) => binding.target === "" && binding.value.kind !== "default");
+  if (rootBinding) {
+    if (rootBinding.value.kind === "literal") {
+      const value = recordValue(rootBinding.value.value);
+      if (hasNonEmptyText(value?.prompt) || hasNonEmptyText(value?.systemPrompt)) return true;
+    } else if (!rootBinding.optional) {
+      return true;
+    }
+  }
+  return ["/prompt", "/systemPrompt"].some((target) => {
+    const binding = node.io.bindings.find((item) => item.target === target && item.value.kind !== "default");
+    if (!binding) return false;
+    if (binding.value.kind === "literal") return hasNonEmptyText(binding.value.value);
+    return !binding.optional;
+  });
+}
+
+function hasNonEmptyText(value: unknown) {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function validateTemplate(binding: FieldBinding, nodeId: string, errors: string[]) {

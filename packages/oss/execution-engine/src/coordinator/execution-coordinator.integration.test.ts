@@ -103,6 +103,33 @@ describe("ExecutionCoordinator", () => {
     expect(snapshot.events.some((event) => event.type === "node.failed")).toBe(false);
   });
 
+  it("keeps node Agent threads isolated and reuses each node thread on later runs", async () => {
+    const downstreamThreadIds: Array<string | undefined> = [];
+    const { coordinator } = createFixture(async (_attempt, nodeId, context) => {
+      if (nodeId === "first") await context.emit("agent.message", { role: "agent", content: "First turn", threadId: "thread-first" });
+      if (nodeId === "second") {
+        downstreamThreadIds.push(context.snapshot.run.agentThreadIds?.second);
+        await context.emit("agent.message", { role: "agent", content: "Second turn", threadId: "thread-second" });
+      }
+      return {
+        status: "succeeded",
+        output: { exitCode: 0, processStatus: "completed", stdout: "ok", stderr: "" },
+        outlets: ["success"],
+      };
+    });
+    const firstCompleted = waitForEvent(coordinator, "run.completed");
+    const firstRun = await coordinator.createAndStart({ workflowId: "wf_test", startNodeId: "first", payload: {} });
+    await firstCompleted;
+    const firstSnapshot = await coordinator.getRunGraph(firstRun.id);
+
+    const secondCompleted = waitForEvent(coordinator, "run.completed");
+    await coordinator.createAndStart({ workflowId: "wf_test", startNodeId: "first", payload: {} });
+    await secondCompleted;
+
+    expect(firstSnapshot.run.agentThreadIds).toEqual({ first: "thread-first", second: "thread-second" });
+    expect(downstreamThreadIds).toEqual([undefined, "thread-second"]);
+  });
+
   it("retries a retryable failure before routing success", async () => {
     const { coordinator, graph, version } = createFixture((attempt, nodeId) => nodeId === "first" && attempt === 1
       ? {

@@ -12,6 +12,8 @@ export interface ExecutionRun {
   workflowId: string;
   workflowVersionId: string;
   startNodeId: string;
+  agentThreadIds?: Record<string, string>;
+  /** @deprecated Use agentThreadIds keyed by workflow node id. */
   agentThreadId?: string;
   status: ExecutionRunStatus;
   initialInput: JsonValue;

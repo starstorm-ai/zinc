@@ -120,12 +120,21 @@ export class ExecutionCoordinator {
     const runtimeRoot = this.workspaceRoot();
     const initialInput = resolveInitialNodeInput(initialNode, input.payload, runtimeRoot);
     const now = this.clock.now();
+    const previousRuns = (await this.store.listRuns())
+      .filter((run) => run.workflowId === version.workflowId)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    const agentThreadIds = inheritedAgentThreadIds(previousRuns);
+    if (initialNode.kind === BUILTIN_NODE_KINDS.agent) {
+      if (input.agentThreadId) agentThreadIds[initialNode.id] = input.agentThreadId;
+      else delete agentThreadIds[initialNode.id];
+    }
     const run: ExecutionRun = {
       id: this.ids.next("run"),
       revision: 0,
       workflowId: version.workflowId,
       workflowVersionId: version.id,
       startNodeId: initialNode.id,
+      agentThreadIds,
       agentThreadId: initialNode.kind === BUILTIN_NODE_KINDS.agent ? input.agentThreadId : undefined,
       status: "created",
       initialInput,
@@ -965,9 +974,26 @@ function cancelPersistedRun(data: MutableExecutionData, runId: string, reason: s
 
 function appendEvent(data: MutableExecutionData, runId: string, nodeId: string | undefined, type: string, payload: unknown): ExecutionEvent {
   const sequence = Math.max(0, ...data.events.filter((item) => item.runId === runId).map((item) => item.sequence)) + 1;
-  const event: ExecutionEvent = { id: data.nextId("evt"), runId, nodeId, type, payload: toJson(payload), sequence, createdAt: data.now };
+  const jsonPayload = toJson(payload);
+  const run = requireRun(data, runId);
+  const threadId = asObject(jsonPayload).threadId;
+  if (type.startsWith("agent.") && nodeId && typeof threadId === "string" && threadId) {
+    run.agentThreadIds = { ...(run.agentThreadIds ?? {}), [nodeId]: threadId };
+    if (nodeId === run.startNodeId) run.agentThreadId = threadId;
+  }
+  const event: ExecutionEvent = { id: data.nextId("evt"), runId, nodeId, type, payload: jsonPayload, sequence, createdAt: data.now };
   data.events.push(event);
   return event;
+}
+
+function inheritedAgentThreadIds(runs: ExecutionRun[]) {
+  const latestWithNodeThreads = [...runs].reverse().find((run) => run.agentThreadIds);
+  if (latestWithNodeThreads?.agentThreadIds) return { ...latestWithNodeThreads.agentThreadIds };
+  const result: Record<string, string> = {};
+  for (const run of runs) {
+    if (run.agentThreadId) result[run.startNodeId] = run.agentThreadId;
+  }
+  return result;
 }
 
 function requireRun(data: MutableExecutionData, id: string) { const value = data.runs.find((item) => item.id === id); if (!value) throw new Error(`Run not found: ${id}`); return value; }

@@ -56,7 +56,12 @@ describe("AgentNodeExecutor", () => {
       additionalProperties: false
     };
     const snapshot = {
-      run: { workspaceRoot: "/workspace", agentThreadId: "thread-existing" },
+      run: {
+        workspaceRoot: "/workspace",
+        startNodeId: "other-agent",
+        agentThreadId: "thread-for-other-agent",
+        agentThreadIds: { agent: "thread-existing" }
+      },
       workflow: { settings: { defaultTimeoutMs: 60_000 } }
     } as unknown as ExecutionSnapshot;
 
@@ -117,6 +122,27 @@ describe("AgentNodeExecutor", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("starts an agent with a system prompt and no user prompt", async () => {
+    const runTurn = vi.fn(async () => ({ processStatus: "completed" as const, outputText: "done" }));
+    const node = createDefaultNodeDefinitions().normalize({
+      id: "agent", kind: BUILTIN_NODE_KINDS.agent, kindVersion: 1, name: "Agent",
+      config: { agentProfileId: fakeProfile.id, result: { mode: "textOnly" } }
+    });
+
+    const outcome = await new AgentNodeExecutor(fakeAgents(runTurn)).execute({
+      runId: "run-1", attemptId: "attempt-1", attempt: 1, scopeId: "scope-1", node,
+      input: { systemPrompt: "Perform the configured review.", cwd: "/workspace/project" },
+      snapshot: { run: { workspaceRoot: "/workspace" }, workflow: { settings: { defaultTimeoutMs: 60_000 } } } as unknown as ExecutionSnapshot,
+      emit: vi.fn(async () => undefined)
+    });
+
+    expect(outcome).toMatchObject({ status: "succeeded", output: "done" });
+    expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({
+      systemPrompt: "Perform the configured review.",
+      prompt: ""
+    }));
   });
 
   it.each([

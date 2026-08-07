@@ -19,7 +19,11 @@ export function createNodeIo(type: BuiltinNodeKind, workspacePath = ""): Workflo
         skills: { type: "array", items: { type: "string", minLength: 1 } },
         mcp: { type: "object", additionalProperties: true }
       },
-      required: ["prompt", "cwd"],
+      required: ["cwd"],
+      anyOf: [
+        { required: ["prompt"] },
+        { required: ["systemPrompt"], properties: { systemPrompt: { minLength: 1 } } }
+      ],
       additionalProperties: false
     },
     bindings: [

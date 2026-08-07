@@ -1,5 +1,5 @@
 import { canonicalJson } from "@any-harness/core";
-import { createDefaultNodeDefinitions, type NodeDefinitionRegistryPort } from "@any-harness/node-schema";
+import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions, type NodeDefinitionRegistryPort, type WorkflowNodeSpec } from "@any-harness/node-schema";
 import type {
   CompiledWorkflow,
   EditableWorkflowGraph,
@@ -18,13 +18,28 @@ export function compileWorkflow(document: WorkflowDocument, definitions: NodeDef
     description: definition.description ?? "",
     ...(definition.state ? { state: structuredClone(definition.state) } : {}),
     settings: structuredClone(definition.settings),
-    nodes: structuredClone(definition.nodes),
+    nodes: definition.nodes.map((node) => normalizeCompiledNode(node, definitions)),
     edges: structuredClone(definition.edges),
     requiredCapabilities: [...new Set(definition.nodes.flatMap((node) =>
       definitions.get(node.kind).requiredCapabilities(node.config)
     ))].sort(),
   };
   return { ...compiled, contentHash: stableContentHash(compiled) };
+}
+
+function normalizeCompiledNode(node: WorkflowNodeSpec, definitions: NodeDefinitionRegistryPort): WorkflowNodeSpec {
+  const compiled = structuredClone(node);
+  if (compiled.kind !== BUILTIN_NODE_KINDS.agent) return compiled;
+  const defaultInputSchema = definitions.get(compiled.kind).inputSchema(compiled.config);
+  const required = Array.isArray(compiled.io.inputSchema.required)
+    ? compiled.io.inputSchema.required.map(String).filter((name) => name !== "prompt")
+    : compiled.io.inputSchema.required;
+  compiled.io.inputSchema = {
+    ...compiled.io.inputSchema,
+    required,
+    anyOf: defaultInputSchema.anyOf,
+  };
+  return compiled;
 }
 
 export function editableGraphFromDocument(document: WorkflowDocument): EditableWorkflowGraph {

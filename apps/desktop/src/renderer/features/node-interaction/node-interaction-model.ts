@@ -35,25 +35,25 @@ type OrderedAgentDialogueGroup = Omit<OrderedAgentDialogueMessage, "content"> & 
   content: AgentDialogueContentItem[];
 };
 
-export function buildAgentDialogue(events: ExecutionEvent[], nodeId: string): AgentDialogueMessage[] {
-  const runtimeEvents = events.filter((event) => event.nodeId === nodeId && event.type.startsWith("agent."));
+export function buildAgentDialogue(events: ExecutionEvent[], nodeId?: string): AgentDialogueMessage[] {
+  const runtimeEvents = events.filter((event) => (!nodeId || event.nodeId === nodeId) && event.type.startsWith("agent."));
   const latestByItem = new Map<string, string>();
   for (const event of runtimeEvents) {
     const payload = asRecord(event.payload);
     const itemId = typeof payload.itemId === "string" ? payload.itemId : undefined;
     if (itemId && ["agent.message", "agent.tool.call", "agent.mcp.call"].includes(event.type)) {
-      latestByItem.set(`${event.type}:${itemId}`, event.id);
+      latestByItem.set(`${event.nodeId ?? "runtime"}:${event.type}:${itemId}`, event.id);
     }
   }
 
   const groups = new Map<string, OrderedAgentDialogueGroup>();
   const standalone: OrderedAgentDialogueMessage[] = [];
   const getGroup = (role: AgentDialogueRole, turnId: string | undefined, event: ExecutionEvent) => {
-    const key = `${role}:${turnId ?? event.id}`;
+    const key = `${event.nodeId ?? "runtime"}:${role}:${turnId ?? event.id}`;
     const existing = groups.get(key);
     if (existing) return existing;
     const group: OrderedAgentDialogueGroup = {
-      id: `dialogue-${nodeId}-${key}`,
+      id: `dialogue-${key}`,
       role,
       content: [],
       status: "completed",
@@ -67,7 +67,7 @@ export function buildAgentDialogue(events: ExecutionEvent[], nodeId: string): Ag
   for (const event of runtimeEvents) {
     const payload = asRecord(event.payload);
     const itemId = typeof payload.itemId === "string" ? payload.itemId : undefined;
-    if (itemId && latestByItem.get(`${event.type}:${itemId}`) !== event.id) continue;
+    if (itemId && latestByItem.get(`${event.nodeId ?? "runtime"}:${event.type}:${itemId}`) !== event.id) continue;
     const turnId = typeof payload.turnId === "string" ? payload.turnId : undefined;
 
     if (event.type === "agent.message") {
@@ -154,7 +154,13 @@ export function buildAgentInputDialogue(graph: ExecutionSnapshot, nodeId: string
   const packet = execution ? graph.packets.find((item) => item.id === execution.inputPacketId) : undefined;
   const prompt = asRecord(packet?.value).prompt;
   if (typeof prompt !== "string" || !prompt.trim()) return [];
-  return [{ id: `agent-input-${execution?.id ?? nodeId}`, role: "user", content: prompt, status: "completed", createdAt: Date.parse(execution?.createdAt ?? graph.run.createdAt) }];
+  return [{
+    id: `agent-input-${execution?.id ?? nodeId}`,
+    role: "user",
+    content: prompt,
+    status: "completed",
+    createdAt: Date.parse(execution?.createdAt ?? graph.run.createdAt)
+  }];
 }
 
 export function collectShellTranscript(events: ExecutionEvent[], nodeId: string) {

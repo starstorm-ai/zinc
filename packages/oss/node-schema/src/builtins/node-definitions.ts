@@ -37,7 +37,11 @@ export const agentInputSchema = (): JsonSchema => ({
     cwd: { type: "string", minLength: 1 },
     skills: { type: "array", items: { type: "string", minLength: 1 } },
     mcp: { type: "object", additionalProperties: true },
-  }, ["prompt", "cwd"]),
+  }, ["cwd"]),
+  anyOf: [
+    { required: ["prompt"] },
+    { required: ["systemPrompt"], properties: { systemPrompt: { minLength: 1 } } },
+  ],
   additionalProperties: false,
 });
 

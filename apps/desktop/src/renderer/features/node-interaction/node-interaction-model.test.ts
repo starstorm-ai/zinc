@@ -24,6 +24,29 @@ describe("node interaction event model", () => {
     expect((chats[1].content as unknown[]).filter((item) => (item as { type?: string }).type === "function_call")).toHaveLength(1);
   });
 
+  it("keeps messages from separate Agent turns even when provider item ids repeat", () => {
+    const chats = buildAgentDialogue([
+      event(1, "agent.message", { turnId: "turn-1", itemId: "message", role: "agent", content: "First turn" }, "agent-a"),
+      event(2, "agent.message", { turnId: "turn-2", itemId: "message", role: "agent", content: "Second turn" }, "agent-b")
+    ]);
+
+    expect(chats).toHaveLength(2);
+    expect(chats[0].content).toEqual(expect.arrayContaining([expect.objectContaining({ content: [{ type: "output_text", text: "First turn" }] })]));
+    expect(chats[1].content).toEqual(expect.arrayContaining([expect.objectContaining({ content: [{ type: "output_text", text: "Second turn" }] })]));
+  });
+
+  it("shows only events produced by the selected Agent node", () => {
+    const chats = buildAgentDialogue([
+      event(1, "agent.message", { turnId: "turn-1", itemId: "upstream", role: "agent", content: "Upstream message" }, "agent-a"),
+      event(2, "agent.message", { turnId: "turn-2", itemId: "selected", role: "agent", content: "Selected message" }, "agent-b")
+    ], "agent-b");
+
+    expect(chats).toHaveLength(1);
+    expect(chats[0].content).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content: [{ type: "output_text", text: "Selected message" }] })
+    ]));
+  });
+
   it("keeps shell output in terminal order and preserves its stream", () => {
     const output = collectShellTranscript([
       event(1, "node.stdout", { chunk: "hello" }, "shell-1"),

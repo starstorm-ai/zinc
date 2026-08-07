@@ -97,6 +97,29 @@ describe("WorkflowApplicationService", () => {
     expect(first.compiledWorkflow.contentHash).toMatch(/^wf-[0-9a-f]{8}$/);
   });
 
+  it("publishes a downstream agent that uses only a system prompt", async () => {
+    const { service } = fixture();
+    const draft = await service.createDraft();
+    const withAgent = await service.applyOperations(draft.id, draft.revision, [
+      { type: "node.add", node: { id: "review", kind: BUILTIN_NODE_KINDS.agent, name: "Review", x: 300, y: 0 } },
+      { type: "edge.add", edge: { from: "agent", to: "review", outlet: "success" } },
+    ]);
+    const graph = editableGraphFromDocument(withAgent.document);
+    const review = graph.nodes.find((node) => node.id === "review");
+    if (!review) throw new Error("Expected review agent");
+    review.io.bindings = review.io.bindings.filter((binding) => !["/systemPrompt", "/prompt", "/cwd"].includes(binding.target));
+    review.io.bindings.push(
+      { target: "/systemPrompt", value: { kind: "literal", value: "Review the upstream result." }, optional: true },
+      { target: "/cwd", value: { kind: "literal", value: "/workspace" } },
+    );
+
+    const updated = await service.applyOperations(withAgent.id, withAgent.revision, [{ type: "graph.replace", graph }]);
+    const version = await service.publish(updated.id, updated.revision);
+
+    expect(version.validation.ok).toBe(true);
+    expect(version.validation.errors).not.toContain("review: required input /prompt has no binding");
+  });
+
   it("rejects unsupported WorkflowDocument schema versions on import", async () => {
     const { service } = fixture();
     const draft = await service.createDraft();

@@ -28,6 +28,32 @@ describe("agent conversation history", () => {
     expect(currentAgentConversation([graph], "agent")).toEqual({ graphs: [graph], threadId: undefined });
   });
 
+  it("keeps different Agent node threads isolated", () => {
+    const graph = {
+      ...snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-a", undefined, 1, "agent-a", "agent-a"),
+      run: {
+        ...snapshot("run-1", "2026-01-01T00:00:00.000Z").run,
+        startNodeId: "agent-a",
+        agentThreadIds: { "agent-a": "thread-a", "agent-b": "thread-b" }
+      },
+      attempts: [{ workflowNodeId: "agent-a" }, { workflowNodeId: "agent-b" }],
+      events: [
+        { id: "event-a", nodeId: "agent-a", type: "agent.message", payload: { threadId: "thread-a" } },
+        { id: "event-b", nodeId: "agent-b", type: "agent.message", payload: { threadId: "thread-b" } }
+      ]
+    } as unknown as ExecutionSnapshot;
+
+    expect(agentThreadId(graph, "agent-a")).toBe("thread-a");
+    expect(agentThreadId(graph, "agent-b")).toBe("thread-b");
+    expect(currentAgentConversation([graph], "agent-b")).toEqual({ graphs: [graph], threadId: "thread-b" });
+  });
+
+  it("does not show unrelated runs for an Agent node that never participated", () => {
+    const graph = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-a", undefined, 1, "agent-a", "agent-a");
+
+    expect(currentAgentConversation([graph], "agent-b")).toEqual({ graphs: [], threadId: undefined });
+  });
+
   it("updates a run snapshot without duplicating it", () => {
     const initial = snapshot("run-1", "2026-01-01T00:00:00.000Z", undefined, undefined, 1);
     const updated = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 2);
@@ -43,9 +69,26 @@ describe("agent conversation history", () => {
   });
 });
 
-function snapshot(id: string, createdAt: string, eventThreadId?: string, requestedThreadId?: string, revision = 1) {
+function snapshot(
+  id: string,
+  createdAt: string,
+  eventThreadId?: string,
+  requestedThreadId?: string,
+  revision = 1,
+  eventNodeId = "agent",
+  startNodeId = "agent"
+) {
   return {
-    run: { id, revision, createdAt, startNodeId: "agent", workflowId: "workflow", agentThreadId: requestedThreadId },
-    events: eventThreadId ? [{ id: `event-${id}`, nodeId: "agent", type: "agent.message", payload: { threadId: eventThreadId } }] : []
+    run: {
+      id,
+      revision,
+      createdAt,
+      startNodeId,
+      workflowId: "workflow",
+      agentThreadIds: requestedThreadId ? { [eventNodeId]: requestedThreadId } : undefined,
+      agentThreadId: startNodeId === eventNodeId ? requestedThreadId : undefined
+    },
+    attempts: [{ workflowNodeId: eventNodeId }],
+    events: eventThreadId ? [{ id: `event-${id}`, nodeId: eventNodeId, type: "agent.message", payload: { threadId: eventThreadId } }] : []
   } as unknown as ExecutionSnapshot;
 }

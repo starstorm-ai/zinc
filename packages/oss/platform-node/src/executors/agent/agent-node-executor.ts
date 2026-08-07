@@ -9,7 +9,7 @@ import type { AgentServicePort } from "../../ports";
 
 interface AgentNodeInput {
   systemPrompt?: string;
-  prompt: string;
+  prompt?: string;
   cwd: string;
   skills?: string[];
   mcp?: Record<string, JsonValue>;
@@ -27,7 +27,9 @@ export class AgentNodeExecutor implements NodeExecutor {
     const profileId = String(context.node.config.agentProfileId ?? "");
     const storedProfile = (await this.agents.listProfiles()).find((item) => item.id === profileId);
     if (!storedProfile) return failure("AGENT_PROFILE_NOT_FOUND", `Agent profile not found: ${profileId}`, false);
-    if (!input.prompt?.trim()) return failure("AGENT_PROMPT_REQUIRED", "Resolved Agent input.prompt is required", false);
+    if (!input.prompt?.trim() && !input.systemPrompt?.trim()) {
+      return failure("AGENT_PROMPT_REQUIRED", "Resolved Agent input.prompt or input.systemPrompt is required", false);
+    }
     if (!input.cwd?.trim()) return failure("AGENT_CWD_REQUIRED", "Resolved Agent input.cwd is required", false);
 
     let profile: AgentProfile;
@@ -62,8 +64,9 @@ export class AgentNodeExecutor implements NodeExecutor {
       attempt: context.attempt,
       profile,
       systemPrompt: input.systemPrompt,
-      prompt: input.prompt,
-      threadId: context.snapshot.run.agentThreadId,
+      prompt: input.prompt ?? "",
+      threadId: context.snapshot.run.agentThreadIds?.[context.node.id]
+        ?? (context.snapshot.run.startNodeId === context.node.id ? context.snapshot.run.agentThreadId : undefined),
       skills,
       mcpServers,
       cwd: input.cwd,

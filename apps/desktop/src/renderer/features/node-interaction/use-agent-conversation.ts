@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionRun, ExecutionSnapshot } from "@any-harness/execution-engine";
 import {
-  agentThreadId,
+  agentNodeParticipated,
   currentAgentConversation,
+  graphHasAgentThread,
   type AgentConversation,
   upsertAgentConversationGraph
 } from "./agent-conversation";
@@ -47,52 +48,59 @@ export function useAgentConversation({
       ...current,
       [key]: { graphs: [], loading: true, loaded: false, resetAt }
     }));
-    const matchingRuns = runs.filter((run) =>
-      run.workflowId === workflowId
-      && run.startNodeId === nodeId
-      && (!resetAt || Date.parse(run.createdAt) >= resetAt)
-    );
+    const matchingRuns = runs.filter((run) => run.workflowId === workflowId && (!resetAt || Date.parse(run.createdAt) >= resetAt));
     void Promise.all(matchingRuns.map((run) =>
       clientRef.current.getRunGraph(run.id) as Promise<ExecutionSnapshot>
     ))
       .then((snapshots) => {
-        const currentConversation = currentAgentConversation(snapshots, nodeId);
         setConversations((current) => {
-          if (current[key]?.loaded) return current;
+          const existing = current[key];
+          const graphs = snapshots.reduce(
+            (items, snapshot) => upsertAgentConversationGraph(items, snapshot),
+            existing?.graphs ?? []
+          );
+          const currentConversation = currentAgentConversation(graphs, nodeId);
           return {
             ...current,
-            [key]: { ...currentConversation, loading: false, loaded: true, resetAt }
+            [key]: { ...existing, ...currentConversation, loading: false, loaded: true, resetAt }
           };
         });
       })
       .catch((error: unknown) => {
         setConversations((current) => ({
           ...current,
-          [key]: { graphs: [], loading: false, loaded: true, resetAt }
+          [key]: { ...current[key], graphs: current[key]?.graphs ?? [], loading: false, loaded: true, resetAt }
         }));
         onErrorRef.current?.(error instanceof Error ? error.message : String(error));
       });
   }, [conversations, key, nodeId, resetStoragePrefix, runs, runsLoaded, workflowId]);
 
   const acceptSnapshot = useCallback((snapshot: ExecutionSnapshot) => {
-    const snapshotNodeId = snapshot.run.startNodeId;
-    const snapshotKey = `${snapshot.run.workflowId}:${snapshotNodeId}`;
     setConversations((current) => {
-      const currentConversation = current[snapshotKey];
-      if (!currentConversation) return current;
-      if (currentConversation.resetAt && Date.parse(snapshot.run.createdAt) < currentConversation.resetAt) return current;
-      const snapshotThreadId = agentThreadId(snapshot, snapshotNodeId);
-      if (currentConversation.threadId && snapshotThreadId && currentConversation.threadId !== snapshotThreadId) return current;
-      return {
-        ...current,
-        [snapshotKey]: {
-          ...currentConversation,
-          graphs: upsertAgentConversationGraph(currentConversation.graphs, snapshot),
-          threadId: currentConversation.threadId ?? snapshotThreadId,
-          loading: false,
-          loaded: true
+      let next = current;
+      for (const [conversationKey, currentConversation] of Object.entries(current)) {
+        const prefix = `${snapshot.run.workflowId}:`;
+        if (!conversationKey.startsWith(prefix)) continue;
+        const conversationNodeId = conversationKey.slice(prefix.length);
+        if (currentConversation.resetAt && Date.parse(snapshot.run.createdAt) < currentConversation.resetAt) continue;
+        if (currentConversation.threadId) {
+          if (!graphHasAgentThread(snapshot, conversationNodeId, currentConversation.threadId)) continue;
+        } else if (!agentNodeParticipated(snapshot, conversationNodeId)) {
+          continue;
         }
-      };
+        const graphs = upsertAgentConversationGraph(currentConversation.graphs, snapshot);
+        const updatedConversation = currentAgentConversation(graphs, conversationNodeId);
+        next = {
+          ...next,
+          [conversationKey]: {
+            ...currentConversation,
+            ...updatedConversation,
+            loading: false,
+            loaded: true
+          }
+        };
+      }
+      return next;
     });
   }, []);
 
