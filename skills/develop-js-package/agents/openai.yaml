@@ -1,0 +1,4 @@
+interface:
+  display_name: "Develop JS Package"
+  short_description: "Build maintain and verify publishable JavaScript packages"
+  default_prompt: "Use $develop-js-package to design, implement, and verify this JavaScript package."
