@@ -1,7 +1,7 @@
 import type {
   AgentDialogueContentItem,
   AgentDialogueMessage
-} from "./node-interaction-model";
+} from "./agent-dialogue";
 
 /** UI-facing status vocabulary derived from provider-neutral execution events. */
 export type AgentTimelineStatus =

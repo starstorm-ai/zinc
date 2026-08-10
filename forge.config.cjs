@@ -55,7 +55,7 @@ module.exports = {
       /^\/apps\/desktop\/(?:src|tsconfig\.json)(?:\/|$)/,
       /^\/\.env(?:\.|$)/,
       /^\/\.(?:gitignore|workflow\.json)$/,
-      /^\/(?:forge\.config\.cjs|tsconfig(?:\.[^/]+)?\.json|vite\.config\.ts|vitest(?:\.[^/]+)?\.config\.ts|\.nvmrc)$/,
+      /^\/(?:forge\.config\.cjs|tsconfig(?:\.[^/]+)?\.json|vite(?:\.[^/]+)?\.config\.ts|vitest(?:\.[^/]+)?\.config\.ts|\.nvmrc)$/,
       /^\/dist\/.*\.(?:map|test\.js|test\.d\.ts)$/,
       /^\/node_modules\/\.(?:package-lock\.json|vite)(?:\/|$)/,
       /^\/node_modules\/sql\.js\/dist\/.*\.wasm$/

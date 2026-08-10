@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentDialogueToTimeline } from "./agent-timeline";
-import type { AgentDialogueMessage } from "./node-interaction-model";
+import type { AgentDialogueMessage } from "./agent-dialogue";
 
 describe("agent interaction timeline", () => {
   it("adapts existing provider-neutral dialogue messages without merging calls into text", () => {

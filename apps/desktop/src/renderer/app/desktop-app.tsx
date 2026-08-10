@@ -16,62 +16,31 @@ import {
   Save20Regular
 } from "@fluentui/react-icons";
 import type { JsonValue } from "@any-harness/core";
-import type { BuiltinNodeKind } from "@any-harness/node-schema";
 import { editableGraphFromDocument, type EditableWorkflowGraph, type WorkflowRecord, type WorkflowValidationResult } from "@any-harness/workflow";
-import type { ProjectRecord } from "../../shared/project";
+import type { ProjectRecord } from "../../shared/contracts/project.contract";
 import appIconUrl from "../assets/app-icon.png";
-import type { AgentDetection } from "../features/agents/types";
-import { useExecutionRunTracker } from "../features/execution";
-import { SelectionInspectorPanel } from "../features/inspector/selection-inspector-panel";
+import type { AgentDetection } from "@any-harness/sdk/api";
+import { useRunTracker } from "../features/execution";
+import { buildInitialRunPayload } from "../features/execution/model/initial-run-payload";
+import { SelectionInspectorPanel } from "../features/inspector/components/selection-inspector-panel";
 import { NodeInteractionPanel, useAgentConversation } from "../features/node-interaction";
-import { ProjectNavigationPanel } from "../features/projects/project-navigation-panel";
+import { ProjectNavigationPanel } from "../features/projects/components/project-navigation-panel";
 import {
-  WorkflowCardComposer
-} from "../features/workflow-editor/workflow-card-composer";
-import { WorkflowCanvas } from "../features/workflow-editor/workflow-canvas";
+  WorkflowCardEditor
+} from "../features/workflow-editor/components/workflow-card-editor";
+import { WorkflowCanvas } from "../features/workflow-editor/components/workflow-canvas";
 import {
   workflowNodeAvatarProps,
   workflowNodeTypeLabel,
-} from "../features/workflow-editor/workflow-node-visuals";
-import { applyDefaultNodeCwds, createNodeIo } from "./workflow-node-defaults";
+} from "../features/workflow-editor/components/workflow-node-presentation";
+import { nodeTemplates, type NodeTemplate } from "../features/workflow-editor/model/node-templates";
+import { desktopClient } from "./desktop-client";
+import { useResizableInteractionPanel } from "./hooks/use-resizable-interaction-panel";
+import { applyDefaultNodeCwds, createNodeIo } from "../features/workflow-editor/model/workflow-node-defaults";
 import "../styles.css";
 
 const workflowViewStorageKey = "any-harness.workflow-view";
 type WorkflowViewMode = "canvas" | "cards";
-const cardAgentPanelMinHeight = 180;
-const cardAgentPanelFallbackHeight = 520;
-const cardWorkspaceMinHeight = 260;
-
-type NodeTemplate = { kind: BuiltinNodeKind; name: string; description: string; config: Record<string, unknown>; disabled?: boolean };
-
-const nodeTemplates: NodeTemplate[] = [
-  {
-    kind: "any-harness:agent",
-    name: "Agent node",
-    description: "Define role, model, instructions",
-    config: {
-      agentProfileId: "codex-default",
-      executionMode: "oneshot",
-      result: { mode: "structuredRequired" },
-      permissions: { access: "full" }
-    }
-  },
-  {
-    kind: "any-harness:shell",
-    name: "Shell node",
-    description: "Run a scoped command",
-    config: {
-      output: { maxOutputBytes: 256000, stripAnsi: true },
-      successPolicy: { exitCodes: [0], failOnStderr: false },
-      permissions: { requiresApproval: false, destructiveCommands: "ask" }
-    }
-  },
-  { kind: "any-harness:parallel", name: "Parallel node", description: "Fan out and merge", config: { branches: ["branch-1", "branch-2"], maxConcurrency: 2, failPolicy: "waitAll", joinId: "" }, disabled: true },
-  { kind: "any-harness:join", name: "Join node", description: "Wait for branches", config: { waitFor: "all", gatewayId: "" }, disabled: true },
-  { kind: "any-harness:if", name: "If node", description: "Route by condition", config: { condition: { mode: "expression", expression: { language: "javascript", source: "" } } } },
-  { kind: "any-harness:loop", name: "Loop node", description: "Repeat a bounded region", config: { condition: { mode: "expression", expression: { language: "javascript", source: "" } }, maxIterations: 3 } },
-  { kind: "any-harness:approval", name: "Approval node", description: "Pause for decision", config: { message: "Approve this step?", options: ["approved", "rejected"] }, disabled: true }
-];
 
 export function DesktopApp() {
   const saveToasterId = useId("save-toaster");
@@ -91,18 +60,8 @@ export function DesktopApp() {
   const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
     window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
   );
-  const [cardAgentPanelHeight, setCardAgentPanelHeight] = useState(cardAgentPanelFallbackHeight);
-  const [cardAgentPanelLimit, setCardAgentPanelLimit] = useState(cardAgentPanelFallbackHeight);
-  const [resizingCardAgentPanel, setResizingCardAgentPanel] = useState(false);
   const inspectorRef = useRef<HTMLDivElement>(null);
-  const cardEditorRef = useRef<HTMLElement>(null);
-  const cardAgentResizeRef = useRef<{
-    pointerId: number;
-    startY: number;
-    startHeight: number;
-    maxHeight: number;
-  }>();
-  const cardPanelInitializedRef = useRef(false);
+  const interactionPanel = useResizableInteractionPanel(viewMode);
   const inspectorBaselineRef = useRef<{
     selectionKey: string;
     node?: EditableWorkflowGraph["nodes"][number];
@@ -116,20 +75,20 @@ export function DesktopApp() {
   const selectedEdge = graph?.edges.find((edge) => edge.id === selectedEdgeId);
   const selectedAgentNodeId = selectedNode?.kind === "any-harness:agent" ? selectedNode.id : undefined;
   const handleInteractionError = React.useCallback((message: string) => setInteractionError(message), []);
-  const execution = useExecutionRunTracker({
-    client: window.anyHarness,
+  const execution = useRunTracker({
+    client: desktopClient,
     workflowId: selectedWorkflowId,
     onError: handleInteractionError
   });
   const agentConversation = useAgentConversation({
-    client: window.anyHarness,
+    client: desktopClient,
     workflowId: selectedWorkflowId,
     nodeId: selectedAgentNodeId,
     runs: execution.runs,
     runsLoaded: execution.runsLoaded,
     onError: handleInteractionError
   });
-  const visibleRunGraph = execution.runGraph;
+  const visibleRunSnapshot = execution.runSnapshot;
   const inspectorSelectionKey = selectedNode
     ? `node:${selectedNode.id}`
     : selectedEdge
@@ -144,22 +103,6 @@ export function DesktopApp() {
     window.localStorage.setItem(workflowViewStorageKey, viewMode);
   }, [viewMode]);
 
-  React.useLayoutEffect(() => {
-    if (!cardEditorRef.current) return;
-    const syncPanelLimit = (useDefault: boolean) => {
-      const nextLimit = availableCardAgentPanelMaxHeight();
-      setCardAgentPanelLimit(nextLimit);
-      setCardAgentPanelHeight((height) => useDefault
-        ? nextLimit
-        : Math.max(cardAgentPanelMinHeight, Math.min(height, nextLimit)));
-    };
-    syncPanelLimit(!cardPanelInitializedRef.current);
-    cardPanelInitializedRef.current = true;
-    const observer = new ResizeObserver(() => syncPanelLimit(false));
-    observer.observe(cardEditorRef.current);
-    return () => observer.disconnect();
-  }, [viewMode]);
-
   useEffect(() => {
     inspectorRef.current?.scrollTo({ top: 0 });
     setInteractionError("");
@@ -170,14 +113,14 @@ export function DesktopApp() {
   }, [inspectorSelectionKey]);
 
   useEffect(() => {
-    if (execution.runGraph) agentConversation.acceptSnapshot(execution.runGraph);
-  }, [agentConversation.acceptSnapshot, execution.runGraph]);
+    if (execution.runSnapshot) agentConversation.acceptSnapshot(execution.runSnapshot);
+  }, [agentConversation.acceptSnapshot, execution.runSnapshot]);
 
   useEffect(() => {
     if (!graph || !selectedWorkflowId) return;
     const timeout = window.setTimeout(() => {
       setSaveState("saving");
-      void window.anyHarness.updateWorkflowDraft(selectedWorkflowId, selectedWorkflow?.revision ?? 0, graph)
+      void desktopClient.updateWorkflowDraft(selectedWorkflowId, selectedWorkflow?.revision ?? 0, graph)
         .then((updated: WorkflowRecord) => {
           setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
           setSaveState("saved");
@@ -192,10 +135,10 @@ export function DesktopApp() {
 
   async function bootstrap() {
     const [projectRows, agentRows] = await Promise.all([
-      window.anyHarness.listProjects() as Promise<ProjectRecord[]>,
-      (window.anyHarness.detectAgents() as Promise<AgentDetection[]>).catch(() => [])
+      desktopClient.listProjects(),
+      desktopClient.detectAgents().catch(() => [])
     ]);
-    const workflowRows = (await window.anyHarness.listWorkflows()) as WorkflowRecord[];
+    const workflowRows = await desktopClient.listWorkflows();
     setProjects(projectRows);
     setWorkflows(workflowRows);
     setAgents(agentRows);
@@ -207,8 +150,8 @@ export function DesktopApp() {
   }
 
   async function loadWorkflows(nextSelectedId?: string, nextProjectId?: string) {
-    const projectRows = (await window.anyHarness.listProjects()) as ProjectRecord[];
-    const rows = (await window.anyHarness.listWorkflows()) as WorkflowRecord[];
+    const projectRows = await desktopClient.listProjects();
+    const rows = await desktopClient.listWorkflows();
     setProjects(projectRows);
     setWorkflows(rows);
     const next = rows.find((item) => item.id === nextSelectedId) ?? rows.find((item) => item.id === selectedWorkflowId) ?? rows[0];
@@ -230,7 +173,7 @@ export function DesktopApp() {
   }
 
   async function selectWorkflow(workflow: WorkflowRecord, workspacePath?: string) {
-    const fresh = (await window.anyHarness.getWorkflow(workflow.id)) as WorkflowRecord;
+    const fresh = await desktopClient.getWorkflow(workflow.id);
     const project = projects.find((item) => item.workflowIds.includes(fresh.id));
     if (project) setSelectedProjectId(project.id);
     setSelectedWorkflowId(fresh.id);
@@ -242,15 +185,15 @@ export function DesktopApp() {
   }
 
   async function createWorkflowInProject(projectId: string) {
-    const created = (await window.anyHarness.createWorkflow(projectId, { description: "Draft workflow" })) as WorkflowRecord;
+    const created = await desktopClient.createWorkflow(projectId, { description: "Draft workflow" });
     await loadWorkflows(created.id, projectId);
   }
 
   async function chooseWorkflowForProject(project: ProjectRecord) {
     try {
-      const workflowPath = await window.anyHarness.selectWorkflowFile(project.path) as string | undefined;
+      const workflowPath = await desktopClient.selectWorkflowFile(project.path);
       if (!workflowPath) return;
-      const imported = (await window.anyHarness.importWorkflow(project.id, workflowPath)) as WorkflowRecord;
+      const imported = await desktopClient.importWorkflow(project.id, workflowPath);
       await loadWorkflows(imported.id, project.id);
     } catch (error) {
       setInteractionError(error instanceof Error ? error.message : String(error));
@@ -258,9 +201,9 @@ export function DesktopApp() {
   }
 
   async function addProject() {
-    const projectPath = await window.anyHarness.selectProjectDirectory() as string | undefined;
+    const projectPath = await desktopClient.selectProjectDirectory();
     if (!projectPath) return;
-    const project = await window.anyHarness.addProject(projectPath) as ProjectRecord;
+    const project = await desktopClient.addProject(projectPath);
     if (project.workflowIds[0]) await loadWorkflows(project.workflowIds[0], project.id);
     else await createWorkflowInProject(project.id);
   }
@@ -280,7 +223,7 @@ export function DesktopApp() {
 
   async function removeProjectById(projectId: string) {
     try {
-      await window.anyHarness.removeProject(projectId);
+      await desktopClient.removeProject(projectId);
       await loadWorkflows();
     } catch (error) {
       setInteractionError(error instanceof Error ? error.message : String(error));
@@ -289,7 +232,7 @@ export function DesktopApp() {
 
   async function deleteWorkflowById(workflowId: string) {
     const projectId = projects.find((project) => project.workflowIds.includes(workflowId))?.id;
-    await window.anyHarness.deleteWorkflow(workflowId);
+    await desktopClient.deleteWorkflow(workflowId);
     await loadWorkflows(workflowId === selectedWorkflowId ? undefined : selectedWorkflowId, projectId);
   }
 
@@ -297,7 +240,7 @@ export function DesktopApp() {
     if (!graph) return;
     setSaveState("saving");
     try {
-      const updated = (await window.anyHarness.updateWorkflowDraft(graph.id, selectedWorkflow?.revision ?? 0, graph)) as WorkflowRecord;
+      const updated = await desktopClient.updateWorkflowDraft(graph.id, selectedWorkflow?.revision ?? 0, graph);
       setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
       setSaveState("saved");
     } catch (error) {
@@ -328,7 +271,7 @@ export function DesktopApp() {
 
   async function validateDraft() {
     if (!graph) return;
-    const result = (await window.anyHarness.validateWorkflow(graph)) as WorkflowValidationResult;
+    const result = await desktopClient.validateWorkflow(graph);
     setValidation(result);
   }
 
@@ -377,61 +320,10 @@ export function DesktopApp() {
     }
   }
 
-  function availableCardAgentPanelMaxHeight() {
-    const layoutHeight = cardEditorRef.current?.getBoundingClientRect().height ?? 0;
-    const availableHeight = layoutHeight - cardWorkspaceMinHeight;
-    return Math.max(
-      cardAgentPanelMinHeight,
-      availableHeight || cardAgentPanelFallbackHeight
-    );
-  }
-
-  function beginCardAgentPanelResize(event: React.PointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const maxHeight = availableCardAgentPanelMaxHeight();
-    setCardAgentPanelLimit(maxHeight);
-    cardAgentResizeRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startHeight: cardAgentPanelHeight,
-      maxHeight
-    };
-    setResizingCardAgentPanel(true);
-  }
-
-  function moveCardAgentPanelResize(event: React.PointerEvent<HTMLDivElement>) {
-    const resize = cardAgentResizeRef.current;
-    if (!resize || resize.pointerId !== event.pointerId) return;
-    const nextHeight = resize.startHeight - (event.clientY - resize.startY);
-    setCardAgentPanelHeight(Math.max(cardAgentPanelMinHeight, Math.min(resize.maxHeight, nextHeight)));
-  }
-
-  function endCardAgentPanelResize(event: React.PointerEvent<HTMLDivElement>) {
-    const resize = cardAgentResizeRef.current;
-    if (!resize || resize.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    cardAgentResizeRef.current = undefined;
-    setResizingCardAgentPanel(false);
-  }
-
-  function resizeCardAgentPanelWithKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    event.preventDefault();
-    const direction = event.key === "ArrowUp" ? 1 : -1;
-    const maxHeight = availableCardAgentPanelMaxHeight();
-    setCardAgentPanelLimit(maxHeight);
-    setCardAgentPanelHeight((height) =>
-      Math.max(cardAgentPanelMinHeight, Math.min(maxHeight, height + direction * 20))
-    );
-  }
-
   function updateWorkflowMeta(patch: { name?: string; description?: string }) {
     if (!graph || !selectedWorkflow) return;
     setSaveState("saving");
-    void window.anyHarness.renameWorkflow(selectedWorkflow.id, selectedWorkflow.revision, patch)
+    void desktopClient.renameWorkflow(selectedWorkflow.id, selectedWorkflow.revision, patch)
       .then((updated: WorkflowRecord) => {
         setWorkflows((rows) => rows.map((item) => (item.id === updated.id ? updated : item)));
         if (patch.name !== undefined) {
@@ -604,7 +496,7 @@ export function DesktopApp() {
       graph={graph}
       selectedNode={selectedNode}
       selectedEdge={selectedEdge}
-      runGraph={execution.runGraph}
+      runSnapshot={execution.runSnapshot}
       agents={agents}
       validation={validation}
       onNodePatch={updateSelectedNode}
@@ -625,18 +517,15 @@ export function DesktopApp() {
       tabIndex={0}
       aria-label="Resize workflow and interaction areas"
       aria-orientation="horizontal"
-      aria-valuemin={cardAgentPanelMinHeight}
-      aria-valuemax={Math.round(cardAgentPanelLimit)}
-      aria-valuenow={Math.round(cardAgentPanelHeight)}
-      onPointerDown={beginCardAgentPanelResize}
-      onPointerMove={moveCardAgentPanelResize}
-      onPointerUp={endCardAgentPanelResize}
-      onPointerCancel={endCardAgentPanelResize}
-      onLostPointerCapture={() => {
-        cardAgentResizeRef.current = undefined;
-        setResizingCardAgentPanel(false);
-      }}
-      onKeyDown={resizeCardAgentPanelWithKeyboard}
+      aria-valuemin={interactionPanel.minimumHeight}
+      aria-valuemax={Math.round(interactionPanel.limit)}
+      aria-valuenow={Math.round(interactionPanel.height)}
+      onPointerDown={interactionPanel.beginResize}
+      onPointerMove={interactionPanel.moveResize}
+      onPointerUp={interactionPanel.endResize}
+      onPointerCancel={interactionPanel.endResize}
+      onLostPointerCapture={interactionPanel.cancelResize}
+      onKeyDown={interactionPanel.resizeWithKeyboard}
     >
       <span aria-hidden="true" />
     </div>
@@ -686,16 +575,16 @@ export function DesktopApp() {
         <section className="workspaceMain">
         {viewMode === "canvas" ? (
           <section
-            ref={cardEditorRef}
+            ref={interactionPanel.editorRef}
             className="layout"
-            style={{ "--card-agent-height": `${cardAgentPanelHeight}px` } as React.CSSProperties}
+            style={{ "--card-agent-height": `${interactionPanel.height}px` } as React.CSSProperties}
           >
           <section className="canvas" aria-label="Flow canvas">
             <WorkflowCanvas
               graph={graph}
               selectedNodeId={selectedNodeId}
               selectedNodeIds={selectedNodeIds}
-              runGraph={visibleRunGraph}
+              runSnapshot={visibleRunSnapshot}
               agents={agents}
               onSelectNode={(id, ids = [id].filter(Boolean)) => {
                 setSelectedNodeId(id);
@@ -728,12 +617,12 @@ export function DesktopApp() {
 
           {inspectorContent}
 
-          <div className={`canvasInteractionPanel ${resizingCardAgentPanel ? "resizing" : ""}`}>
+          <div className={`canvasInteractionPanel ${interactionPanel.resizing ? "resizing" : ""}`}>
             {interactionResizeHandle}
             <NodeInteractionPanel
               selectedNode={selectedNode}
-              runGraph={visibleRunGraph}
-              agentRunGraphs={agentConversation.graphs}
+              runSnapshot={visibleRunSnapshot}
+              agentRunSnapshots={agentConversation.snapshots}
               agentConversationLoading={agentConversation.loading}
               active={execution.active}
               stopping={execution.stopping}
@@ -747,15 +636,15 @@ export function DesktopApp() {
         </section>
         ) : (
         <section
-          ref={cardEditorRef}
+          ref={interactionPanel.editorRef}
           className="cardEditorLayout"
-          style={{ "--card-agent-height": `${cardAgentPanelHeight}px` } as React.CSSProperties}
+          style={{ "--card-agent-height": `${interactionPanel.height}px` } as React.CSSProperties}
         >
           <section className="cardWorkspacePanel" aria-label="Card workflow composer">
-            <WorkflowCardComposer
+            <WorkflowCardEditor
               graph={graph}
               selectedNodeId={selectedNodeId}
-              runGraph={visibleRunGraph}
+              runSnapshot={visibleRunSnapshot}
               nodeTypes={nodeTemplates}
               agentProfiles={agents.map((agent) => agent.profile)}
               onSelectNode={(id) => {
@@ -778,12 +667,12 @@ export function DesktopApp() {
             />
           </section>
           {inspectorContent}
-          <div className={`cardAgentPanel ${resizingCardAgentPanel ? "resizing" : ""}`}>
+          <div className={`cardAgentPanel ${interactionPanel.resizing ? "resizing" : ""}`}>
             {interactionResizeHandle}
             <NodeInteractionPanel
               selectedNode={selectedNode}
-              runGraph={visibleRunGraph}
-              agentRunGraphs={agentConversation.graphs}
+              runSnapshot={visibleRunSnapshot}
+              agentRunSnapshots={agentConversation.snapshots}
               agentConversationLoading={agentConversation.loading}
               active={execution.active}
               stopping={execution.stopping}
@@ -800,31 +689,6 @@ export function DesktopApp() {
       </div>
     </main>
   );
-}
-
-function buildInitialRunPayload(node: EditableWorkflowGraph["nodes"][number]) {
-  const result: Record<string, JsonValue> = {};
-  for (const [name, definition] of Object.entries(asRecord(node.io.inputSchema.properties))) {
-    const field = asRecord(definition);
-    if (isJsonValue(field.default)) result[name] = structuredClone(field.default);
-    else if (field.type === "boolean") result[name] = false;
-  }
-  for (const binding of node.io.bindings) {
-    const match = binding.target.match(/^\/([^/]+)$/);
-    if (!match || binding.value.kind !== "literal") continue;
-    result[match[1].replace(/~1/g, "/").replace(/~0/g, "~")] = structuredClone(binding.value.value);
-  }
-  return result;
-}
-
-function isJsonValue(value: unknown): value is JsonValue {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  return Boolean(value && typeof value === "object" && Object.values(value).every(isJsonValue));
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function isRunnableNode(node: EditableWorkflowGraph["nodes"][number] | undefined): node is EditableWorkflowGraph["nodes"][number] {

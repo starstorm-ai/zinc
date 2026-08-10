@@ -3,7 +3,7 @@ import path from "node:path";
 import type { WorkflowDocument, WorkflowRecord } from "@any-harness/workflow";
 import type { WorkflowApi } from "@any-harness/sdk/api";
 import { createId, nowIso } from "@any-harness/platform-node";
-import type { ProjectRecord } from "../../shared/project";
+import type { ProjectRecord } from "../../shared/contracts/project.contract";
 
 type StoredProject = Omit<ProjectRecord, "workflowIds" | "issues"> & { workflowPaths?: string[] };
 type ProjectRegistry = { projects: StoredProject[]; initialized?: boolean };

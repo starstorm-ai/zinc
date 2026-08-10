@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import { agentThreadId, currentAgentConversation, upsertAgentConversationGraph } from "./agent-conversation";
+import { agentThreadId, currentAgentConversation, upsertAgentConversationSnapshot } from "./agent-conversation";
 
 describe("agent conversation history", () => {
   it("groups all runs from the latest thread and leaves older threads behind", () => {
-    const graphs = [
+    const snapshots = [
       snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-old"),
       snapshot("run-2", "2026-01-02T00:00:00.000Z", "thread-current"),
       snapshot("run-3", "2026-01-03T00:00:00.000Z", "thread-current")
     ];
 
-    const conversation = currentAgentConversation(graphs, "agent");
+    const conversation = currentAgentConversation(snapshots, "agent");
 
     expect(conversation.threadId).toBe("thread-current");
-    expect(conversation.graphs.map((graph) => graph.run.id)).toEqual(["run-2", "run-3"]);
+    expect(conversation.snapshots.map((graph) => graph.run.id)).toEqual(["run-2", "run-3"]);
   });
 
   it("uses the requested thread while a resumed run has not emitted events yet", () => {
@@ -25,7 +25,7 @@ describe("agent conversation history", () => {
   it("keeps the latest run visible before a new thread id is available", () => {
     const graph = snapshot("run-1", "2026-01-01T00:00:00.000Z");
 
-    expect(currentAgentConversation([graph], "agent")).toEqual({ graphs: [graph], threadId: undefined });
+    expect(currentAgentConversation([graph], "agent")).toEqual({ snapshots: [graph], threadId: undefined });
   });
 
   it("keeps different Agent node threads isolated", () => {
@@ -45,27 +45,27 @@ describe("agent conversation history", () => {
 
     expect(agentThreadId(graph, "agent-a")).toBe("thread-a");
     expect(agentThreadId(graph, "agent-b")).toBe("thread-b");
-    expect(currentAgentConversation([graph], "agent-b")).toEqual({ graphs: [graph], threadId: "thread-b" });
+    expect(currentAgentConversation([graph], "agent-b")).toEqual({ snapshots: [graph], threadId: "thread-b" });
   });
 
   it("does not show unrelated runs for an Agent node that never participated", () => {
     const graph = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-a", undefined, 1, "agent-a", "agent-a");
 
-    expect(currentAgentConversation([graph], "agent-b")).toEqual({ graphs: [], threadId: undefined });
+    expect(currentAgentConversation([graph], "agent-b")).toEqual({ snapshots: [], threadId: undefined });
   });
 
   it("updates a run snapshot without duplicating it", () => {
     const initial = snapshot("run-1", "2026-01-01T00:00:00.000Z", undefined, undefined, 1);
     const updated = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 2);
 
-    expect(upsertAgentConversationGraph([initial], updated)).toEqual([updated]);
+    expect(upsertAgentConversationSnapshot([initial], updated)).toEqual([updated]);
   });
 
   it("does not replace a conversation run with an older revision", () => {
     const current = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 4);
     const stale = snapshot("run-1", "2026-01-01T00:00:00.000Z", "thread-current", undefined, 2);
 
-    expect(upsertAgentConversationGraph([current], stale)).toEqual([current]);
+    expect(upsertAgentConversationSnapshot([current], stale)).toEqual([current]);
   });
 });
 
