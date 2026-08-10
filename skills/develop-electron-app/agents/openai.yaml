@@ -1,0 +1,4 @@
+interface:
+  display_name: "Develop Electron App"
+  short_description: "Build secure, maintainable Electron applications"
+  default_prompt: "Use $develop-electron-app to design and implement this Electron change with secure process boundaries, typed contracts, state management, testing, and packaging."
