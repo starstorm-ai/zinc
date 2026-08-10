@@ -1,6 +1,6 @@
 # `@any-harness/core`
 
-> 状态：最小基础契约已实现。Extension manifest/version 校验等增强项见 [roadmap.md](../roadmap.md)。
+> 状态：最小基础契约已实现。Extension manifest/version 校验等增强项见 [engineering-backlog.md](../engineering-backlog.md)。
 
 ## 1. 定位
 

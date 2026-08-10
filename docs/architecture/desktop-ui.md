@@ -327,11 +327,13 @@ renderer/
 
 ## 14. 后续能力
 
-以下不是当前完成能力，统一由 [roadmap.md](../roadmap.md) 跟踪：
+以下不是当前完成能力。用户功能由 [roadmap.md](../roadmap.md) 跟踪，内部实现事项由 [engineering-backlog.md](../engineering-backlog.md) 跟踪：
 
 - Parallel、Join、Approval 的完整编辑和运行交互。
 - 可定位到 Node/field 的结构化 validation issue list。
-- Undo/Redo、版本历史、Import/Export。
+- Undo/Redo、版本历史和面向用户的 Import/Export 体验。
 - 更完整的 keyboard-only 连线与窄屏 Sheet。
 - Renderer error boundary 与自动化组件/桌面 E2E。
 - 大型 event stream 的增量 projection 与虚拟化。
+- Revision 冲突的 reload/diff/merge UI。
+- 独立 Run Center、Trace 对比、Playback、Rerun 和 Fork 体验。

@@ -1,6 +1,6 @@
 # `@any-harness/platform-node`
 
-> 状态：Node.js 默认平台基线已实现。数据库升级、文件 Adapter、workspace isolation 等增强项见 [roadmap.md](../roadmap.md)。
+> 状态：Node.js 默认平台基线已实现。数据库升级、文件 Adapter、workspace isolation 等增强项见 [engineering-backlog.md](../engineering-backlog.md)。
 
 ## 1. 定位与命名
 

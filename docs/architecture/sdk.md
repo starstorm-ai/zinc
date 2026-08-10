@@ -1,6 +1,6 @@
 # `@any-harness/sdk`
 
-> 状态：平台无关的 SDK 基线已实现。API DTO、CallerContext、Extension Registry 等收敛项见 [roadmap.md](../roadmap.md)。
+> 状态：平台无关的 SDK 基线已实现。API DTO、CallerContext、Extension Registry 等收敛项见 [engineering-backlog.md](../engineering-backlog.md)。
 
 ## 1. 定位
 

@@ -1,6 +1,6 @@
 # `@any-harness/node-schema`
 
-> 状态：开放 Node contract、Registry 和内置 Definition 基线已实现。完整 upgrade chain 与第三方 contribution 见 [roadmap.md](../roadmap.md)。
+> 状态：开放 Node contract、Registry 和内置 Definition 基线已实现。完整 upgrade chain 与第三方 contribution 见 [engineering-backlog.md](../engineering-backlog.md)。
 
 ## 1. 定位
 

@@ -2,7 +2,7 @@
 
 日期：2026-08-03
 
-状态：Monorepo 基线已实现。未实现能力见 [`../roadmap.md`](../roadmap.md)。
+状态：Monorepo 基线已实现。功能计划见 [`../roadmap.md`](../roadmap.md)，内部实现事项见 [`../engineering-backlog.md`](../engineering-backlog.md)。
 
 本文是跨包依赖、开源/闭源边界和宿主组合的主架构文档。包内细节以同目录的包文档为准。
 

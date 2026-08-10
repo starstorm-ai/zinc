@@ -137,7 +137,7 @@ Agent Runtime 面向 `AgentStateStore` 编程。状态包含：
 
 当前 SQLite Adapter 使用 `platform_agent_state` 单行 JSON 文档持久化整个 `AgentState`，并通过 Store 的串行 `mutate()` 保证同进程读改写不丢更新。这是当前可运行基线，不应在文档中描述为已拆分的规范化表。
 
-后续若容量、查询或并发需求增长，可以在不改变 Runtime 用例的前提下，把 Adapter 演进为规范化表或其他存储；该工作记录在 [roadmap.md](../roadmap.md)。
+后续若容量、查询或并发需求增长，可以在不改变 Runtime 用例的前提下，把 Adapter 演进为规范化表或其他存储；该工作记录在 [engineering-backlog.md](../engineering-backlog.md)。
 
 敏感环境变量和 binding secret 不进入持久化状态；子进程环境由 allowlist 与 Profile env 共同构成。
 

@@ -1,6 +1,6 @@
 # `@any-harness/execution-engine`
 
-> 状态：Agent、Shell、If、基础路由/重试/状态/取消的 OSS 执行基线已实现。Command Planner、Effect/Outbox、Pro Control Handler 与 durable recovery 见 [roadmap.md](../roadmap.md)。
+> 状态：Agent、Shell、If、基础路由/重试/状态/取消的 OSS 执行基线已实现。Command Planner、Effect/Outbox、Pro Control Handler 与 durable recovery 见 [engineering-backlog.md](../engineering-backlog.md)。
 
 ## 1. 定位
 

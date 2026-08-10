@@ -1,6 +1,6 @@
 # `@any-harness/testing`
 
-> 状态：确定性测试工具与 Memory Adapter 已实现；公开 conformance/golden/replay kit 尚未完成，见 [roadmap.md](../roadmap.md)。
+> 状态：确定性测试工具与 Memory Adapter 已实现；公开 conformance/golden/replay kit 尚未完成，见 [engineering-backlog.md](../engineering-backlog.md)。
 
 ## 1. 定位
 
