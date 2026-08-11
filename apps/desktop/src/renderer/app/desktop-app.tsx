@@ -16,14 +16,21 @@ import {
   Save20Regular
 } from "@fluentui/react-icons";
 import type { JsonValue } from "@any-harness/core";
+import type { ExecutionRun, NodeExecutionActions } from "@any-harness/execution-engine";
 import { editableGraphFromDocument, type EditableWorkflowGraph, type WorkflowRecord, type WorkflowValidationResult } from "@any-harness/workflow";
 import type { ProjectRecord } from "../../shared/contracts/project.contract";
 import appIconUrl from "../assets/app-icon.png";
 import type { AgentDetection } from "@any-harness/sdk/api";
 import { useRunTracker } from "../features/execution";
+import { ExecutionControlBar } from "../features/execution/components/execution-control-bar";
 import { buildInitialRunPayload } from "../features/execution/model/initial-run-payload";
 import { SelectionInspectorPanel } from "../features/inspector/components/selection-inspector-panel";
-import { NodeInteractionPanel, useAgentConversation } from "../features/node-interaction";
+import {
+  agentConversationClearedThreadStoragePrefix,
+  agentConversationResetStoragePrefix,
+  NodeInteractionPanel,
+  useAgentConversation,
+} from "../features/node-interaction";
 import { ProjectNavigationPanel } from "../features/projects/components/project-navigation-panel";
 import {
   WorkflowCardEditor
@@ -56,6 +63,11 @@ export function DesktopApp() {
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
   const [agents, setAgents] = useState<AgentDetection[]>([]);
   const [interactionError, setInteractionError] = useState("");
+  const [hasManualDraft, setHasManualDraft] = useState(false);
+  const [nodeActions, setNodeActions] = useState<NodeExecutionActions>({
+    start: { enabled: false, reason: "Select an Agent or Shell node" },
+    retry: { enabled: false, reason: "Select a run with a failed node" }
+  });
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [viewMode, setViewMode] = useState<WorkflowViewMode>(() =>
     window.localStorage.getItem(workflowViewStorageKey) === "cards" ? "cards" : "canvas"
@@ -106,7 +118,32 @@ export function DesktopApp() {
   useEffect(() => {
     inspectorRef.current?.scrollTo({ top: 0 });
     setInteractionError("");
+    setHasManualDraft(false);
   }, [selectedWorkflowId, selectedNodeId, selectedEdgeId]);
+
+  useEffect(() => {
+    let disposed = false;
+    if (!selectedWorkflowId || !selectedNodeId) {
+      setNodeActions({
+        start: { enabled: false, reason: "Select an Agent or Shell node" },
+        retry: { enabled: false, reason: "Select a run with a failed node" }
+      });
+      return;
+    }
+    void desktopClient.getNodeExecutionActions({
+      workflowId: selectedWorkflowId,
+      nodeId: selectedNodeId,
+      runId: execution.selectedRunId || undefined
+    }).then((actions) => {
+      if (!disposed) setNodeActions(actions);
+    }).catch((error: unknown) => {
+      if (!disposed) setNodeActions({
+        start: { enabled: false, reason: error instanceof Error ? error.message : String(error) },
+        retry: { enabled: false, reason: "Unable to inspect the selected node" }
+      });
+    });
+    return () => { disposed = true; };
+  }, [execution.runSnapshot?.run.revision, execution.selectedRunId, selectedNodeId, selectedWorkflowId, selectedWorkflow?.revision]);
 
   useEffect(() => {
     captureInspectorBaseline();
@@ -132,6 +169,30 @@ export function DesktopApp() {
     }, 500);
     return () => window.clearTimeout(timeout);
   }, [graph, selectedWorkflowId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) return;
+      if (event.key === "F5" && event.shiftKey) {
+        event.preventDefault();
+        void stopRun();
+        return;
+      }
+      if (event.key === "F5") {
+        event.preventDefault();
+        const mode = execution.runSnapshot?.run.control?.mode;
+        if (mode === "paused") void runControl(execution.continueRun);
+        else void runControl(startSelectedNode);
+        return;
+      }
+      if (event.key === "F10") {
+        event.preventDefault();
+        void runControl(execution.stepRun);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [execution.continueRun, execution.runSnapshot?.run.control?.mode, execution.stepRun, hasManualDraft, nodeActions.start.enabled, selectedNodeId]);
 
   async function bootstrap() {
     const [projectRows, agentRows] = await Promise.all([
@@ -275,7 +336,13 @@ export function DesktopApp() {
     setValidation(result);
   }
 
-  async function startFromNode(node: EditableWorkflowGraph["nodes"][number], payload: Record<string, JsonValue>, agentThreadId?: string) {
+  async function startFromNode(
+    node: EditableWorkflowGraph["nodes"][number],
+    payload: Record<string, JsonValue>,
+    agentThreadId?: string,
+    submittedInput?: JsonValue,
+    inputSource: "manual" | "node" = submittedInput === undefined ? "node" : "manual"
+  ) {
     if (!selectedWorkflowId || !isRunnableNode(node) || execution.active) return;
     try {
       setInteractionError("");
@@ -283,6 +350,8 @@ export function DesktopApp() {
         workflowId: selectedWorkflowId,
         startNodeId: node.id,
         payload,
+        submittedInput,
+        inputSource,
         agentThreadId
       }, saveDraft);
     } catch (error) {
@@ -293,7 +362,7 @@ export function DesktopApp() {
   async function startAgent(prompt: string) {
     if (!selectedNode || selectedNode.kind !== "any-harness:agent") return;
     if (!agentConversation.loaded || agentConversation.loading) return;
-    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), prompt }, agentConversation.threadId);
+    await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), prompt }, agentConversation.threadId, { prompt }, "manual");
   }
 
   function resetAgentConversation() {
@@ -308,13 +377,27 @@ export function DesktopApp() {
     const submittedCommand = commandLine.trim();
     if (submittedCommand) payload.commandLine = submittedCommand;
     else delete payload.commandLine;
-    await startFromNode(selectedNode, payload);
+    await startFromNode(selectedNode, payload, undefined, submittedCommand ? { commandLine: submittedCommand } : undefined, submittedCommand ? "manual" : "node");
+  }
+
+  async function startSelectedNode() {
+    if (!selectedNode || !isRunnableNode(selectedNode) || !nodeActions.start.enabled || hasManualDraft) return;
+    await startFromNode(selectedNode, buildInitialRunPayload(selectedNode), undefined, undefined, "node");
   }
 
   async function stopRun() {
     try {
       setInteractionError("");
       await execution.stopRun("Stopped from node interaction");
+    } catch (error) {
+      setInteractionError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function runControl(action: () => Promise<unknown>) {
+    try {
+      setInteractionError("");
+      await action();
     } catch (error) {
       setInteractionError(error instanceof Error ? error.message : String(error));
     }
@@ -531,6 +614,26 @@ export function DesktopApp() {
     </div>
   );
 
+  const executionControlBar = (
+    <ExecutionControlBar
+      selectedNode={selectedNode}
+      selectedRun={execution.selectedRun}
+      snapshot={visibleRunSnapshot}
+      nodeActions={nodeActions}
+      hasManualDraft={hasManualDraft}
+      starting={execution.starting}
+      stopping={execution.stopping}
+      controlAction={execution.controlAction}
+      onStart={() => runControl(startSelectedNode)}
+      onPause={() => runControl(execution.pauseRun)}
+      onContinue={() => runControl(execution.continueRun)}
+      onStop={stopRun}
+      onRestart={() => runControl(() => execution.restartRun(clearedAgentThreadIds(execution.selectedRun)))}
+      onStep={() => runControl(execution.stepRun)}
+      onRetry={() => runControl(() => execution.retryAttempt(nodeActions.retry.attemptId ?? ""))}
+    />
+  );
+
   return (
     <main className="app">
       <header className="topbar">
@@ -619,6 +722,7 @@ export function DesktopApp() {
 
           <div className={`canvasInteractionPanel ${interactionPanel.resizing ? "resizing" : ""}`}>
             {interactionResizeHandle}
+            {executionControlBar}
             <NodeInteractionPanel
               selectedNode={selectedNode}
               runSnapshot={visibleRunSnapshot}
@@ -630,7 +734,7 @@ export function DesktopApp() {
               onAgentSend={startAgent}
               onAgentReset={resetAgentConversation}
               onShellSend={startShell}
-              onStop={stopRun}
+              onDraftStateChange={setHasManualDraft}
             />
           </div>
         </section>
@@ -669,6 +773,7 @@ export function DesktopApp() {
           {inspectorContent}
           <div className={`cardAgentPanel ${interactionPanel.resizing ? "resizing" : ""}`}>
             {interactionResizeHandle}
+            {executionControlBar}
             <NodeInteractionPanel
               selectedNode={selectedNode}
               runSnapshot={visibleRunSnapshot}
@@ -680,7 +785,7 @@ export function DesktopApp() {
               onAgentSend={startAgent}
               onAgentReset={resetAgentConversation}
               onShellSend={startShell}
-              onStop={stopRun}
+              onDraftStateChange={setHasManualDraft}
             />
           </div>
         </section>
@@ -693,4 +798,23 @@ export function DesktopApp() {
 
 function isRunnableNode(node: EditableWorkflowGraph["nodes"][number] | undefined): node is EditableWorkflowGraph["nodes"][number] {
   return node?.kind === "any-harness:agent" || node?.kind === "any-harness:shell";
+}
+
+function clearedAgentThreadIds(run: ExecutionRun | undefined) {
+  if (!run) return undefined;
+  const threadIds = { ...(run.agentThreadIds ?? {}) };
+  if (run.agentThreadId && !threadIds[run.startNodeId]) threadIds[run.startNodeId] = run.agentThreadId;
+  const cleared = Object.fromEntries(Object.entries(threadIds).filter(([nodeId, threadId]) => {
+    const conversationKey = `${run.workflowId}:${nodeId}`;
+    const clearedThreadId = window.localStorage.getItem(`${agentConversationClearedThreadStoragePrefix}${conversationKey}`);
+    const legacyResetAt = Number(window.localStorage.getItem(`${agentConversationResetStoragePrefix}${conversationKey}`));
+    return clearedThreadId === threadId
+      || (Number.isFinite(legacyResetAt) && legacyResetAt > Date.parse(run.createdAt));
+  }));
+  return Object.keys(cleared).length ? cleared : undefined;
+}
+
+function isTypingTarget(target: EventTarget | null) {
+  return target instanceof HTMLElement
+    && (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
 }

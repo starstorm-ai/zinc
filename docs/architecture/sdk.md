@@ -99,7 +99,8 @@ Node API 返回 Definition 的可消费投影，包括版本、显示信息、co
 
 - `start({ workflowId, startNodeId, payload })`；
 - `get({ runId })`、`list()`；
-- `cancel`、`retry`、`resume`、`resolveWait`。
+- `getNodeActions`、`pause`、`continueRun`、`step`、`rerun`、`retryAttempt`、`cancel`；其中 `rerun` 默认继承 source Run 的逐节点 Agent thread，可通过 `clearedAgentThreadIds` 排除已经明确 Clear 的旧 thread；
+- 兼容入口 `retry`、`resume` 与 `resolveWait`。
 
 `startNodeId` 当前必须指向用户主动输入的 Agent 或 Shell。尚未安装对应 Capability 时，高级操作显式失败。
 

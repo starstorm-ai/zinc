@@ -1,5 +1,5 @@
 import type { JsonValue } from "@any-harness/core";
-import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@any-harness/execution-engine";
 import type { AgentDetection } from "@any-harness/sdk/api";
 import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@any-harness/workflow";
 import type { ProjectRecord } from "./project.contract";
@@ -32,10 +32,18 @@ export interface AnyHarnessApi {
     workflowId: string;
     startNodeId: string;
     payload: JsonValue;
+    submittedInput?: JsonValue;
+    inputSource?: "manual" | "node";
     agentThreadId?: string;
   }): Promise<ExecutionRun>;
   listRuns(): Promise<ExecutionRun[]>;
   getRunSnapshot(runId: string): Promise<ExecutionSnapshot>;
+  getNodeExecutionActions(input: { workflowId: string; nodeId: string; runId?: string }): Promise<NodeExecutionActions>;
+  pauseRun(input: { runId: string }): Promise<ExecutionRun>;
+  continueRun(input: { runId: string }): Promise<ExecutionRun>;
+  stepRun(input: { runId: string }): Promise<ExecutionRun>;
+  rerun(input: { runId: string; clearedAgentThreadIds?: Record<string, string> }): Promise<ExecutionRun>;
+  retryAttempt(input: { runId: string; attemptId: string }): Promise<ExecutionRun>;
   retryNode(input: { runId: string; nodeId: string }): Promise<void>;
   resumeFromNode(input: { runId: string; nodeId: string }): Promise<void>;
   cancelRun(input: { runId: string; reason?: string }): Promise<void>;

@@ -200,6 +200,9 @@ Engine 定义平台无关 `ExpressionEvaluator` Port 和 pure binding/template/p
 | Agent/Shell | 通过 NodeExecutor 执行，success/failure routing |
 | If | Coordinator 内置表达式求值，选择 true/false |
 | Retry | retryable failure + maxAttempts/error/exit-code filter；当前立即重试 |
+| Pause/Continue | 持久化 control gate；暂停等待当前运行节点结束后阻止新 claim |
+| Step | 冻结当前 ready frontier，按并发配置执行完整 cohort，完成后再次暂停 |
+| Rerun | 保留旧 Run，使用冻结 Workflow、原入口/输入创建带 lineage 的新 Run |
 | State reducers | replace/append/sum/min/max/mergeObject/setByKey 已实现 |
 | Parallel/Join | Schema 公开，缺 `execution.parallel@1` 时启动前失败 |
 | Loop | Schema 公开，缺 `execution.loop@1` 时启动前失败 |
@@ -230,7 +233,8 @@ If、基础 Retry、State reducer 的最终 OSS/Pro 产品边界仍需在首次�
 
 - 自动 Retry 只在 `outcome.retryable`、attempt 未达上限、error/exit code filter 允许时创建新 Attempt。
 - 当前 `backoffMs/backoffMultiplier` 虽在 Schema 中，但自动 Retry 仍立即调度；不能写成已实现 backoff。
-- 手动 retry/resume 从最近 Attempt 创建新 Input Packet，并重新激活 Run。
+- 手动 retry 以 Attempt 为目标，使用当前 Run 最新可见的上游 Output 和 Scope State 重新计算 Input；已有下游执行结果时拒绝同 Run retry。
+- 旧 `resumeFromNode` 兼容入口仍存在；操作员暂停后的恢复使用独立 `continueRun`，不再混用语义。
 
 ### Cancel
 
@@ -241,7 +245,7 @@ If、基础 Retry、State reducer 的最终 OSS/Pro 产品边界仍需在首次�
 
 ### Recovery
 
-`recoverActiveRuns()` 当前把进程重启前遗留的 active Run 确定性标记为 canceled，并写 `run.recovered.canceled`。它不是 durable resume。
+已到安全边界且没有 running Attempt 的 paused Run 可以跨 Desktop 重启保留。其他 active Run 仍会确定性标记为 canceled 并写 `run.recovered.canceled`；这不是运行中 Attempt 的 durable resume。
 
 ## 13. ExecutionStore
 

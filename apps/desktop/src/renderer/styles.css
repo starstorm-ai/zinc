@@ -651,6 +651,9 @@ button:not([class*="fui-"]).primary:hover {
 .cardAgentPanel {
   grid-area: agent;
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 10px 40px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -661,6 +664,9 @@ button:not([class*="fui-"]).primary:hover {
 .canvasInteractionPanel {
   grid-area: interaction;
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 10px 40px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -669,17 +675,26 @@ button:not([class*="fui-"]).primary:hover {
 
 .canvasInteractionPanel .nodeInteraction,
 .cardAgentPanel .nodeInteraction {
+  grid-column: 1;
+  grid-row: 3;
   width: 100%;
   height: 100%;
+  min-height: 0;
+}
+
+.canvasInteractionPanel > .executionControlBar,
+.cardAgentPanel > .executionControlBar {
+  grid-column: 1;
+  grid-row: 2;
 }
 
 .cardAgentResizeHandle {
-  position: absolute;
+  position: relative;
   z-index: 20;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 12px;
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+  height: 10px;
   display: grid;
   place-items: center;
   cursor: ns-resize;

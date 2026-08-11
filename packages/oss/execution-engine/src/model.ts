@@ -6,6 +6,36 @@ export type NodeRunStatus = "pending" | "ready" | "running" | "waiting" | "succe
 export type ExecutionRunStatus = "created" | "preparing" | "running" | "waiting" | "succeeded" | "failed" | "canceling" | "canceled";
 export type NodeAttemptStatus = "pending" | "ready" | "running" | "waiting" | "retrying" | "succeeded" | "failed" | "skipped" | "canceling" | "canceled";
 
+export type ExecutionControlMode = "continuous" | "pause_requested" | "paused" | "stepping";
+
+export interface ExecutionStepCohort {
+  id: string;
+  status: "dispatching" | "running" | "blocked";
+  frontierAttemptIds: string[];
+  pendingAttemptIds: string[];
+  startedAt: string;
+}
+
+export interface ExecutionControlState {
+  mode: ExecutionControlMode;
+  requestedAt?: string;
+  step?: ExecutionStepCohort;
+}
+
+export interface ExecutionEntry {
+  nodeId: string;
+  inputSource: "manual" | "node";
+  submittedInput?: JsonValue;
+  resolvedInput: JsonValue;
+}
+
+export interface ExecutionLineage {
+  creationMode: "start" | "rerun" | "fork";
+  sourceRunId?: string;
+  sourceAttemptId?: string;
+  rootRunId: string;
+}
+
 export interface ExecutionRun {
   id: string;
   revision: number;
@@ -24,6 +54,14 @@ export interface ExecutionRun {
   result?: JsonValue;
   error?: JsonValue;
   terminalAttemptIds?: string[];
+  control?: ExecutionControlState;
+  entry?: ExecutionEntry;
+  lineage?: ExecutionLineage;
+}
+
+export interface NodeExecutionActions {
+  start: { enabled: boolean; reason?: string };
+  retry: { enabled: boolean; attemptId?: string; reason?: string };
 }
 
 export interface NodeRunSummary {
@@ -70,7 +108,7 @@ export interface NodeAttempt {
   stateSnapshotId: string;
   outputStateSnapshotId?: string;
   selectedOutlets?: string[];
-  failureDisposition?: "routed" | "unhandled";
+  failureDisposition?: "routed" | "unhandled" | "superseded";
   status: NodeAttemptStatus;
   output?: JsonValue;
   error?: JsonValue;

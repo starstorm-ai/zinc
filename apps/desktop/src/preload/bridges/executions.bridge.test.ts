@@ -14,6 +14,19 @@ describe("executions preload bridge", () => {
       off: vi.fn(() => ipc as never),
     };
     const bridge = createExecutionsBridge(ipc as never);
+    void bridge.pauseRun({ runId: "run-1" });
+    void bridge.continueRun({ runId: "run-1" });
+    void bridge.stepRun({ runId: "run-1" });
+    void bridge.rerun({ runId: "run-1", clearedAgentThreadIds: { agent: "thread-1" } });
+    void bridge.retryAttempt({ runId: "run-1", attemptId: "attempt-1" });
+    expect(ipc.invoke).toHaveBeenCalledWith(DesktopIpcChannels.executions.pause, { runId: "run-1" });
+    expect(ipc.invoke).toHaveBeenCalledWith(DesktopIpcChannels.executions.continueRun, { runId: "run-1" });
+    expect(ipc.invoke).toHaveBeenCalledWith(DesktopIpcChannels.executions.step, { runId: "run-1" });
+    expect(ipc.invoke).toHaveBeenCalledWith(DesktopIpcChannels.executions.rerun, {
+      runId: "run-1",
+      clearedAgentThreadIds: { agent: "thread-1" },
+    });
+    expect(ipc.invoke).toHaveBeenCalledWith(DesktopIpcChannels.executions.retryAttempt, { runId: "run-1", attemptId: "attempt-1" });
     const callback = vi.fn();
     const unsubscribe = bridge.onExecutionEvent(callback);
     const listener = listeners.get(DesktopIpcChannels.executions.event);

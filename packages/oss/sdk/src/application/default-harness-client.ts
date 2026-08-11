@@ -53,6 +53,15 @@ export class DefaultHarnessClient implements HarnessClient {
     start: async (input: Parameters<ExecutionCoordinator["createAndStart"]>[0]) => { this.ensureOpen(); return this.coordinator.createAndStart(input); },
     get: async (input: { runId: string }) => { this.ensureOpen(); return this.coordinator.getRunGraph(input.runId); },
     list: async () => { this.ensureOpen(); return this.coordinator.listRuns(); },
+    getNodeActions: async (input: { workflowId: string; nodeId: string; runId?: string }) => { this.ensureOpen(); return this.coordinator.getNodeExecutionActions(input); },
+    pause: async (input: { runId: string }) => { this.ensureOpen(); return this.coordinator.pauseRun(input.runId); },
+    continueRun: async (input: { runId: string }) => { this.ensureOpen(); return this.coordinator.continueRun(input.runId); },
+    step: async (input: { runId: string }) => { this.ensureOpen(); return this.coordinator.stepRun(input.runId); },
+    rerun: async (input: { runId: string; clearedAgentThreadIds?: Record<string, string> }) => {
+      this.ensureOpen();
+      return this.coordinator.rerun(input.runId, input.clearedAgentThreadIds);
+    },
+    retryAttempt: async (input: { runId: string; attemptId: string }) => { this.ensureOpen(); return this.coordinator.retryAttempt(input.runId, input.attemptId); },
     cancel: async (input: { runId: string; reason?: string }) => { this.ensureOpen(); await this.coordinator.cancelRun(input.runId, input.reason); },
     retry: async (input: { runId: string; nodeId: string }) => { this.ensureOpen(); await this.coordinator.retryNode(input.runId, input.nodeId); },
     resume: async (input: { runId: string; nodeId: string }) => { this.ensureOpen(); await this.coordinator.resumeFromNode(input.runId, input.nodeId); },

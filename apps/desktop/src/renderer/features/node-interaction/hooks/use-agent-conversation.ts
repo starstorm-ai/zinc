@@ -8,6 +8,9 @@ import {
   upsertAgentConversationSnapshot
 } from "../agent-conversation";
 
+export const agentConversationResetStoragePrefix = "any-harness.agent-conversation-reset.";
+export const agentConversationClearedThreadStoragePrefix = "any-harness.agent-conversation-cleared-thread.";
+
 export interface AgentConversationClient {
   getRunSnapshot(runId: string): Promise<unknown>;
 }
@@ -18,7 +21,7 @@ export function useAgentConversation({
   nodeId,
   runs,
   runsLoaded = true,
-  resetStoragePrefix = "any-harness.agent-conversation-reset.",
+  resetStoragePrefix = agentConversationResetStoragePrefix,
   onError
 }: {
   client: AgentConversationClient;
@@ -108,11 +111,14 @@ export function useAgentConversation({
     if (!key) return;
     const resetAt = Date.now();
     window.localStorage.setItem(resetStorageKey(resetStoragePrefix, key), String(resetAt));
+    if (conversation?.threadId) {
+      window.localStorage.setItem(`${agentConversationClearedThreadStoragePrefix}${key}`, conversation.threadId);
+    }
     setConversations((current) => ({
       ...current,
       [key]: { snapshots: [], loading: false, loaded: true, resetAt }
     }));
-  }, [key, resetStoragePrefix]);
+  }, [conversation?.threadId, key, resetStoragePrefix]);
 
   return useMemo(() => ({
     snapshots: conversation?.snapshots ?? [],

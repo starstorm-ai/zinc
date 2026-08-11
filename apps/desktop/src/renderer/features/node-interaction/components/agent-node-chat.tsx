@@ -17,7 +17,7 @@ export function AgentNodeChat({
   error,
   onSend,
   onResetConversation,
-  onStop
+  onDraftStateChange
 }: {
   node: EditableWorkflowGraph["nodes"][number];
   runSnapshots: ExecutionSnapshot[];
@@ -27,7 +27,7 @@ export function AgentNodeChat({
   error: string;
   onSend: (prompt: string) => Promise<void>;
   onResetConversation: () => void;
-  onStop: () => Promise<void>;
+  onDraftStateChange: (hasDraft: boolean) => void;
 }) {
   const dialogue = useMemo(
     () => runSnapshots.flatMap((snapshot) => [
@@ -51,7 +51,7 @@ export function AgentNodeChat({
       activePlaceholder="Workflow is running…"
       stoppingPlaceholder="Stopping workflow…"
       onSend={onSend}
-      onStop={onStop}
+      onValueChange={(value) => onDraftStateChange(Boolean(value.trim()))}
       composerAction={(
         <Tooltip content="Clear this conversation. Your next message starts a new thread." relationship="description">
           <Button

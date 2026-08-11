@@ -28,12 +28,13 @@ flowchart TB
   subgraph EDITOR["Workflow editor"]
     VIEW["Canvas view or Cards view"]
     INS["Selection Inspector"]
+    CONTROL["Execution control bar"]
     INTERACT["Agent chat or Shell terminal"]
   end
   TOP --> EDITOR
   NAV --> EDITOR
   VIEW --> INS
-  VIEW --> INTERACT
+  VIEW --> CONTROL --> INTERACT
 ```
 
 当前已经实现：
@@ -44,7 +45,9 @@ flowchart TB
 - Workflow、Node、Edge 三类 Inspector。
 - Draft 500 ms 自动保存、显式 Save、revision 冲突由 Application 层处理。
 - Workflow 校验。
-- 从 Agent/Shell 输入创建 run，刷新 execution snapshot，运行中 Stop。
+- 从 Agent/Shell 输入创建 run；选中无需手工输入的 Agent/Shell 时也可从控制栏启动。
+- Workflow 与交互区之间的 Fluent UI 控制栏：Start/Continue、Pause、Stop、Restart、Step 和选中节点 Retry。
+- Pause 使用安全边界，Step 执行整个 ready frontier；Restart 无确认窗口，保留原入口输入并复用 source Run 中各 Agent 节点的 thread。只有节点聊天区的 Clear 会让对应旧 thread 在后续 Restart 中失效。
 - Agent message/tool/MCP timeline 与 Shell transcript 投影。
 - Fluent UI v9 主题与基础响应式布局。
 
@@ -225,7 +228,8 @@ sequenceDiagram
 - Agent 发送内容覆盖本次 `/prompt`；其他 literal/default input 作为 initial payload。
 - Shell 输入作为本次 `commandLine`；空输入沿用配置。
 - 同一 UI 同时只发起一个 start 请求，避免双击产生重复 run。
-- 活动 run 中禁用输入并显示 Stop；canceling 状态必须可见。
+- 活动 run 中禁用输入；Stop 与其他 Run 控制集中在 Workflow/交互区之间的控制栏，canceling 状态必须可见。
+- 控制栏 Start 只作用于当前选中的 Agent/Shell；需要手工 prompt/commandLine 或存在未发送草稿时禁用。
 - 终态 run 中未执行的 pending 节点投影为 `skipped`，避免误导。
 
 ## 9. Execution Projection

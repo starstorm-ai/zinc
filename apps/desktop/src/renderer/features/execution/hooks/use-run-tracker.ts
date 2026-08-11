@@ -12,6 +12,8 @@ export interface StartRunInput {
   workflowId: string;
   startNodeId: string;
   payload: JsonValue;
+  submittedInput?: JsonValue;
+  inputSource?: "manual" | "node";
   agentThreadId?: string;
 }
 
@@ -20,6 +22,11 @@ export interface RunTrackerClient {
   listRuns(): Promise<unknown>;
   getRunSnapshot(runId: string): Promise<unknown>;
   cancelRun(input: { runId: string; reason?: string }): Promise<unknown>;
+  pauseRun(input: { runId: string }): Promise<unknown>;
+  continueRun(input: { runId: string }): Promise<unknown>;
+  stepRun(input: { runId: string }): Promise<unknown>;
+  rerun(input: { runId: string; clearedAgentThreadIds?: Record<string, string> }): Promise<unknown>;
+  retryAttempt(input: { runId: string; attemptId: string }): Promise<unknown>;
   onExecutionEvent(callback: (event: ExecutionEvent) => void): () => void;
   onRunUpdated(callback: (runId: string) => void): () => void;
 }
@@ -38,9 +45,11 @@ export function useRunTracker({
   const [state, setState] = useState(() => createRunTrackerState(workflowId));
   const [starting, setStarting] = useState(false);
   const [stoppingRunId, setStoppingRunId] = useState("");
+  const [controlAction, setControlAction] = useState<"pause" | "continue" | "step" | "restart" | "retry" | "">("");
   const stateRef = useRef(state);
   const startingRef = useRef(false);
   const stoppingRunIdRef = useRef("");
+  const controlActionRef = useRef("");
   const clientRef = useRef(client);
   const onErrorRef = useRef(onError);
   const refreshDelayRef = useRef(refreshDelay);
@@ -161,6 +170,60 @@ export function useRunTracker({
     }
   }, [refreshRun, reloadRuns]);
 
+  const runControl = useCallback(async <T,>(action: "pause" | "continue" | "step" | "restart" | "retry", task: () => Promise<T>) => {
+    if (controlActionRef.current || stoppingRunIdRef.current) return undefined;
+    controlActionRef.current = action;
+    setControlAction(action);
+    try {
+      return await task();
+    } finally {
+      controlActionRef.current = "";
+      setControlAction("");
+    }
+  }, []);
+
+  const pauseRun = useCallback(() => runControl("pause", async () => {
+    const runId = stateRef.current.activeRunId;
+    if (!runId) return undefined;
+    await clientRef.current.pauseRun({ runId });
+    await reloadRuns();
+    return refreshRun(runId);
+  }), [refreshRun, reloadRuns, runControl]);
+
+  const continueRun = useCallback(() => runControl("continue", async () => {
+    const runId = stateRef.current.activeRunId || stateRef.current.selectedRunId;
+    if (!runId) return undefined;
+    await clientRef.current.continueRun({ runId });
+    await reloadRuns();
+    return refreshRun(runId);
+  }), [refreshRun, reloadRuns, runControl]);
+
+  const stepRun = useCallback(() => runControl("step", async () => {
+    const runId = stateRef.current.activeRunId || stateRef.current.selectedRunId;
+    if (!runId) return undefined;
+    await clientRef.current.stepRun({ runId });
+    await reloadRuns();
+    return refreshRun(runId);
+  }), [refreshRun, reloadRuns, runControl]);
+
+  const restartRun = useCallback((clearedAgentThreadIds?: Record<string, string>) => runControl("restart", async () => {
+    const runId = stateRef.current.activeRunId || stateRef.current.selectedRunId;
+    if (!runId) return undefined;
+    const run = (await clientRef.current.rerun({ runId, clearedAgentThreadIds })) as ExecutionRun;
+    transition({ type: "run.started", run });
+    await reloadRuns();
+    await refreshRun(run.id);
+    return run;
+  }), [refreshRun, reloadRuns, runControl, transition]);
+
+  const retryAttempt = useCallback((attemptId: string) => runControl("retry", async () => {
+    const runId = stateRef.current.selectedRunId || stateRef.current.activeRunId;
+    if (!runId || !attemptId) return undefined;
+    await clientRef.current.retryAttempt({ runId, attemptId });
+    await reloadRuns();
+    return refreshRun(runId);
+  }), [refreshRun, reloadRuns, runControl]);
+
   const selectRun = useCallback(async (runId: string) => {
     transition({ type: "run.selected", runId });
     if (runId) await refreshRun(runId);
@@ -189,10 +252,16 @@ export function useRunTracker({
     active,
     starting,
     stopping,
+    controlAction,
     reloadRuns,
     refreshRun,
     startRun,
     stopRun,
+    pauseRun,
+    continueRun,
+    stepRun,
+    restartRun,
+    retryAttempt,
     selectRun,
     clearSelection
   }), [
@@ -210,6 +279,12 @@ export function useRunTracker({
     state.runsLoaded,
     state.selectedRunId,
     stopRun,
-    stopping
+    stopping,
+    controlAction,
+    pauseRun,
+    continueRun,
+    stepRun,
+    restartRun,
+    retryAttempt
   ]);
 }

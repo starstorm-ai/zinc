@@ -17,7 +17,7 @@ export interface NodeInteractionPanelProps {
   onAgentSend: (prompt: string) => Promise<void>;
   onAgentReset: () => void;
   onShellSend: (commandLine: string) => Promise<void>;
-  onStop: () => Promise<void>;
+  onDraftStateChange: (hasDraft: boolean) => void;
 }
 
 export function NodeInteractionPanel({
@@ -31,7 +31,7 @@ export function NodeInteractionPanel({
   onAgentSend,
   onAgentReset,
   onShellSend,
-  onStop
+  onDraftStateChange
 }: NodeInteractionPanelProps) {
   const runNode = selectedNode
     ? runSnapshot?.nodeSummaries.find((node) => node.workflowNodeId === selectedNode.id)
@@ -49,7 +49,7 @@ export function NodeInteractionPanel({
           error={error}
           onSend={onAgentSend}
           onResetConversation={onAgentReset}
-          onStop={onStop}
+          onDraftStateChange={onDraftStateChange}
         />
       ) : selectedNode?.kind === "any-harness:shell" ? (
         <ShellNodeTerminal
@@ -57,10 +57,9 @@ export function NodeInteractionPanel({
           runSnapshot={runSnapshot}
           runNode={runNode}
           active={active}
-          stopping={stopping}
           error={error}
           onSend={onShellSend}
-          onStop={onStop}
+          onDraftStateChange={onDraftStateChange}
         />
       ) : (
         <div className="interactionEmpty">

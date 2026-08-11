@@ -102,17 +102,19 @@ export function ChatCard({
               }
             }}
           />
-          <Tooltip content={actionLabel} relationship="label">
-            <Button
-              appearance={active ? "secondary" : "primary"}
-              className={`chatCardAction ${active ? "stop" : ""}`}
-              aria-label={actionLabel}
-              type={active ? "button" : "submit"}
-              disabled={disabled || stopping || (active ? !onStop : !draft.trim())}
-              onClick={active && onStop ? () => void onStop() : undefined}
-              icon={stopping ? <Spinner size="tiny" /> : active ? <Stop16Regular /> : <ArrowUp20Regular />}
-            />
-          </Tooltip>
+          {(!active || onStop) && (
+            <Tooltip content={actionLabel} relationship="label">
+              <Button
+                appearance={active ? "secondary" : "primary"}
+                className={`chatCardAction ${active ? "stop" : ""}`}
+                aria-label={actionLabel}
+                type={active ? "button" : "submit"}
+                disabled={disabled || stopping || (active ? !onStop : !draft.trim())}
+                onClick={active && onStop ? () => void onStop() : undefined}
+                icon={stopping ? <Spinner size="tiny" /> : active ? <Stop16Regular /> : <ArrowUp20Regular />}
+              />
+            </Tooltip>
+          )}
         </div>
         {(composerAction || hint) && (
           <footer className="chatCardFooter">

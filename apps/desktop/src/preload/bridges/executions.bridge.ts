@@ -14,10 +14,18 @@ export function createExecutionsBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | 
       workflowId: string;
       startNodeId: string;
       payload: JsonValue;
+      submittedInput?: JsonValue;
+      inputSource?: "manual" | "node";
       agentThreadId?: string;
     }) => ipc.invoke(channels.start, input),
     listRuns: () => ipc.invoke(channels.list),
     getRunSnapshot: (runId: string) => ipc.invoke(channels.get, runId),
+    getNodeExecutionActions: (input: { workflowId: string; nodeId: string; runId?: string }) => ipc.invoke(channels.nodeActions, input),
+    pauseRun: (input: { runId: string }) => ipc.invoke(channels.pause, input),
+    continueRun: (input: { runId: string }) => ipc.invoke(channels.continueRun, input),
+    stepRun: (input: { runId: string }) => ipc.invoke(channels.step, input),
+    rerun: (input: { runId: string; clearedAgentThreadIds?: Record<string, string> }) => ipc.invoke(channels.rerun, input),
+    retryAttempt: (input: { runId: string; attemptId: string }) => ipc.invoke(channels.retryAttempt, input),
     retryNode: (input: { runId: string; nodeId: string }) => ipc.invoke(channels.retry, input),
     resumeFromNode: (input: { runId: string; nodeId: string }) => ipc.invoke(channels.resume, input),
     cancelRun: (input: { runId: string; reason?: string }) => ipc.invoke(channels.cancel, input),

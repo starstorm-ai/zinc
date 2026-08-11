@@ -1,6 +1,4 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Button, Spinner, Tooltip } from "@fluentui/react-components";
-import { Stop16Regular } from "@fluentui/react-icons";
 import type { ExecutionSnapshot } from "@any-harness/execution-engine";
 import type { EditableWorkflowGraph } from "@any-harness/workflow";
 import { collectShellTranscript } from "../shell-transcript";
@@ -11,19 +9,17 @@ export function ShellNodeTerminal({
   runSnapshot,
   runNode,
   active,
-  stopping,
   error,
   onSend,
-  onStop
+  onDraftStateChange
 }: {
   node: EditableWorkflowGraph["nodes"][number];
   runSnapshot: ExecutionSnapshot | null;
   runNode?: ExecutionSnapshot["nodeSummaries"][number];
   active: boolean;
-  stopping: boolean;
   error: string;
   onSend: (commandLine: string) => Promise<void>;
-  onStop: () => Promise<void>;
+  onDraftStateChange: (hasDraft: boolean) => void;
 }) {
   const [command, setCommand] = useState("");
   const commandInputRef = useRef<HTMLInputElement>(null);
@@ -48,6 +44,7 @@ export function ShellNodeTerminal({
     const next = command.trim();
     if (active) return;
     setCommand("");
+    onDraftStateChange(false);
     void onSend(next);
   };
 
@@ -75,7 +72,10 @@ export function ShellNodeTerminal({
             spellCheck={false}
             value={command}
             disabled={active}
-            onChange={(event) => setCommand(event.target.value)}
+            onChange={(event) => {
+              setCommand(event.target.value);
+              onDraftStateChange(Boolean(event.target.value.trim()));
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
@@ -83,23 +83,6 @@ export function ShellNodeTerminal({
               }
             }}
           />
-          {active && (
-            <Tooltip content={stopping ? "Stopping workflow" : "Stop workflow"} relationship="label">
-              <Button
-                className="terminalStop"
-                appearance="subtle"
-                size="small"
-                aria-label={stopping ? "Stopping workflow" : "Stop workflow"}
-                type="button"
-                disabled={stopping}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void onStop();
-                }}
-                icon={stopping ? <Spinner size="tiny" /> : <Stop16Regular />}
-              />
-            </Tooltip>
-          )}
         </div>
       </div>
     </div>

@@ -14,6 +14,15 @@ describe("desktop IPC contracts", () => {
       payload: { prompt: "hello" },
     }]);
     expect(result.success).toBe(true);
+    expect(executionIpcSchemas.pause.safeParse([{ runId: "run-1" }]).success).toBe(true);
+    expect(executionIpcSchemas.continueRun.safeParse([{ runId: "run-1" }]).success).toBe(true);
+    expect(executionIpcSchemas.step.safeParse([{ runId: "run-1" }]).success).toBe(true);
+    expect(executionIpcSchemas.rerun.safeParse([{ runId: "run-1" }]).success).toBe(true);
+    expect(executionIpcSchemas.rerun.safeParse([{
+      runId: "run-1",
+      clearedAgentThreadIds: { "agent-1": "thread-1" },
+    }]).success).toBe(true);
+    expect(executionIpcSchemas.retryAttempt.safeParse([{ runId: "run-1", attemptId: "attempt-1" }]).success).toBe(true);
   });
 
   it("rejects unexpected authority-bearing fields", () => {

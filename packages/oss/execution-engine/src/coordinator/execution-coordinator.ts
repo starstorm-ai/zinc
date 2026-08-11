@@ -11,6 +11,8 @@ import type {
   ExecutionSnapshot,
   NodeRunSummary,
   ExecutionRun,
+  ExecutionControlState,
+  NodeExecutionActions,
   StateSnapshot,
   StateUpdate,
 } from "../model";
@@ -26,6 +28,17 @@ export interface WorkflowVersionProvider {
 export interface WakeScheduler {
   schedule(at: string, task: () => void): void;
 }
+
+export interface StartExecutionInput {
+  workflowId: string;
+  startNodeId: string;
+  payload: JsonValue;
+  submittedInput?: JsonValue;
+  inputSource?: "manual" | "node";
+  agentThreadId?: string;
+}
+
+type RunnableWorkflowVersion = Pick<WorkflowVersion, "id" | "workflowId" | "compiledWorkflow">;
 
 type EventName = "event" | "updated";
 
@@ -101,8 +114,18 @@ export class ExecutionCoordinator {
 
   private readonly capabilities: ReadonlySet<CapabilityId>;
 
-  async createAndStart(input: { workflowId: string; startNodeId: string; payload: JsonValue; agentThreadId?: string }) {
+  async createAndStart(input: StartExecutionInput) {
     const version = await this.workflows.getRunnableVersion(input.workflowId);
+    return this.createFromVersion(version, input, { creationMode: "start" });
+  }
+
+  private async createFromVersion(
+    version: RunnableWorkflowVersion,
+    input: StartExecutionInput,
+    lineage: { creationMode: "start" | "rerun" | "fork"; sourceRunId?: string; sourceAttemptId?: string; rootRunId?: string },
+    inheritAgentThreads = true,
+    agentThreadIdsOverride?: Record<string, string>,
+  ) {
     const workflow = version.compiledWorkflow;
     const missingCapabilities = workflow.requiredCapabilities.filter((capability) => !this.capabilities.has(capability));
     if (missingCapabilities.length) {
@@ -120,16 +143,21 @@ export class ExecutionCoordinator {
     const runtimeRoot = this.workspaceRoot();
     const initialInput = resolveInitialNodeInput(initialNode, input.payload, runtimeRoot);
     const now = this.clock.now();
-    const previousRuns = (await this.store.listRuns())
-      .filter((run) => run.workflowId === version.workflowId)
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-    const agentThreadIds = inheritedAgentThreadIds(previousRuns);
+    const previousRuns = inheritAgentThreads && agentThreadIdsOverride === undefined
+      ? (await this.store.listRuns())
+        .filter((run) => run.workflowId === version.workflowId)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      : [];
+    const agentThreadIds = agentThreadIdsOverride === undefined
+      ? inheritAgentThreads ? inheritedAgentThreadIds(previousRuns) : {}
+      : { ...agentThreadIdsOverride };
     if (initialNode.kind === BUILTIN_NODE_KINDS.agent) {
       if (input.agentThreadId) agentThreadIds[initialNode.id] = input.agentThreadId;
       else delete agentThreadIds[initialNode.id];
     }
+    const runId = this.ids.next("run");
     const run: ExecutionRun = {
-      id: this.ids.next("run"),
+      id: runId,
       revision: 0,
       workflowId: version.workflowId,
       workflowVersionId: version.id,
@@ -138,6 +166,19 @@ export class ExecutionCoordinator {
       agentThreadId: initialNode.kind === BUILTIN_NODE_KINDS.agent ? input.agentThreadId : undefined,
       status: "created",
       initialInput,
+      control: { mode: "continuous" },
+      entry: {
+        nodeId: initialNode.id,
+        inputSource: input.inputSource ?? (input.submittedInput === undefined ? "node" : "manual"),
+        submittedInput: input.submittedInput === undefined ? undefined : structuredClone(input.submittedInput),
+        resolvedInput: structuredClone(initialInput),
+      },
+      lineage: {
+        creationMode: lineage.creationMode,
+        sourceRunId: lineage.sourceRunId,
+        sourceAttemptId: lineage.sourceAttemptId,
+        rootRunId: lineage.rootRunId ?? runId,
+      },
       workspaceRoot: runtimeRoot,
       createdAt: now,
     };
@@ -194,10 +235,16 @@ export class ExecutionCoordinator {
       const recovered = await this.mutate(active.id, (data) => {
         const events: ExecutionEvent[] = [];
         for (const run of data.runs.filter((item) => recoverableRunStatuses.has(item.status))) {
-        cancelPersistedRun(data, run.id, "Application restarted before the workflow completed");
-        events.push(appendEvent(data, run.id, undefined, "run.recovered.canceled", {
-          reason: "Application restarted before the workflow completed"
-        }));
+          const safelyPaused = controlOf(run).mode === "paused"
+            && !data.nodeExecutions.some((item) => item.runId === run.id && item.status === "running");
+          if (safelyPaused) {
+            events.push(appendEvent(data, run.id, undefined, "run.recovered.paused", {}));
+            continue;
+          }
+          cancelPersistedRun(data, run.id, "Application restarted before the workflow completed");
+          events.push(appendEvent(data, run.id, undefined, "run.recovered.canceled", {
+            reason: "Application restarted before the workflow completed"
+          }));
         }
         return events;
       });
@@ -220,6 +267,191 @@ export class ExecutionCoordinator {
 
   async retryNode(runId: string, nodeId: string) { await this.restartFromNode(runId, nodeId, "node.retry.requested"); }
   async resumeFromNode(runId: string, nodeId: string) { await this.restartFromNode(runId, nodeId, "run.resume_from_node.requested"); }
+
+  async getNodeExecutionActions(input: { workflowId: string; nodeId: string; runId?: string }): Promise<NodeExecutionActions> {
+    let start: NodeExecutionActions["start"];
+    let selectedKind: string | undefined;
+    try {
+      const version = await this.workflows.getRunnableVersion(input.workflowId);
+      const node = version.compiledWorkflow.nodes.find((item) => item.id === input.nodeId);
+      selectedKind = node?.kind;
+      if (!node || (node.kind !== BUILTIN_NODE_KINDS.agent && node.kind !== BUILTIN_NODE_KINDS.shell)) {
+        start = { enabled: false, reason: "Select an Agent or Shell node" };
+      } else {
+        resolveInitialNodeInput(node, {}, this.workspaceRoot());
+        start = { enabled: true };
+      }
+    } catch (error) {
+      start = {
+        enabled: false,
+        reason: selectedKind === BUILTIN_NODE_KINDS.agent
+          ? "Agent requires a prompt in the interaction area"
+          : selectedKind === BUILTIN_NODE_KINDS.shell
+            ? "Shell requires a command in the interaction area"
+            : startReason(error),
+      };
+    }
+
+    if (!input.runId) return { start, retry: { enabled: false, reason: "Select a run with a failed node" } };
+    try {
+      const graph = await this.store.load(input.runId);
+      if (graph.run.workflowId !== input.workflowId) {
+        return { start, retry: { enabled: false, reason: "The selected run belongs to another workflow" } };
+      }
+      const attempt = latestRetryableAttempt(graph, input.nodeId);
+      if (!attempt) return { start, retry: { enabled: false, reason: "The selected node has no failed attempt" } };
+      const unsafe = retryDescendantReason(graph, attempt.id);
+      return unsafe
+        ? { start, retry: { enabled: false, reason: unsafe } }
+        : { start, retry: { enabled: true, attemptId: attempt.id } };
+    } catch (error) {
+      return { start, retry: { enabled: false, reason: messageOf(error) } };
+    }
+  }
+
+  async pauseRun(runId: string) {
+    const events = await this.mutate(runId, (data) => {
+      const run = requireRun(data, runId);
+      if (terminalRunStatuses.has(run.status) || run.status === "canceling") {
+        throw new DomainError("RUN_NOT_PAUSABLE", `Run cannot be paused from ${run.status}`);
+      }
+      const control = controlOf(run);
+      if (control.mode === "paused" || control.mode === "pause_requested") return [] as ExecutionEvent[];
+      const running = data.nodeExecutions.some((item) => item.runId === runId && item.status === "running");
+      run.control = { mode: running ? "pause_requested" : "paused", requestedAt: data.now };
+      const requested = appendEvent(data, runId, undefined, "run.pause.requested", {});
+      return running
+        ? [requested]
+        : [requested, appendEvent(data, runId, undefined, "run.paused", {})];
+    });
+    this.publishEvents(events);
+    this.schedulePump(runId);
+    return (await this.store.load(runId)).run;
+  }
+
+  async continueRun(runId: string) {
+    const event = await this.mutate(runId, (data) => {
+      const run = requireRun(data, runId);
+      if (terminalRunStatuses.has(run.status) || run.status === "canceling") {
+        throw new DomainError("RUN_NOT_ACTIVE", `Run cannot continue from ${run.status}`);
+      }
+      if (controlOf(run).mode === "continuous") return undefined;
+      run.control = { mode: "continuous", requestedAt: data.now };
+      if (run.status === "waiting" && !data.nodeExecutions.some((item) => item.runId === runId && item.status === "waiting")) {
+        run.status = "running";
+      }
+      return appendEvent(data, runId, undefined, "run.continued", {});
+    });
+    if (event) this.publishEvents([event]);
+    this.schedulePump(runId);
+    return (await this.store.load(runId)).run;
+  }
+
+  async stepRun(runId: string) {
+    const event = await this.mutate(runId, (data) => {
+      const run = requireRun(data, runId);
+      if (terminalRunStatuses.has(run.status) || run.status === "canceling") {
+        throw new DomainError("RUN_NOT_ACTIVE", `Run cannot step from ${run.status}`);
+      }
+      if (controlOf(run).mode !== "paused") throw new DomainError("RUN_NOT_PAUSED", "Pause the run before stepping");
+      const workflow = requireVersion(data, run.workflowVersionId).compiledWorkflow;
+      const nowMs = Date.parse(data.now);
+      for (const token of [...data.flowTokens].filter((item) => item.runId === runId && item.status === "available" && Date.parse(item.createdAt) <= nowMs)) {
+        if (scopeAllowsClaim(data, token)) createExecutionFromToken(data, run, workflow, token);
+      }
+      const frontier = data.nodeExecutions
+        .filter((item) => item.runId === runId && item.status === "ready")
+        .sort(compareAttempts)
+        .map((item) => item.id);
+      if (!frontier.length) throw new DomainError("RUN_STEP_NOT_READY", "No nodes are ready to execute");
+      run.control = {
+        mode: "stepping",
+        requestedAt: data.now,
+        step: {
+          id: data.nextId("step"),
+          status: "dispatching",
+          frontierAttemptIds: frontier,
+          pendingAttemptIds: frontier,
+          startedAt: data.now,
+        },
+      };
+      return appendEvent(data, runId, undefined, "run.step.started", { attemptIds: frontier });
+    });
+    this.publishEvents([event]);
+    this.schedulePump(runId);
+    return (await this.store.load(runId)).run;
+  }
+
+  async rerun(runId: string, clearedAgentThreadIds: Record<string, string> = {}) {
+    let source = await this.store.load(runId);
+    if (!terminalRunStatuses.has(source.run.status)) {
+      await this.cancelRun(runId, "Restarted by user");
+      source = await this.store.load(runId);
+    }
+    const entry = source.run.entry;
+    const agentThreadIds = runAgentThreadIds(source.run);
+    for (const [nodeId, clearedThreadId] of Object.entries(clearedAgentThreadIds)) {
+      if (agentThreadIds[nodeId] === clearedThreadId) delete agentThreadIds[nodeId];
+    }
+    return this.createFromVersion(
+      { id: source.run.workflowVersionId, workflowId: source.run.workflowId, compiledWorkflow: source.workflow },
+      {
+        workflowId: source.run.workflowId,
+        startNodeId: source.run.startNodeId,
+        payload: structuredClone(entry?.resolvedInput ?? source.run.initialInput),
+        submittedInput: entry?.submittedInput === undefined ? undefined : structuredClone(entry.submittedInput),
+        inputSource: entry?.inputSource ?? "node",
+        agentThreadId: agentThreadIds[source.run.startNodeId],
+      },
+      {
+        creationMode: "rerun",
+        sourceRunId: source.run.id,
+        rootRunId: source.run.lineage?.rootRunId ?? source.run.id,
+      },
+      true,
+      agentThreadIds,
+    );
+  }
+
+  async retryAttempt(runId: string, attemptId: string) {
+    const event = await this.mutate(runId, (data) => {
+      const run = requireRun(data, runId);
+      const previous = requireExecution(data, attemptId);
+      if (previous.runId !== runId || previous.status !== "failed") {
+        throw new DomainError("RETRY_ATTEMPT_NOT_AVAILABLE", "Only a failed attempt can be retried");
+      }
+      const graph = snapshotFromMutable(data);
+      const unsafe = retryDescendantReason(graph, attemptId);
+      if (unsafe) throw new DomainError("RETRY_DESCENDANTS_ALREADY_EXECUTED", unsafe);
+      for (const token of data.flowTokens.filter((item) => item.sourceAttemptId === attemptId && item.status === "available")) token.status = "canceled";
+      const workflow = requireVersion(data, run.workflowVersionId).compiledWorkflow;
+      const node = requireWorkflowNodeSpec(workflow, previous.workflowNodeId);
+      const retry = createRecomputedRetryExecution(data, run, workflow, previous, node);
+      previous.failureDisposition = "superseded";
+      run.status = "running";
+      run.endedAt = undefined;
+      run.error = undefined;
+      run.terminalAttemptIds = undefined;
+      const scope = data.controlScopes.find((item) => item.id === retry.scopeId);
+      if (scope && ["failed", "canceled", "completed"].includes(scope.status)) {
+        scope.status = "open";
+        scope.endedAt = undefined;
+      }
+      if (controlOf(run).mode === "paused") {
+        run.control = {
+          mode: "stepping",
+          requestedAt: data.now,
+          step: {
+            id: data.nextId("step"), status: "dispatching", frontierAttemptIds: [retry.id], pendingAttemptIds: [retry.id], startedAt: data.now,
+          },
+        };
+      }
+      return appendEvent(data, runId, previous.workflowNodeId, "node.retry.requested", { attemptId, retryAttemptId: retry.id });
+    });
+    this.publishEvents([event]);
+    this.schedulePump(runId);
+    return (await this.store.load(runId)).run;
+  }
 
   async cancelRun(runId: string, reason = "User requested cancel") {
     const requested = await this.mutate(runId, (data) => {
@@ -256,7 +488,13 @@ export class ExecutionCoordinator {
   }
 
   async shutdown(reason = "Application is quitting") {
-    const runIds = (await this.store.listActiveRuns()).map((run) => run.id);
+    const runIds: string[] = [];
+    for (const run of await this.store.listActiveRuns()) {
+      const graph = await this.store.load(run.id);
+      const safelyPaused = controlOf(graph.run).mode === "paused"
+        && !graph.attempts.some((attempt) => attempt.status === "running");
+      if (!safelyPaused) runIds.push(run.id);
+    }
     await Promise.allSettled(runIds.map((runId) => this.cancelRun(runId, reason)));
   }
 
@@ -304,19 +542,26 @@ export class ExecutionCoordinator {
     const result = await this.mutate(runId, (data) => {
       const run = requireRun(data, runId);
       if (run.status !== "running") return { executions: [] as NodeAttempt[], events: [] as ExecutionEvent[] };
+      const control = controlOf(run);
+      if (control.mode === "paused" || control.mode === "pause_requested") {
+        return { executions: [] as NodeAttempt[], events: [] as ExecutionEvent[] };
+      }
       const workflow = requireVersion(data, run.workflowVersionId).compiledWorkflow;
       const running = data.nodeExecutions.filter((item) => item.runId === runId && item.status === "running").length;
       let capacity = Math.max(0, workflow.settings.maxConcurrency - running);
       const executions: NodeAttempt[] = [];
       const events: ExecutionEvent[] = [];
 
-      for (const execution of data.nodeExecutions.filter((item) => item.runId === runId && item.status === "ready")) {
+      const stepFrontier = control.mode === "stepping" ? new Set(control.step?.frontierAttemptIds ?? []) : undefined;
+      for (const execution of data.nodeExecutions
+        .filter((item) => item.runId === runId && item.status === "ready" && (!stepFrontier || stepFrontier.has(item.id)))
+        .sort(compareAttempts)) {
         if (!capacity) break;
         markStarted(data, execution, events);
         executions.push(structuredClone(execution));
         capacity -= 1;
       }
-      for (const token of data.flowTokens.filter((item) => item.runId === runId && item.status === "available" && Date.parse(item.createdAt) <= Date.parse(data.now))) {
+      for (const token of data.flowTokens.filter((item) => !stepFrontier && item.runId === runId && item.status === "available" && Date.parse(item.createdAt) <= Date.parse(data.now))) {
         if (!capacity) break;
         if (!scopeAllowsClaim(data, token)) continue;
         const execution = createExecutionFromToken(data, run, workflow, token);
@@ -457,6 +702,40 @@ export class ExecutionCoordinator {
       const future = data.flowTokens.filter((item) => item.runId === runId && item.status === "available" && Date.parse(item.createdAt) > nowMs);
       const active = data.nodeExecutions.some((item) => item.runId === runId && activeExecutionStatuses.has(item.status));
       const waiting = data.nodeExecutions.filter((item) => item.runId === runId && item.status === "waiting");
+      const ready = data.nodeExecutions.some((item) => item.runId === runId && ["ready", "retrying"].includes(item.status));
+      const running = data.nodeExecutions.some((item) => item.runId === runId && item.status === "running");
+      const control = controlOf(run);
+
+      if (control.mode === "pause_requested" && !running) {
+        if (available || future.length || ready || waiting.length) {
+          run.control = { mode: "paused", requestedAt: control.requestedAt ?? data.now };
+          return { events: [appendEvent(data, runId, undefined, "run.paused", {})] };
+        }
+      }
+
+      if (control.mode === "paused") {
+        return { events: [] as ExecutionEvent[] };
+      }
+
+      if (control.mode === "stepping" && control.step) {
+        const pending = control.step.frontierAttemptIds.filter((attemptId) => {
+          const attempt = data.nodeExecutions.find((item) => item.id === attemptId);
+          return Boolean(attempt && !["succeeded", "failed", "skipped", "canceled"].includes(attempt.status));
+        });
+        if (pending.length) {
+          const blocked = pending.every((attemptId) => data.nodeExecutions.find((item) => item.id === attemptId)?.status === "waiting");
+          run.control = {
+            ...control,
+            step: { ...control.step, status: blocked ? "blocked" : "running", pendingAttemptIds: pending },
+          };
+          return { events: [] as ExecutionEvent[] };
+        }
+        if (available || future.length || ready || waiting.length) {
+          const stepId = control.step.id;
+          run.control = { mode: "paused", requestedAt: data.now };
+          return { events: [appendEvent(data, runId, undefined, "run.step.completed", { stepId })] };
+        }
+      }
       if (available || active || future.length) {
         if (run.status === "waiting") run.status = "running";
         return { events: [] as ExecutionEvent[], nextWakeAt: future.length ? Math.min(...future.map((item) => Date.parse(item.createdAt))) : undefined };
@@ -471,6 +750,7 @@ export class ExecutionCoordinator {
         return { events: [appendEvent(data, runId, unhandled.workflowNodeId, "run.failed", { attemptId: unhandled.id, error: unhandled.error })] };
       }
       run.status = "succeeded";
+      run.control = { mode: "continuous" };
       run.endedAt = data.now;
       const terminal = data.nodeExecutions.filter((item) => item.runId === runId && item.status === "succeeded" && !data.flowTokens.some((token) => token.sourceAttemptId === item.id));
       run.terminalAttemptIds = terminal.map((item) => item.id);
@@ -556,7 +836,7 @@ export class ExecutionCoordinator {
 
 function emptyMutable(
   run: ExecutionRun,
-  version: WorkflowVersion,
+  version: RunnableWorkflowVersion,
   now: string,
   nextId: (prefix: string) => string,
   expressions?: ExpressionEvaluator,
@@ -838,7 +1118,7 @@ function buildEvaluationContext(
   const sourceExecution = token ? data.nodeExecutions.find((item) => item.id === token.sourceAttemptId) : undefined;
   const sourceOutput = sourceExecution?.outputPacketId ? requirePacket(data, sourceExecution.outputPacketId).value : undefined;
   const steps: Record<string, { attemptId: string; status: string; output: JsonValue }> = {};
-  for (const item of data.nodeExecutions.filter((candidate) => candidate.runId === run.id && candidate.outputPacketId && ["succeeded", "failed"].includes(candidate.status))) {
+  for (const item of data.nodeExecutions.filter((candidate) => candidate.runId === run.id && candidate.scopeId === execution.scopeId && candidate.outputPacketId && ["succeeded", "failed"].includes(candidate.status))) {
     const existing = steps[item.workflowNodeId];
     if (!existing || item.createdAt > data.nodeExecutions.find((candidate) => candidate.id === existing.attemptId)!.createdAt) {
       steps[item.workflowNodeId] = { attemptId: item.id, status: item.status, output: requirePacket(data, item.outputPacketId!).value };
@@ -891,6 +1171,70 @@ function createRetryExecution(data: MutableExecutionData, previous: NodeAttempt,
   return execution;
 }
 
+function createRecomputedRetryExecution(
+  data: MutableExecutionData,
+  run: ExecutionRun,
+  workflow: CompiledWorkflow,
+  previous: NodeAttempt,
+  node: WorkflowNodeSpec,
+) {
+  const id = data.nextId("nex");
+  const stateSnapshot = data.stateSnapshots
+    .filter((item) => item.runId === run.id && item.scopeId === previous.scopeId)
+    .sort((left, right) => right.version - left.version || right.createdAt.localeCompare(left.createdAt))[0]
+    ?? requireStateSnapshot(data, previous.stateSnapshotId);
+  const shell: NodeAttempt = {
+    id,
+    runId: run.id,
+    workflowNodeId: previous.workflowNodeId,
+    inputTokenId: previous.inputTokenId,
+    inputPacketId: "",
+    activationKey: `${previous.activationKey}:retry:${previous.attempt + 1}:recomputed`,
+    scopeId: previous.scopeId,
+    branchId: previous.branchId,
+    iteration: previous.iteration,
+    attempt: previous.attempt + 1,
+    stateSnapshotId: stateSnapshot.id,
+    status: "ready",
+    createdAt: data.now,
+  };
+  let input: JsonValue;
+  if (!previous.inputTokenId) {
+    input = structuredClone(run.entry?.resolvedInput ?? run.initialInput);
+  } else {
+    let context = buildEvaluationContext(data, run, workflow, shell, undefined, stateSnapshot.id);
+    const token = data.flowTokens.find((item) => item.id === previous.inputTokenId);
+    const incoming = token ? workflow.edges.find((item) => item.id === token.edgeId) : undefined;
+    const latestSource = incoming
+      ? data.nodeExecutions
+        .filter((item) => item.runId === run.id && item.scopeId === previous.scopeId && item.workflowNodeId === incoming.from && item.outputPacketId && ["succeeded", "failed"].includes(item.status))
+        .sort(compareAttemptsNewestFirst)[0]
+      : undefined;
+    if (latestSource?.outputPacketId) {
+      context = {
+        ...context,
+        source: {
+          attemptId: latestSource.id,
+          nodeId: latestSource.workflowNodeId,
+          output: requirePacket(data, latestSource.outputPacketId).value,
+        },
+      };
+    }
+    input = validateJsonValue(node.io.inputSchema, resolveBindings(node.io.bindings, context, data.expressions), "NODE_INPUT_INVALID");
+  }
+  input = validateJsonValue(node.io.inputSchema, input, "NODE_INPUT_INVALID");
+  const packet = createPacket(data, run.id, id, previous.scopeId, "nodeInput", input, node.io.inputSchema, {
+    retryOfAttemptId: previous.id,
+    recomputedFromRunRevision: run.revision,
+    stateSnapshotId: stateSnapshot.id,
+  });
+  shell.inputPacketId = packet.id;
+  data.dataPackets.push(packet);
+  data.nodeExecutions.push(shell);
+  projectNode(data, shell, "ready", { latestError: previous.error });
+  return shell;
+}
+
 function shouldRetry(node: WorkflowNodeSpec, execution: NodeAttempt, outcome: Extract<NodeOutcome, { status: "failed" }>) {
   if (!node.retry || !outcome.retryable || execution.attempt >= node.retry.maxAttempts) return false;
   if (node.retry.retryOnErrorCodes?.length && !node.retry.retryOnErrorCodes.includes(outcome.error.code)) return false;
@@ -937,7 +1281,9 @@ function reportedOutcome(status: "pass" | "failure" | "partial" | "blocked" | "u
 }
 
 function failRunState(data: MutableExecutionData, run: ExecutionRun, error: unknown) {
+  const retainPause = ["paused", "stepping"].includes(controlOf(run).mode);
   run.status = "failed";
+  run.control = { mode: retainPause ? "paused" : "continuous" };
   run.error = toJson(error);
   run.endedAt = data.now;
   for (const token of data.flowTokens.filter((item) => item.runId === run.id && ["available", "claimed"].includes(item.status))) token.status = "canceled";
@@ -953,6 +1299,7 @@ function cancelPersistedRun(data: MutableExecutionData, runId: string, reason: s
   const run = data.runs.find((item) => item.id === runId);
   if (run && !terminalRunStatuses.has(run.status)) {
     run.status = "canceled";
+    run.control = { mode: "continuous" };
     run.endedAt = now;
   }
   for (const execution of data.nodeExecutions.filter((item) => item.runId === runId && !["succeeded", "failed", "skipped", "canceled"].includes(item.status))) {
@@ -994,6 +1341,44 @@ function inheritedAgentThreadIds(runs: ExecutionRun[]) {
     if (run.agentThreadId) result[run.startNodeId] = run.agentThreadId;
   }
   return result;
+}
+
+function runAgentThreadIds(run: ExecutionRun) {
+  const result = { ...(run.agentThreadIds ?? {}) };
+  if (run.agentThreadId && !result[run.startNodeId]) result[run.startNodeId] = run.agentThreadId;
+  return result;
+}
+
+function controlOf(run: ExecutionRun): ExecutionControlState {
+  return run.control ?? { mode: "continuous" };
+}
+
+function compareAttempts(left: NodeAttempt, right: NodeAttempt) {
+  return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
+}
+
+function compareAttemptsNewestFirst(left: NodeAttempt, right: NodeAttempt) {
+  return right.createdAt.localeCompare(left.createdAt) || right.attempt - left.attempt || right.id.localeCompare(left.id);
+}
+
+function latestRetryableAttempt(graph: ExecutionSnapshot, nodeId: string) {
+  const latest = graph.attempts
+    .filter((item) => item.workflowNodeId === nodeId)
+    .sort(compareAttemptsNewestFirst)[0];
+  return latest?.status === "failed" ? latest : undefined;
+}
+
+function retryDescendantReason(graph: ExecutionSnapshot, attemptId: string) {
+  const tokens = graph.tokens.filter((item) => item.sourceAttemptId === attemptId);
+  const consumed = tokens.some((token) => token.status === "claimed" || token.status === "consumed"
+    || graph.attempts.some((attempt) => attempt.inputTokenId === token.id));
+  return consumed ? "The selected attempt already has downstream execution results" : undefined;
+}
+
+function startReason(error: unknown) {
+  const message = messageOf(error);
+  if (message.includes("AGENT") || message.includes("INITIAL_NODE_INPUT_INVALID")) return "The selected node requires manual input";
+  return message;
 }
 
 function requireRun(data: MutableExecutionData, id: string) { const value = data.runs.find((item) => item.id === id); if (!value) throw new Error(`Run not found: ${id}`); return value; }
