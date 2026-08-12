@@ -1,9 +1,9 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import type { JsonValue } from "@any-harness/core";
-import { BUILTIN_NODE_KINDS } from "@any-harness/node-schema";
-import type { NodeExecutionContext, NodeExecutor, NodeOutcome } from "@any-harness/execution-engine";
-import type { AgentProfile, AgentResultContract } from "@any-harness/sdk/api";
+import type { JsonValue } from "@zinc/core";
+import { BUILTIN_NODE_KINDS } from "@zinc/node-schema";
+import type { NodeExecutionContext, NodeExecutor, NodeOutcome } from "@zinc/execution-engine";
+import type { AgentProfile, AgentResultContract } from "@zinc/sdk/api";
 import type { AgentSkillInput } from "../../agent/core/connector";
 import type { AgentServicePort } from "../../ports";
 
@@ -15,7 +15,7 @@ interface AgentNodeInput {
   mcp?: Record<string, JsonValue>;
 }
 
-const runtimeMcpServerName = "any-harness-runtime";
+const runtimeMcpServerName = "zinc-runtime";
 
 export class AgentNodeExecutor implements NodeExecutor {
   readonly nodeKinds = [BUILTIN_NODE_KINDS.agent] as const;

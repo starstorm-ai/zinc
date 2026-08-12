@@ -1,8 +1,8 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { WorkflowDocument, WorkflowRecord } from "@any-harness/workflow";
-import type { WorkflowApi } from "@any-harness/sdk/api";
-import { createId, nowIso } from "@any-harness/platform-node";
+import type { WorkflowDocument, WorkflowRecord } from "@zinc/workflow";
+import type { WorkflowApi } from "@zinc/sdk/api";
+import { createId, nowIso } from "@zinc/platform-node";
 import type { ProjectRecord } from "../../shared/contracts/project.contract";
 
 type StoredProject = Omit<ProjectRecord, "workflowIds" | "issues"> & { workflowPaths?: string[] };

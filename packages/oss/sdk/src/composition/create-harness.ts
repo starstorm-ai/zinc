@@ -1,13 +1,13 @@
-import type { CapabilityId, Clock, IdGenerator } from "@any-harness/core";
-import type { NodeDefinitionRegistryPort } from "@any-harness/node-schema";
+import type { CapabilityId, Clock, IdGenerator } from "@zinc/core";
+import type { NodeDefinitionRegistryPort } from "@zinc/node-schema";
 import {
   ExecutionCoordinator,
   type ExecutionStore,
   type ExpressionEvaluator,
   type NodeExecutorRegistryPort,
   type WakeScheduler,
-} from "@any-harness/execution-engine";
-import type { WorkflowRepository } from "@any-harness/workflow";
+} from "@zinc/execution-engine";
+import type { WorkflowRepository } from "@zinc/workflow";
 import type { HarnessClient } from "../api";
 import { DefaultHarnessClient } from "../application/default-harness-client";
 import { WorkflowApplicationService } from "../application/workflow-application-service";

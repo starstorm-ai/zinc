@@ -1,5 +1,5 @@
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020";
-import { canonicalJson, type JsonSchema, type JsonValue } from "@any-harness/core";
+import { canonicalJson, type JsonSchema, type JsonValue } from "@zinc/core";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false, useDefaults: true, allowUnionTypes: true });
 const validators = new Map<string, ValidateFunction>();

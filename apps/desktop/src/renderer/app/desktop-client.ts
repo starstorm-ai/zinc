@@ -1,3 +1,3 @@
-import type { AnyHarnessApi } from "../../shared/contracts/desktop-api.contract";
+import type { ZincApi } from "../../shared/contracts/desktop-api.contract";
 
-export const desktopClient: AnyHarnessApi = window.anyHarness;
+export const desktopClient: ZincApi = window.zinc;

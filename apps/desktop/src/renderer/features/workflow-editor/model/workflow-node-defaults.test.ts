@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultWorkflowGraph } from "@any-harness/workflow";
+import { createDefaultWorkflowGraph } from "@zinc/workflow";
 import { applyDefaultNodeCwds, createNodeIo } from "./workflow-node-defaults";
 
 const workspacePath = "/projects/selected-workspace";
 
 describe("workflow node cwd defaults", () => {
-  it.each(["any-harness:agent", "any-harness:shell"] as const)("uses the selected workspace for a new %s node", (kind) => {
+  it.each(["zinc:agent", "zinc:shell"] as const)("uses the selected workspace for a new %s node", (kind) => {
     const cwd = createNodeIo(kind, workspacePath).bindings.find((binding) => binding.target === "/cwd");
 
     expect(cwd).toEqual({
       target: "/cwd",
       value: { kind: "literal", value: workspacePath },
-      optional: kind === "any-harness:shell"
+      optional: kind === "zinc:shell"
     });
   });
 
@@ -20,8 +20,8 @@ describe("workflow node cwd defaults", () => {
     graph.nodes.push({
       ...graph.nodes[0],
       id: "shell",
-      kind: "any-harness:shell",
-      io: createNodeIo("any-harness:shell", "/projects/custom")
+      kind: "zinc:shell",
+      io: createNodeIo("zinc:shell", "/projects/custom")
     });
 
     const updated = applyDefaultNodeCwds(graph, workspacePath);

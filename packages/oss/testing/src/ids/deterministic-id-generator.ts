@@ -1,4 +1,4 @@
-import type { IdGenerator } from "@any-harness/core";
+import type { IdGenerator } from "@zinc/core";
 
 export class DeterministicIdGenerator implements IdGenerator {
   private sequence = 0;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { AgentProfile } from "@zinc/sdk/api";
 import { createEmptyAgentState, type AgentState, type AgentStateStore } from "./types";
 import { AgentRuntimeService } from "./agent-runtime-service";
 import { CodexAppServerConnector } from "./connectors/codex/connector";
@@ -35,7 +35,7 @@ describe("AgentRuntimeService", () => {
     expect(data.agentToolCalls).toEqual([expect.objectContaining({ itemType: "fakeTool", name: "fake.inspect", status: "completed" })]);
     expect(data.agentMcpCalls).toEqual(expect.arrayContaining([
       expect.objectContaining({ serverName: "fake-mcp", toolName: "fake_tool", status: "completed" }),
-      expect.objectContaining({ serverName: "any-harness-runtime", toolName: "submit_result", status: "completed" })
+      expect.objectContaining({ serverName: "zinc-runtime", toolName: "submit_result", status: "completed" })
     ]));
     expect(result.structuredResult).toMatchObject({ status: "pass", result: { ok: true } });
     expect(data.agentResultSubmissions).toEqual([expect.objectContaining({ executionId: "nex_1", status: "finalized" })]);
@@ -75,7 +75,7 @@ describe("AgentRuntimeService", () => {
       mcp_servers: {
         figma: { url: "https://mcp.figma.com/mcp", enabled: false },
         docs: { url: "https://docs.example.com/mcp", enabled: true },
-        "any-harness-runtime": { enabled: true }
+        "zinc-runtime": { enabled: true }
       }
     } } });
     expect(transport.sent[2]).toMatchObject({ params: { developerInstructions: expect.stringMatching(/^You are the workflow implementation agent\.[\s\S]+Runtime MCP/) } });
@@ -115,7 +115,7 @@ describe("AgentRuntimeService", () => {
     expect(turnStarts[1]).toMatchObject({ params: { input: [{ type: "text", text: expect.stringContaining("submit_result now") }] } });
     expect(transport.sent.find((message) => message.method === "thread/start")).toMatchObject({ params: {
       developerInstructions: expect.stringContaining("A final assistant message is not a valid execution result"),
-      config: { mcp_servers: { "any-harness-runtime": { required: true, enabled_tools: ["submit_result"] } } }
+      config: { mcp_servers: { "zinc-runtime": { required: true, enabled_tools: ["submit_result"] } } }
     } });
     expect(result).toMatchObject({ processStatus: "completed", turnId: "turn_recovery_1", metadata: { resultRecoveryAttempted: true } });
     expect(result.structuredResult).toBeUndefined();

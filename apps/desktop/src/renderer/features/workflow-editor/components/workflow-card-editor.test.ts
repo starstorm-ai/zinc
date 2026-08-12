@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_NODE_KINDS } from "@any-harness/node-schema";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import { BUILTIN_NODE_KINDS } from "@zinc/node-schema";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 import {
   buildCardForest,
   getCardChildGroups,

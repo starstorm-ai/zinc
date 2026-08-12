@@ -1,4 +1,4 @@
-import type { ExecutionRun, ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { ExecutionRun, ExecutionSnapshot } from "@zinc/execution-engine";
 
 export interface RunTrackerState {
   workflowId: string;

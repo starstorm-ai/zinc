@@ -1,4 +1,4 @@
-import { canonicalJson, DomainError, type CapabilityId, type Clock, type IdGenerator, type JsonSchema } from "@any-harness/core";
+import { canonicalJson, DomainError, type CapabilityId, type Clock, type IdGenerator, type JsonSchema } from "@zinc/core";
 import {
   BUILTIN_NODE_KINDS,
   agentDefaultBindings,
@@ -8,7 +8,7 @@ import {
   type NodeIoContract,
   type NodeKind,
   type WorkflowNodeSpec,
-} from "@any-harness/node-schema";
+} from "@zinc/node-schema";
 import {
   DEFAULT_WORKFLOW_TIMEOUT_MS,
   applyWorkflowOperations,
@@ -27,7 +27,7 @@ import {
   type WorkflowOperation,
   type WorkflowValidationResult,
   type WorkflowVersion,
-} from "@any-harness/workflow";
+} from "@zinc/workflow";
 
 export interface CreateWorkflowInput {
   name?: string;

@@ -1,6 +1,6 @@
-import { DomainError, type CapabilityId, type Clock, type IdGenerator, type JsonValue } from "@any-harness/core";
-import { BUILTIN_NODE_KINDS, schemaHash, validateJsonValue, type WorkflowNodeSpec } from "@any-harness/node-schema";
-import type { CompiledWorkflow, StateChannelContract, WorkflowVersion } from "@any-harness/workflow";
+import { DomainError, type CapabilityId, type Clock, type IdGenerator, type JsonValue } from "@zinc/core";
+import { BUILTIN_NODE_KINDS, schemaHash, validateJsonValue, type WorkflowNodeSpec } from "@zinc/node-schema";
+import type { CompiledWorkflow, StateChannelContract, WorkflowVersion } from "@zinc/workflow";
 import type {
   ExecutionScope,
   DataPacket,

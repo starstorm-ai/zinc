@@ -15,12 +15,12 @@ import {
   ErrorCircle20Filled,
   Save20Regular
 } from "@fluentui/react-icons";
-import type { JsonValue } from "@any-harness/core";
-import type { ExecutionRun, NodeExecutionActions } from "@any-harness/execution-engine";
-import { editableGraphFromDocument, type EditableWorkflowGraph, type WorkflowRecord, type WorkflowValidationResult } from "@any-harness/workflow";
+import type { JsonValue } from "@zinc/core";
+import type { ExecutionRun, NodeExecutionActions } from "@zinc/execution-engine";
+import { editableGraphFromDocument, type EditableWorkflowGraph, type WorkflowRecord, type WorkflowValidationResult } from "@zinc/workflow";
 import type { ProjectRecord } from "../../shared/contracts/project.contract";
 import appIconUrl from "../assets/app-icon.png";
-import type { AgentDetection } from "@any-harness/sdk/api";
+import type { AgentDetection } from "@zinc/sdk/api";
 import { useRunTracker } from "../features/execution";
 import { ExecutionControlBar } from "../features/execution/components/execution-control-bar";
 import { buildInitialRunPayload } from "../features/execution/model/initial-run-payload";
@@ -46,7 +46,7 @@ import { useResizableInteractionPanel } from "./hooks/use-resizable-interaction-
 import { applyDefaultNodeCwds, createNodeIo } from "../features/workflow-editor/model/workflow-node-defaults";
 import "../styles.css";
 
-const workflowViewStorageKey = "any-harness.workflow-view";
+const workflowViewStorageKey = "zinc.workflow-view";
 type WorkflowViewMode = "canvas" | "cards";
 
 export function DesktopApp() {
@@ -85,7 +85,7 @@ export function DesktopApp() {
   const selectedProject = projects.find((item) => item.id === selectedProjectId);
   const selectedNode = graph?.nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = graph?.edges.find((edge) => edge.id === selectedEdgeId);
-  const selectedAgentNodeId = selectedNode?.kind === "any-harness:agent" ? selectedNode.id : undefined;
+  const selectedAgentNodeId = selectedNode?.kind === "zinc:agent" ? selectedNode.id : undefined;
   const handleInteractionError = React.useCallback((message: string) => setInteractionError(message), []);
   const execution = useRunTracker({
     client: desktopClient,
@@ -360,7 +360,7 @@ export function DesktopApp() {
   }
 
   async function startAgent(prompt: string) {
-    if (!selectedNode || selectedNode.kind !== "any-harness:agent") return;
+    if (!selectedNode || selectedNode.kind !== "zinc:agent") return;
     if (!agentConversation.loaded || agentConversation.loading) return;
     await startFromNode(selectedNode, { ...buildInitialRunPayload(selectedNode), prompt }, agentConversation.threadId, { prompt }, "manual");
   }
@@ -372,7 +372,7 @@ export function DesktopApp() {
   }
 
   async function startShell(commandLine: string) {
-    if (!selectedNode || selectedNode.kind !== "any-harness:shell") return;
+    if (!selectedNode || selectedNode.kind !== "zinc:shell") return;
     const payload = buildInitialRunPayload(selectedNode);
     const submittedCommand = commandLine.trim();
     if (submittedCommand) payload.commandLine = submittedCommand;
@@ -487,10 +487,10 @@ export function DesktopApp() {
       const previousBranches = Array.isArray(currentNode.config.branches) ? currentNode.config.branches.map(String) : [];
       const nextBranches = Array.isArray(patch.branches) ? patch.branches.map(String) : undefined;
       let nodes = current.nodes.map((node) => node.id === nodeId ? { ...node, config: { ...node.config, ...patch } } : node);
-      if (nodeType === "any-harness:parallel" && typeof patch.joinId === "string" && patch.joinId) {
+      if (nodeType === "zinc:parallel" && typeof patch.joinId === "string" && patch.joinId) {
         nodes = nodes.map((node) => node.id === patch.joinId ? { ...node, config: { ...node.config, gatewayId: nodeId } } : node);
       }
-      if (nodeType === "any-harness:join" && typeof patch.gatewayId === "string" && patch.gatewayId) {
+      if (nodeType === "zinc:join" && typeof patch.gatewayId === "string" && patch.gatewayId) {
         nodes = nodes.map((node) => node.id === patch.gatewayId ? { ...node, config: { ...node.config, joinId: nodeId } } : node);
       }
       const edges = nextBranches
@@ -639,7 +639,7 @@ export function DesktopApp() {
       <header className="topbar">
         <div className="brand">
           <img className="mark" src={appIconUrl} alt="" aria-hidden="true" />
-          <strong>any harness</strong>
+          <strong>zinc</strong>
         </div>
         <Switch
           className="workflowViewSwitch"
@@ -797,7 +797,7 @@ export function DesktopApp() {
 }
 
 function isRunnableNode(node: EditableWorkflowGraph["nodes"][number] | undefined): node is EditableWorkflowGraph["nodes"][number] {
-  return node?.kind === "any-harness:agent" || node?.kind === "any-harness:shell";
+  return node?.kind === "zinc:agent" || node?.kind === "zinc:shell";
 }
 
 function clearedAgentThreadIds(run: ExecutionRun | undefined) {

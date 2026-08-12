@@ -1,6 +1,6 @@
-import type { JsonValue } from "@any-harness/core";
-import type { NodeKind } from "@any-harness/node-schema";
-import type { CompiledWorkflow } from "@any-harness/workflow";
+import type { JsonValue } from "@zinc/core";
+import type { NodeKind } from "@zinc/node-schema";
+import type { CompiledWorkflow } from "@zinc/workflow";
 
 export type NodeRunStatus = "pending" | "ready" | "running" | "waiting" | "succeeded" | "failed" | "skipped" | "canceling" | "canceled";
 export type ExecutionRunStatus = "created" | "preparing" | "running" | "waiting" | "succeeded" | "failed" | "canceling" | "canceled";

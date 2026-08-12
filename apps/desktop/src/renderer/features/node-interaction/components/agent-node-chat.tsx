@@ -1,8 +1,8 @@
 import React, { useMemo } from "react";
 import { Button, Tooltip } from "@fluentui/react-components";
 import { ArrowReset20Regular } from "@fluentui/react-icons";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 import { ChatCard } from "../../../components/ui";
 import { AgentChatTimeline } from "./agent-chat-timeline";
 import { agentDialogueToTimeline } from "../agent-timeline";

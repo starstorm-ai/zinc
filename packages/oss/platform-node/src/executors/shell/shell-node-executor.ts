@@ -1,7 +1,7 @@
 import path from "node:path";
-import type { JsonValue } from "@any-harness/core";
-import { BUILTIN_NODE_KINDS } from "@any-harness/node-schema";
-import type { NodeExecutionContext, NodeExecutor, NodeOutcome } from "@any-harness/execution-engine";
+import type { JsonValue } from "@zinc/core";
+import { BUILTIN_NODE_KINDS } from "@zinc/node-schema";
+import type { NodeExecutionContext, NodeExecutor, NodeOutcome } from "@zinc/execution-engine";
 import type { ShellRunnerPort } from "../../ports";
 import type { ShellRunEvent } from "../../shell/core/types";
 import type { ShellKind } from "../../shell/core/types";

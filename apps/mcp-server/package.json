@@ -1,9 +1,9 @@
 {
-  "name": "@any-harness/mcp-server",
+  "name": "@zinc/mcp-server",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "dependencies": { "@any-harness/sdk": "0.1.0", "@any-harness/platform-node": "0.1.0", "@modelcontextprotocol/sdk": "^1.29.0" }
+  "dependencies": { "@zinc/sdk": "0.1.0", "@zinc/platform-node": "0.1.0", "@modelcontextprotocol/sdk": "^1.29.0" }
 }

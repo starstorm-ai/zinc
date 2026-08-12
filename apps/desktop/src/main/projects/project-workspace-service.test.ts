@@ -2,17 +2,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createDefaultNodeDefinitions } from "@any-harness/node-schema";
-import { NodeExecutorRegistry } from "@any-harness/execution-engine";
-import { createHarness, type HarnessClient } from "@any-harness/sdk";
-import { DeterministicIdGenerator, FakeClock, MemoryExecutionStore, MemoryWorkflowRepository } from "@any-harness/testing";
+import { createDefaultNodeDefinitions } from "@zinc/node-schema";
+import { NodeExecutorRegistry } from "@zinc/execution-engine";
+import { createHarness, type HarnessClient } from "@zinc/sdk";
+import { DeterministicIdGenerator, FakeClock, MemoryExecutionStore, MemoryWorkflowRepository } from "@zinc/testing";
 import { ProjectWorkspaceService } from "./project-workspace-service";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
 
 async function fixture() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "any-harness-project-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "zinc-project-"));
   roots.push(root);
   const clock = new FakeClock();
   const client = createHarness({

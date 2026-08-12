@@ -1,5 +1,5 @@
-import { DomainError } from "@any-harness/core";
-import type { NodeIoContract, WorkflowNodeSpec } from "@any-harness/node-schema";
+import { DomainError } from "@zinc/core";
+import type { NodeIoContract, WorkflowNodeSpec } from "@zinc/node-schema";
 import type { EditableWorkflowGraph, WorkflowEdgeSpec } from "../model/workflow";
 
 export type WorkflowNodeOperationInput = Omit<WorkflowNodeSpec, "kindVersion" | "config" | "io"> & {

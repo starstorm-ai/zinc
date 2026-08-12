@@ -1,7 +1,7 @@
 import React from "react";
 import { WindowConsole20Regular } from "@fluentui/react-icons";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 import { AgentNodeChat } from "./agent-node-chat";
 import { ShellNodeTerminal } from "./shell-node-terminal";
 import "./node-interaction-panel.css";
@@ -39,7 +39,7 @@ export function NodeInteractionPanel({
 
   return (
     <section className="nodeInteraction" aria-label="Node interaction">
-      {selectedNode?.kind === "any-harness:agent" ? (
+      {selectedNode?.kind === "zinc:agent" ? (
         <AgentNodeChat
           node={selectedNode}
           runSnapshots={agentRunSnapshots}
@@ -51,7 +51,7 @@ export function NodeInteractionPanel({
           onResetConversation={onAgentReset}
           onDraftStateChange={onDraftStateChange}
         />
-      ) : selectedNode?.kind === "any-harness:shell" ? (
+      ) : selectedNode?.kind === "zinc:shell" ? (
         <ShellNodeTerminal
           node={selectedNode}
           runSnapshot={runSnapshot}

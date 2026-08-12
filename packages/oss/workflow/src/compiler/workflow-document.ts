@@ -1,5 +1,5 @@
-import { canonicalJson } from "@any-harness/core";
-import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions, type NodeDefinitionRegistryPort, type WorkflowNodeSpec } from "@any-harness/node-schema";
+import { canonicalJson } from "@zinc/core";
+import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions, type NodeDefinitionRegistryPort, type WorkflowNodeSpec } from "@zinc/node-schema";
 import type {
   CompiledWorkflow,
   EditableWorkflowGraph,

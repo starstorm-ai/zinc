@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions } from "@any-harness/node-schema";
-import { editableGraphFromDocument } from "@any-harness/workflow";
-import { DeterministicIdGenerator, FakeClock, MemoryWorkflowRepository } from "@any-harness/testing";
+import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions } from "@zinc/node-schema";
+import { editableGraphFromDocument } from "@zinc/workflow";
+import { DeterministicIdGenerator, FakeClock, MemoryWorkflowRepository } from "@zinc/testing";
 import { WorkflowApplicationService } from "./workflow-application-service";
 
 function fixture() {

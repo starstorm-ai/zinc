@@ -1,4 +1,4 @@
-import { DomainError } from "@any-harness/core";
+import { DomainError } from "@zinc/core";
 import type { NodeDefinition, VersionedNodeInput, VersionedNodeOutput } from "../model";
 
 export function upgradeNodeSchema(input: VersionedNodeInput, definition: NodeDefinition): VersionedNodeOutput {

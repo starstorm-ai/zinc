@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { NodeKind, WorkflowNodeSpec } from "@any-harness/node-schema";
+import type { JsonValue } from "@zinc/core";
+import type { NodeKind, WorkflowNodeSpec } from "@zinc/node-schema";
 import type { ExecutionSnapshot } from "../model";
 
 export interface NodeExecutionContext {

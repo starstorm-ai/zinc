@@ -1,4 +1,4 @@
-import type { JsonValue } from "@any-harness/core";
+import type { JsonValue } from "@zinc/core";
 import type { NodeOutcome } from "./executors/node-executor";
 
 interface CommandBase {

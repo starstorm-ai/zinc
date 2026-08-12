@@ -1,4 +1,4 @@
-# `@any-harness/entitlements` 包设计
+# `@zinc/entitlements` 包设计
 
 日期：2026-08-03
 

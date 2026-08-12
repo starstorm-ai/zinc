@@ -14,7 +14,7 @@ let unsubscribeHarnessEvents: (() => void) | undefined;
 let shutdownStarted = false;
 let shutdownComplete = false;
 
-const smokeTest = process.env.ANY_HARNESS_SMOKE_TEST === "1";
+const smokeTest = process.env.ZINC_SMOKE_TEST === "1";
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const rendererEntryPath = path.join(__dirname, "../renderer/index.html");
 const preloadPath = path.join(__dirname, "../preload/preload.js");
@@ -79,11 +79,11 @@ async function openMainWindow(): Promise<void> {
 
   if (smokeTest) {
     const preloadReady = await mainWindow?.webContents.executeJavaScript(
-      "Boolean(window.anyHarness && typeof window.anyHarness.listWorkflows === 'function' && typeof window.anyHarness.onExecutionEvent === 'function')",
+      "Boolean(window.zinc && typeof window.zinc.listWorkflows === 'function' && typeof window.zinc.onExecutionEvent === 'function')",
       true,
     );
     if (!preloadReady) throw new Error("Preload API was not exposed to the renderer");
-    console.log(`ANY_HARNESS_SMOKE_TEST_OK ${process.platform} ${process.arch}`);
+    console.log(`ZINC_SMOKE_TEST_OK ${process.platform} ${process.arch}`);
     app.quit();
   }
 }
@@ -97,8 +97,8 @@ function focusMainWindow(): void {
 
 function reportStartupError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  console.error("Any Harness startup failed", error);
-  dialog.showErrorBox("Any Harness could not start", message);
+  console.error("Zinc startup failed", error);
+  dialog.showErrorBox("Zinc could not start", message);
 }
 
 app.enableSandbox();
@@ -108,7 +108,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", focusMainWindow);
   app.whenReady()
     .then(async () => {
-      if (process.platform === "win32") app.setAppUserModelId("com.anyharness.desktop");
+      if (process.platform === "win32") app.setAppUserModelId("com.zinc.desktop");
       configureSessionSecurity();
       await openMainWindow();
     })

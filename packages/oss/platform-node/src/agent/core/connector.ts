@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { JsonValue } from "@zinc/core";
+import type { AgentProfile } from "@zinc/sdk/api";
 import type { AgentRuntimeEvent, AgentRuntimeResult } from "./events";
 import type { RuntimeMcpBindingDescriptor } from "../runtime-mcp/runtime-mcp-service";
 

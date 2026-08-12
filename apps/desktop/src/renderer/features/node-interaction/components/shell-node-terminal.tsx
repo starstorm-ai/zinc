@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 import { collectShellTranscript } from "../shell-transcript";
 import "./shell-node-terminal.css";
 

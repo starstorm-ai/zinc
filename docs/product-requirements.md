@@ -1,4 +1,4 @@
-# Any Harness 产品需求（PRD）
+# Zinc 产品需求（PRD）
 
 日期：2026-08-10
 
@@ -6,9 +6,9 @@
 
 ## 1. 产品定位
 
-Any Harness 是一个 **Local-first 的 AI 开发工作流编排平台**。它把 Agent、Shell、Git、MCP 和人工审批组合成可复用、可调试、可回放、可分享的开发流程。
+Zinc 是一个 **Local-first 的 AI 开发工作流编排平台**。它把 Agent、Shell、Git、MCP 和人工审批组合成可复用、可调试、可回放、可分享的开发流程。
 
-Any Harness 不重写 Codex 等 Agent，也不替代 IDE。它负责：
+Zinc 不重写 Codex 等 Agent，也不替代 IDE。它负责：
 
 - 将重复开发任务固化为有版本的 Workflow。
 - 统一节点输入输出、执行状态、错误和 Artifact。

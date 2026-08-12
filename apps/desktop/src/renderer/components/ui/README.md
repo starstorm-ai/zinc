@@ -6,8 +6,8 @@ This directory is the extraction boundary for renderer UI that can be reused by 
 
 Files in `components/ui` may depend on React, Fluent UI, and colocated CSS only. They must not import:
 
-- `@any-harness/*` domain packages;
-- Electron preload APIs such as `window.anyHarness`;
+- `@zinc/*` domain packages;
+- Electron preload APIs such as `window.zinc`;
 - files from `app` or `features`.
 
 Host-specific behavior belongs in `features`. A feature converts workflow and execution state into the props and slots consumed by shared UI.

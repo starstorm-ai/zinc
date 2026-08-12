@@ -10,7 +10,7 @@ import {
   Text
 } from "@fluentui/react-components";
 import type { BadgeProps } from "@fluentui/react-components";
-import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@any-harness/workflow";
+import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@zinc/workflow";
 import { InspectorSection } from "./inspector-fields";
 
 export function WorkflowInspector({

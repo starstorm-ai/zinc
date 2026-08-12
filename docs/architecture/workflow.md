@@ -1,4 +1,4 @@
-# `@any-harness/workflow`
+# `@zinc/workflow`
 
 > 状态：Document、authoring operation、validation、compiler 和 Repository Port 基线已实现。Document upgrade 与 Extension SPI 见 [engineering-backlog.md](../engineering-backlog.md)。
 

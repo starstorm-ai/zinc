@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { AgentProfile, AgentResultContract } from "@any-harness/sdk/api";
+import type { JsonValue } from "@zinc/core";
+import type { AgentProfile, AgentResultContract } from "@zinc/sdk/api";
 import type { AgentServicePort } from "../../ports";
 import type { AgentStateStore } from "../types";
 import { createId } from "../../environment/runtime/id";

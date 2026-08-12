@@ -1,6 +1,6 @@
 import type { IpcMain } from "electron";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
-import type { NodeHarness } from "@any-harness/platform-node";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
+import type { NodeHarness } from "@zinc/platform-node";
 import {
   DesktopIpcChannels,
   workflowIpcSchemas,

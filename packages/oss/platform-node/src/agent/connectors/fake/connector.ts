@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { AgentProfile } from "@zinc/sdk/api";
 import { AsyncEventQueue } from "../../core/async-event-queue";
 import type { AgentRuntimeEvent, AgentRuntimeResult } from "../../core/events";
 import type { AgentServerConnector, AgentSessionInput } from "../../core/connector";
@@ -117,7 +117,7 @@ export class FakeAgentServerConnector implements AgentServerConnector {
 
 async function callRuntimeMcp(binding: NonNullable<AgentSessionInput["runtimeMcp"]>, name: string, args: Record<string, unknown>) {
   if (binding.invokeTool) return binding.invokeTool(name, args);
-  const client = new Client({ name: "any-harness-fake-agent", version: "1.0.0" });
+  const client = new Client({ name: "zinc-fake-agent", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(binding.url), { requestInit: { headers: binding.headers } });
   try {
     await client.connect(transport);

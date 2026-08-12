@@ -15,10 +15,10 @@ import {
 import {
   Dismiss16Regular
 } from "@fluentui/react-icons";
-import type { BuiltinNodeKind, NodeKind } from "@any-harness/node-schema";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { BuiltinNodeKind, NodeKind } from "@zinc/node-schema";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
+import type { AgentProfile } from "@zinc/sdk/api";
 import {
   workflowNodeAvatarProps,
   workflowNodeDescription,
@@ -37,7 +37,7 @@ export type CardTreeNode = {
   children: CardTreeNode[];
 };
 
-/** Any Harness adapter that maps an editable workflow graph into the card composer UI. */
+/** Zinc adapter that maps an editable workflow graph into the card composer UI. */
 export function WorkflowCardEditor({
   graph,
   selectedNodeId,
@@ -438,11 +438,11 @@ function compareNodes(
 }
 
 function outletsForNode(node: EditableWorkflowGraph["nodes"][number], edges: EditableWorkflowGraph["edges"]) {
-  if (node.kind === "any-harness:if") return ["true", "false"];
-  if (node.kind === "any-harness:loop") return ["body", "done"];
-  if (node.kind === "any-harness:approval") return ["approved", "rejected"];
-  if (node.kind === "any-harness:agent" || node.kind === "any-harness:shell") return ["success", "failure"];
-  if (node.kind === "any-harness:parallel") {
+  if (node.kind === "zinc:if") return ["true", "false"];
+  if (node.kind === "zinc:loop") return ["body", "done"];
+  if (node.kind === "zinc:approval") return ["approved", "rejected"];
+  if (node.kind === "zinc:agent" || node.kind === "zinc:shell") return ["success", "failure"];
+  if (node.kind === "zinc:parallel") {
     const configured = Array.isArray(node.config.branches) ? node.config.branches.map(String).filter(Boolean) : [];
     const connected = edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet);
     return [...new Set(configured.length ? configured : connected.length ? connected : ["branch-1", "branch-2"])];
@@ -477,7 +477,7 @@ export function getWorkflowNodeMetadata(
   node: EditableWorkflowGraph["nodes"][number],
   agentProfiles: AgentProfile[]
 ): string[] {
-  if (node.kind === "any-harness:agent") {
+  if (node.kind === "zinc:agent") {
     const profileId = String(node.config.agentProfileId ?? "");
     const profile = agentProfiles.find((item) => item.id === profileId);
     const tools = literalBindingValue(node, "/skills")
@@ -492,7 +492,7 @@ export function getWorkflowNodeMetadata(
     ];
   }
 
-  if (node.kind === "any-harness:shell") {
+  if (node.kind === "zinc:shell") {
     const executable = node.io.bindings.find((binding) => binding.target === "/command")?.value;
     return [bindingMetadataValue(executable, "executable not set")];
   }
@@ -534,7 +534,7 @@ function terminalPendingStatus(runSnapshot: ExecutionSnapshot | null, status?: s
 
 function statusForNode(type: NodeKind, runStatus?: string) {
   if (runStatus) return runStatus;
-  if (type === "any-harness:if" || type === "any-harness:approval") return "review";
-  if (type === "any-harness:shell") return "awaiting";
+  if (type === "zinc:if" || type === "zinc:approval") return "review";
+  if (type === "zinc:shell") return "awaiting";
   return "ready";
 }

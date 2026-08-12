@@ -1,4 +1,4 @@
-import { BUILTIN_NODE_KINDS, agentInputSchema } from "@any-harness/node-schema";
+import { BUILTIN_NODE_KINDS, agentInputSchema } from "@zinc/node-schema";
 import type { EditableWorkflowGraph } from "../model/workflow";
 import { DEFAULT_WORKFLOW_TIMEOUT_MS } from "../model/defaults";
 

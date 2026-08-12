@@ -1,4 +1,4 @@
-# `@any-harness/desktop`
+# `@zinc/desktop`
 
 > 状态：Electron Desktop 基线已实现。本文描述 Main/Preload/Renderer 边界；编辑器交互见 [desktop-ui.md](./desktop-ui.md)，打包发布见 [packaging.md](../guides/packaging.md)。
 
@@ -18,7 +18,7 @@ Desktop 不是可复用领域包。其他 App 不应依赖 Desktop；共享业�
 
 ```mermaid
 flowchart LR
-  R["Renderer: React"] -->|window.anyHarness| P["Preload: allowlist"]
+  R["Renderer: React"] -->|window.zinc| P["Preload: allowlist"]
   P -->|ipcRenderer.invoke/on| M["Main: validated IPC"]
   M --> HC["HarnessClient"]
   M --> PS["ProjectWorkspaceService"]
@@ -35,13 +35,13 @@ flowchart LR
 
 ### Preload
 
-- `contextBridge.exposeInMainWorld("anyHarness", api)` 暴露固定方法。
+- `contextBridge.exposeInMainWorld("zinc", api)` 暴露固定方法。
 - 不提供通用 `invoke(channel, payload)`。
 - 每个 event subscription 返回 unsubscribe。
 
 ### Renderer
 
-- 只通过 `window.anyHarness` 访问后端。
+- 只通过 `window.zinc` 访问后端。
 - 不直接访问 Node.js、SQLite、Shell、Agent Connector 或 Workflow 文件。
 - 负责 working copy、selection、presentation 和 interaction state。
 
@@ -87,7 +87,7 @@ sequenceDiagram
 - packaged app 从 `process.resourcesPath/sql-wasm.wasm` 加载 SQL.js WASM。
 - 初始化错误通过安全错误框展示并退出，不以半初始化 Harness 继续。
 - `before-quit` 阻止第一次退出，等待 Harness 资源关闭后再次退出。
-- `ANY_HARNESS_SMOKE_TEST=1` 用于 packaged launch smoke。
+- `ZINC_SMOKE_TEST=1` 用于 packaged launch smoke。
 
 未来 Pro 初始化应在 `createNodeHarness()` 之前完成 entitlement/extension 验证；Extension SPI 尚未实现时不增加伪装的商业装配代码。
 

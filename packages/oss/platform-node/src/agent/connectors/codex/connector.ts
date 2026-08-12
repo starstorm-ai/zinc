@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { AgentProfile } from "@zinc/sdk/api";
 import { createId } from "../../../environment/runtime/id";
 import {
   CodexAppServerClient,
@@ -219,7 +219,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
       if (signal.aborted) throw Object.assign(new Error("Codex session was canceled before startup."), { name: "AbortError" });
       await client.start({ profile: input.profile, cwd: input.workspaceRoot, env: input.env });
       await client.request("initialize", {
-        clientInfo: { name: "any_harness", title: "Any Harness", version: this.clientVersion },
+        clientInfo: { name: "zinc", title: "Zinc", version: this.clientVersion },
         capabilities: null
       });
       client.notify("initialized", {});
@@ -230,7 +230,7 @@ export class CodexAppServerConnector implements AgentServerConnector {
         cwd: input.workspaceRoot,
         approvalPolicy: input.profile.approvalPolicy ?? "never",
         sandbox: input.profile.sandboxMode ?? "workspace-write",
-        serviceName: "any_harness",
+        serviceName: "zinc",
         developerInstructions: mergeDeveloperInstructions(input.systemPrompt, input.runtimeMcp?.developerInstructions),
         config: threadConfig(input.profile, input.mcpServers, input.runtimeMcp)
       }));

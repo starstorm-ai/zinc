@@ -2,16 +2,16 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ExecutionEvent } from "@any-harness/execution-engine";
-import type { AgentProfile } from "@any-harness/sdk/api";
-import { workflowGraph } from "@any-harness/testing";
+import type { ExecutionEvent } from "@zinc/execution-engine";
+import type { AgentProfile } from "@zinc/sdk/api";
+import { workflowGraph } from "@zinc/testing";
 import { createNodeHarness } from "../composition/create-node-harness";
 
 const runRealCodex = process.env.RUN_CODEX_E2E === "1";
 
 describe("Codex App Server real E2E", () => {
   it.runIf(runRealCodex)("runs Codex and advances the success outlet through the public SDK", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "any-harness-codex-e2e-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "zinc-codex-e2e-"));
     const harness = await createNodeHarness({
       dataDir,
       workspaceRoot: process.cwd(),
@@ -23,7 +23,7 @@ describe("Codex App Server real E2E", () => {
         nodes: [
           {
             id: "agent",
-            kind: "any-harness:agent",
+            kind: "zinc:agent",
             timeoutMs: 90_000,
             config: { agentProfileId: codexProfile.id, executionMode: "oneshot", result: { mode: "textOnly" } },
             io: { bindings: [
@@ -33,7 +33,7 @@ describe("Codex App Server real E2E", () => {
           },
           {
             id: "downstream",
-            kind: "any-harness:shell",
+            kind: "zinc:shell",
             io: { bindings: [
               { target: "/command", value: { kind: "literal", value: process.execPath } },
               { target: "/args", value: { kind: "literal", value: ["-e", "process.stdout.write('downstream-ok')"] } },

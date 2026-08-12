@@ -1,6 +1,6 @@
-import type { AgentProfile } from "@any-harness/sdk/api";
-import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions, type NodeIoContract, type NodeKind } from "@any-harness/node-schema";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { AgentProfile } from "@zinc/sdk/api";
+import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions, type NodeIoContract, type NodeKind } from "@zinc/node-schema";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 
 export const fakeProfile: AgentProfile = {
   id: "fake-default",

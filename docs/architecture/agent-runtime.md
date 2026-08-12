@@ -1,6 +1,6 @@
 # Agent Runtime
 
-> 状态：当前实现说明。Agent Runtime 是 `@any-harness/platform-node` 的 Node.js 基础设施能力，不是独立发布包。Workflow 数据流见 [dataflow.md](./dataflow.md)，结构化结果协议见 [runtime-mcp.md](./runtime-mcp.md)。
+> 状态：当前实现说明。Agent Runtime 是 `@zinc/platform-node` 的 Node.js 基础设施能力，不是独立发布包。Workflow 数据流见 [dataflow.md](./dataflow.md)，结构化结果协议见 [runtime-mcp.md](./runtime-mcp.md)。
 
 ## 1. 定位
 
@@ -77,7 +77,7 @@ stderr 只作为 diagnostic，不能参与协议解析或业务结果判断。Co
 
 - model 来自 Agent Profile，不依赖用户全局默认值。
 - Agent 的 `systemPrompt`、`skills`、业务 `mcp` 都只作用于当前 execution thread。
-- Runtime MCP 使用保留名称 `any-harness-runtime`，节点业务 MCP 不得覆盖。
+- Runtime MCP 使用保留名称 `zinc-runtime`，节点业务 MCP 不得覆盖。
 - Connector 会关闭当前 thread 未声明且可能触发外部认证的继承插件；不会修改用户的全局 Codex 配置。
 - MCP 凭据应引用环境变量或外部凭据系统，不应把长期密钥写进 Workflow 文档。
 
@@ -87,7 +87,7 @@ stderr 只作为 diagnostic，不能参与协议解析或业务结果判断。Co
 - 取消使用 `turn/interrupt`；随后关闭本地 transport。
 - timeout 由 Runtime 的 `AbortController` 触发，最终状态为 `timed_out`。
 - 命令执行、文件修改、权限、用户输入和 MCP elicitation 等 server request 会落入 Agent 状态并交由上层解析。
-- 仅当前 execution 的 `any-harness-runtime` elicitation 可按受控规则自动接受；其他请求仍进入人工审批路径。
+- 仅当前 execution 的 `zinc-runtime` elicitation 可按受控规则自动接受；其他请求仍进入人工审批路径。
 
 ## 4. Runtime MCP 集成
 

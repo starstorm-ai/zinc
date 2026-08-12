@@ -1,5 +1,5 @@
-import type { NodeKind } from "@any-harness/node-schema";
-import type { NodeExecutionContext, NodeExecutor, NodeOutcome } from "@any-harness/execution-engine";
+import type { NodeKind } from "@zinc/node-schema";
+import type { NodeExecutionContext, NodeExecutor, NodeOutcome } from "@zinc/execution-engine";
 
 export interface ControlledInvocation {
   readonly context: NodeExecutionContext;

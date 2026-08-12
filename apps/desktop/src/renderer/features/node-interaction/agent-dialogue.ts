@@ -1,4 +1,4 @@
-import type { ExecutionEvent, ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { ExecutionEvent, ExecutionSnapshot } from "@zinc/execution-engine";
 import { formatRuntimeValue } from "./runtime-value";
 
 /** Provider-neutral dialogue consumed by the Desktop agent interaction feature. */

@@ -1,4 +1,4 @@
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
 
 export type AgentConversation = {
   snapshots: ExecutionSnapshot[];

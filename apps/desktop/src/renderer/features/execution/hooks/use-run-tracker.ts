@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { JsonValue } from "@any-harness/core";
-import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { JsonValue } from "@zinc/core";
+import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot } from "@zinc/execution-engine";
 import {
   createRunTrackerState,
   isActiveExecutionRun,

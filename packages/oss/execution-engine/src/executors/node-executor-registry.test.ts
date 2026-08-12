@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUILTIN_NODE_KINDS } from "@any-harness/node-schema";
+import { BUILTIN_NODE_KINDS } from "@zinc/node-schema";
 import type { NodeExecutionContext, NodeExecutor } from "./node-executor";
 import { NodeExecutorRegistry } from "./node-executor-registry";
 

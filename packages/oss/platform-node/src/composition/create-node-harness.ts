@@ -1,8 +1,8 @@
 import path from "node:path";
-import { NodeDefinitionRegistry, createDefaultNodeDefinitions, type NodeDefinition } from "@any-harness/node-schema";
-import { NodeExecutorRegistry, type NodeExecutor } from "@any-harness/execution-engine";
-import { createHarness, type HarnessClient } from "@any-harness/sdk";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import { NodeDefinitionRegistry, createDefaultNodeDefinitions, type NodeDefinition } from "@zinc/node-schema";
+import { NodeExecutorRegistry, type NodeExecutor } from "@zinc/execution-engine";
+import { createHarness, type HarnessClient } from "@zinc/sdk";
+import type { AgentProfile } from "@zinc/sdk/api";
 import { AgentRuntimeService } from "../agent/agent-runtime-service";
 import { createEmptyAgentState } from "../agent/types";
 import { NodeVmExpressionEvaluator } from "../environment/expression/node-vm-expression-evaluator";
@@ -35,7 +35,7 @@ export interface NodeHarness extends HarnessClient {
 
 export async function createNodeHarness(options: CreateNodeHarnessOptions): Promise<NodeHarness> {
   const database = new SqliteDatabase({
-    filePath: path.join(options.dataDir, "any-harness-v1.sqlite"),
+    filePath: path.join(options.dataDir, "zinc-v1.sqlite"),
     wasmPath: options.sqlJsWasmPath ?? path.join(options.dependenciesRoot ?? process.cwd(), "node_modules", "sql.js", "dist", "sql-wasm.wasm"),
   });
   await database.open();

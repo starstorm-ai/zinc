@@ -1,10 +1,10 @@
 {
-  "name": "@any-harness/cli",
+  "name": "@zinc/cli",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "bin": { "any-harness": "dist/bin.js" },
-  "dependencies": { "@any-harness/sdk": "0.1.0", "@any-harness/platform-node": "0.1.0" }
+  "bin": { "zinc": "dist/bin.js" },
+  "dependencies": { "@zinc/sdk": "0.1.0", "@zinc/platform-node": "0.1.0" }
 }

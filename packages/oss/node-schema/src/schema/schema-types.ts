@@ -1,4 +1,4 @@
-import type { JsonSchema } from "@any-harness/core";
+import type { JsonSchema } from "@zinc/core";
 
 export type SchemaValueType = "string" | "number" | "integer" | "boolean" | "object" | "array" | "null" | "unknown";
 

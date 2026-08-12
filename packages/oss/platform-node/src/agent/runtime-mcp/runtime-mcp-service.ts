@@ -6,7 +6,7 @@ import Ajv, { type ValidateFunction } from "ajv";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { AnyZodObject } from "zod";
-import type { AgentResultContract } from "@any-harness/sdk/api";
+import type { AgentResultContract } from "@zinc/sdk/api";
 import type { AgentRuntimeEvent, AgentRuntimeResult } from "../core/events";
 import { createId, nowIso } from "../../environment/runtime/id";
 import { AgentResultRepository, RuntimeMcpResultError, type ResultBindingContext } from "./result-repository";
@@ -23,7 +23,7 @@ import {
 
 export interface RuntimeMcpBindingDescriptor {
   bindingId: string;
-  serverName: "any-harness-runtime";
+  serverName: "zinc-runtime";
   url: string;
   headers: Record<string, string>;
   tools: string[];
@@ -90,7 +90,7 @@ export class RuntimeMcpService {
     this.bindings.set(bindingId, { context, token, workspaceRoot: input.workspaceRoot, contract: input.contract, validateOutput, onEvent: input.onEvent });
     return {
       bindingId,
-      serverName: "any-harness-runtime",
+      serverName: "zinc-runtime",
       url: this.baseUrl ? `${this.baseUrl}/mcp/${bindingId}` : `inprocess://${bindingId}`,
       headers: { Authorization: `Bearer ${token}` },
       tools: enabledTools(input.contract),
@@ -183,7 +183,7 @@ export class RuntimeMcpService {
   }
 
   private createMcpServer(binding: ActiveBinding) {
-    const server = new McpServer({ name: "any-harness-runtime", version: "0.2.0" });
+    const server = new McpServer({ name: "zinc-runtime", version: "0.2.0" });
     if (binding.contract.submission !== "disabled") {
       registerRuntimeTool(server, "submit_result", {
         title: "Submit execution result",
@@ -333,12 +333,12 @@ function enabledTools(contract: AgentResultContract) {
 
 function buildDeveloperInstructions(contract: AgentResultContract) {
   const lines = [
-    "An execution-scoped MCP server named any-harness-runtime is available.",
+    "An execution-scoped MCP server named zinc-runtime is available.",
     "Runtime MCP is the authoritative channel for execution results; never represent a node result only in assistant text."
   ];
   if (contract.submission === "required") {
     lines.push(
-      "PROTOCOL REQUIREMENT: before finishing every turn, call any-harness-runtime.submit_result exactly once with status, a concise summary, and a schema-compliant result.",
+      "PROTOCOL REQUIREMENT: before finishing every turn, call zinc-runtime.submit_result exactly once with status, a concise summary, and a schema-compliant result.",
       "A final assistant message is not a valid execution result until submit_result succeeds.",
       `The result field must satisfy this business output JSON Schema: ${JSON.stringify(contract.resultSchema ?? {})}`
     );

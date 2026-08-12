@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { JsonSchema } from "@any-harness/core";
+import type { JsonSchema } from "@zinc/core";
 import {
   BUILTIN_NODE_KINDS,
   assertValidSchema,
@@ -11,7 +11,7 @@ import {
   type FieldBinding,
   type NodeDefinitionRegistryPort,
   type WorkflowNodeSpec,
-} from "@any-harness/node-schema";
+} from "@zinc/node-schema";
 import type { CompiledWorkflow, WorkflowDiagnostic, WorkflowValidationResult } from "../model/workflow";
 
 const bindingValueSchema = z.discriminatedUnion("kind", [

@@ -73,7 +73,7 @@ export class MockCodexTransport implements CodexAppServerTransport {
       params: {
         threadId: this.threadId,
         turnId: "turn_456",
-        serverName: "any-harness-runtime",
+        serverName: "zinc-runtime",
         mode: "form",
         message: "Allow submit_result?",
         requestedSchema: { type: "object", properties: {} },

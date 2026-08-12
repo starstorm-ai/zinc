@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MemoryExecutionStore } from "@any-harness/testing";
+import { MemoryExecutionStore } from "@zinc/testing";
 import type { ExecutionSnapshot } from "../model";
 import { replacementPlan } from "../planner";
 

@@ -6,7 +6,7 @@ import type {
   AgentSessionRecord,
   AgentToolCallRecord
 } from "../types";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { AgentProfile } from "@zinc/sdk/api";
 import type { AgentStateStore } from "../types";
 import { createId, nowIso } from "../../environment/runtime/id";
 import type { AgentRuntimeEvent, AgentRuntimeResult } from "./events";

@@ -1,4 +1,4 @@
-# `@any-harness/platform-node`
+# `@zinc/platform-node`
 
 > 状态：Node.js 默认平台基线已实现。数据库升级、文件 Adapter、workspace isolation 等增强项见 [engineering-backlog.md](../engineering-backlog.md)。
 
@@ -68,7 +68,7 @@ interface NodeHarness extends HarnessClient {
 
 `createNodeHarness()` 当前：
 
-1. 打开 `{dataDir}/any-harness-v1.sqlite`。
+1. 打开 `{dataDir}/zinc-v1.sqlite`。
 2. 创建 SQLite Workflow/Execution/Agent adapters。
 3. 创建默认 Node Definitions。
 4. 注册 Agent 与 Shell executors，以及调用者附加的 definitions/executors。

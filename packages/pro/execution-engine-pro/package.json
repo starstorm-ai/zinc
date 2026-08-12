@@ -1,10 +1,10 @@
 {
-  "name": "@any-harness/execution-engine-pro",
+  "name": "@zinc/execution-engine-pro",
   "version": "0.1.0",
   "private": true,
   "license": "UNLICENSED",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": ["dist"],
-  "peerDependencies": { "@any-harness/core": "0.1.0", "@any-harness/node-schema": "0.1.0", "@any-harness/workflow": "0.1.0", "@any-harness/execution-engine": "0.1.0", "@any-harness/entitlements": "0.1.0" }
+  "peerDependencies": { "@zinc/core": "0.1.0", "@zinc/node-schema": "0.1.0", "@zinc/workflow": "0.1.0", "@zinc/execution-engine": "0.1.0", "@zinc/entitlements": "0.1.0" }
 }

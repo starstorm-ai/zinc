@@ -12,7 +12,7 @@ export default defineConfig({
       ["platform-node", "packages/oss/platform-node"],
       ["testing", "packages/oss/testing"],
     ].map(([name, directory]) => ({
-      find: new RegExp(`^@any-harness/${name}$`),
+      find: new RegExp(`^@zinc/${name}$`),
       replacement: path.resolve(__dirname, directory, "src/index.ts"),
     })),
   },

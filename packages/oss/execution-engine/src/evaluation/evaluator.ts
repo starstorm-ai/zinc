@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { BindingValue, FieldBinding } from "@any-harness/node-schema";
+import type { JsonValue } from "@zinc/core";
+import type { BindingValue, FieldBinding } from "@zinc/node-schema";
 
 export interface EvaluationContext {
   source?: { attemptId: string; nodeId: string; output: JsonValue };

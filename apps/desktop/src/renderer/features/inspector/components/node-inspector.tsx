@@ -22,17 +22,17 @@ import {
   Dismiss16Regular,
   FolderOpen20Regular
 } from "@fluentui/react-icons";
-import type { JsonSchema, JsonValue } from "@any-harness/core";
-import type { BindingValue, FieldBinding } from "@any-harness/node-schema";
-import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "@any-harness/node-schema";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import { DEFAULT_WORKFLOW_TIMEOUT_MS, MAX_NODE_TIMEOUT_MS, MIN_NODE_TIMEOUT_MS, type EditableWorkflowGraph } from "@any-harness/workflow";
-import type { AgentDetection } from "@any-harness/sdk/api";
+import type { JsonSchema, JsonValue } from "@zinc/core";
+import type { BindingValue, FieldBinding } from "@zinc/node-schema";
+import { formatSchemaValueTypes, schemaTypesCompatible, schemaValueTypes, type SchemaValueType } from "@zinc/node-schema";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import { DEFAULT_WORKFLOW_TIMEOUT_MS, MAX_NODE_TIMEOUT_MS, MIN_NODE_TIMEOUT_MS, type EditableWorkflowGraph } from "@zinc/workflow";
+import type { AgentDetection } from "@zinc/sdk/api";
 import { directoryPickerClient } from "../directory-picker.client";
 import { InspectorSection, InspectorTabs } from "./inspector-fields";
 import { committedIntegerValue } from "../inspector-values";
 
-const inspectorModeStorageKey = "any-harness.inspector-advanced";
+const inspectorModeStorageKey = "zinc.inspector-advanced";
 
 export function NodeInspector({
   node,
@@ -111,15 +111,15 @@ export function NodeInspector({
             </div>
           </InspectorSection>
 
-          {node.kind === "any-harness:agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-          {node.kind === "any-harness:shell" && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
-          {node.kind === "any-harness:if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-          {node.kind === "any-harness:parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
-          {node.kind === "any-harness:join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
-          {node.kind === "any-harness:loop" && <LoopEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
-          {node.kind === "any-harness:approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:agent" && <AgentEditor node={node} agents={agents} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:shell" && <ShellEditor node={node} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:if" && <IfEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:parallel" && <ParallelEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:join" && <JoinEditor node={node} graph={graph} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:loop" && <LoopEditor node={node} sources={dataSources} updateIo={updateIo} onConfigPatch={onConfigPatch} />}
+          {node.kind === "zinc:approval" && <ApprovalEditor node={node} onConfigPatch={onConfigPatch} />}
 
-          {node.kind !== "any-harness:agent" && node.kind !== "any-harness:if" && node.kind !== "any-harness:loop" && (
+          {node.kind !== "zinc:agent" && node.kind !== "zinc:if" && node.kind !== "zinc:loop" && (
             <InspectorSection title="Input parameters" description="Choose where this step receives each parameter.">
               <InputParameterEditor schema={node.io.inputSchema} bindings={node.io.bindings} sources={dataSources} onChange={(bindings) => updateIo({ bindings })} />
             </InspectorSection>
@@ -132,10 +132,10 @@ export function NodeInspector({
           <InspectorSection title="Input parameters schema" description="The resolved input parameters must match this schema before execution.">
             <JsonEditor value={node.io.inputSchema} onChange={(inputSchema) => updateIo({ inputSchema: inputSchema as JsonSchema })} />
           </InspectorSection>
-          <InspectorSection title="Output parameters schema" description={node.kind === "any-harness:shell" ? "This schema is fixed by the Shell runtime and is read-only." : node.kind === "any-harness:if" || node.kind === "any-harness:loop" ? `${node.kind === "any-harness:if" ? "If" : "Loop"} only selects a control-flow path and has no output parameters.` : "Every execution writes output parameters using this schema."}>
+          <InspectorSection title="Output parameters schema" description={node.kind === "zinc:shell" ? "This schema is fixed by the Shell runtime and is read-only." : node.kind === "zinc:if" || node.kind === "zinc:loop" ? `${node.kind === "zinc:if" ? "If" : "Loop"} only selects a control-flow path and has no output parameters.` : "Every execution writes output parameters using this schema."}>
             <JsonEditor
               value={node.io.outputSchema}
-              readOnly={node.kind === "any-harness:shell" || node.kind === "any-harness:if" || node.kind === "any-harness:loop"}
+              readOnly={node.kind === "zinc:shell" || node.kind === "zinc:if" || node.kind === "zinc:loop"}
               onChange={(outputSchema) => updateIo({ outputSchema: outputSchema as JsonSchema })}
             />
           </InspectorSection>
@@ -314,7 +314,7 @@ function ParallelEditor({ node, graph, onConfigPatch }: EditorProps & { graph: E
       <Field label="Join at">
         <Select value={String(node.config.joinId ?? "")} onChange={(event) => onConfigPatch({ joinId: event.target.value })}>
           <option value="">Select a Join</option>
-          {graph?.nodes.filter((item) => item.kind === "any-harness:join").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {graph?.nodes.filter((item) => item.kind === "zinc:join").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </Select>
       </Field>
       <div className="fieldRow">
@@ -352,7 +352,7 @@ function JoinEditor({ node, graph, onConfigPatch }: EditorProps & { graph: Edita
       <Field label="Parallel step">
         <Select value={String(node.config.gatewayId ?? "")} onChange={(event) => onConfigPatch({ gatewayId: event.target.value })}>
           <option value="">Select Parallel</option>
-          {graph?.nodes.filter((item) => item.kind === "any-harness:parallel").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {graph?.nodes.filter((item) => item.kind === "zinc:parallel").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </Select>
       </Field>
       <Field label="Continue when">

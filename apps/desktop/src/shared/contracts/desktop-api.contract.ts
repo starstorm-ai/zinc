@@ -1,10 +1,10 @@
-import type { JsonValue } from "@any-harness/core";
-import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@any-harness/execution-engine";
-import type { AgentDetection } from "@any-harness/sdk/api";
-import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@any-harness/workflow";
+import type { JsonValue } from "@zinc/core";
+import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@zinc/execution-engine";
+import type { AgentDetection } from "@zinc/sdk/api";
+import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@zinc/workflow";
 import type { ProjectRecord } from "./project.contract";
 
-export interface AnyHarnessApi {
+export interface ZincApi {
   listWorkflows(query?: { includeArchived?: boolean }): Promise<WorkflowRecord[]>;
   getWorkflow(workflowId: string): Promise<WorkflowRecord>;
   updateWorkflowDraft(workflowId: string, expectedRevision: number, graph: EditableWorkflowGraph): Promise<WorkflowRecord>;

@@ -6,11 +6,11 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@any-harness/core": path.resolve(__dirname, "packages/oss/core/src/index.ts"),
-      "@any-harness/node-schema": path.resolve(__dirname, "packages/oss/node-schema/src/index.ts"),
-      "@any-harness/workflow": path.resolve(__dirname, "packages/oss/workflow/src/index.ts"),
-      "@any-harness/execution-engine": path.resolve(__dirname, "packages/oss/execution-engine/src/index.ts"),
-      "@any-harness/sdk": path.resolve(__dirname, "packages/oss/sdk/src/index.ts"),
+      "@zinc/core": path.resolve(__dirname, "packages/oss/core/src/index.ts"),
+      "@zinc/node-schema": path.resolve(__dirname, "packages/oss/node-schema/src/index.ts"),
+      "@zinc/workflow": path.resolve(__dirname, "packages/oss/workflow/src/index.ts"),
+      "@zinc/execution-engine": path.resolve(__dirname, "packages/oss/execution-engine/src/index.ts"),
+      "@zinc/sdk": path.resolve(__dirname, "packages/oss/sdk/src/index.ts"),
     },
   },
   root: "apps/desktop/src/renderer",
