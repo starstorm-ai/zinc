@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { JsonValue } from "@zinc/core";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 
 export function buildInitialRunPayload(node: EditableWorkflowGraph["nodes"][number]) {
   const result: Record<string, JsonValue> = {};

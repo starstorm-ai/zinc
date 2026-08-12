@@ -1,4 +1,4 @@
-# Any Harness 文档
+# Zinc 文档
 
 本文档目录描述当前产品方向、功能路线图、Monorepo 架构、公共契约和维护方式。架构文档以当前代码为基线；尚未实现的能力必须明确标记为 **目标设计**，并根据性质记录在产品 [`roadmap.md`](roadmap.md) 或 [`engineering-backlog.md`](engineering-backlog.md)，不能写成现有行为。
 

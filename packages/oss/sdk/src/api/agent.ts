@@ -1,4 +1,4 @@
-import type { JsonSchema } from "@any-harness/core";
+import type { JsonSchema } from "@zinc/core";
 
 export type CodexApprovalPolicy = "untrusted" | "on-failure" | "on-request" | "never";
 export type CodexSandboxMode = "read-only" | "workspace-write" | "danger-full-access";

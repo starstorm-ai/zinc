@@ -33,7 +33,7 @@ export class FileDialogService {
       defaultPath: defaultPath || undefined,
       properties: ["openFile"],
       filters: [
-        { name: "Any Harness workflows", extensions: ["json"] },
+        { name: "Zinc workflows", extensions: ["json"] },
         { name: "All files", extensions: ["*"] },
       ],
     })

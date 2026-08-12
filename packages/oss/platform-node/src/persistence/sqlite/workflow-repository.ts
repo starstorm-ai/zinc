@@ -1,5 +1,5 @@
-import { DomainError } from "@any-harness/core";
-import type { WorkflowRecord, WorkflowRepository, WorkflowVersion } from "@any-harness/workflow";
+import { DomainError } from "@zinc/core";
+import type { WorkflowRecord, WorkflowRepository, WorkflowVersion } from "@zinc/workflow";
 import type { SqliteDatabase } from "./database";
 import { decodeJson, encodeJson } from "./json";
 

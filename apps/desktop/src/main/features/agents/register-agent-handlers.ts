@@ -1,5 +1,5 @@
 import type { IpcMain } from "electron";
-import type { NodeHarness } from "@any-harness/platform-node";
+import type { NodeHarness } from "@zinc/platform-node";
 import { agentIpcSchemas, DesktopIpcChannels } from "../../../shared/contracts/desktop-ipc.contract";
 import { safeHandle, type TrustedIpcSender } from "../../ipc/safe-handle";
 

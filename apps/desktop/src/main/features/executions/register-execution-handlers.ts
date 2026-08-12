@@ -1,6 +1,6 @@
 import type { IpcMain } from "electron";
-import type { JsonValue } from "@any-harness/core";
-import type { NodeHarness } from "@any-harness/platform-node";
+import type { JsonValue } from "@zinc/core";
+import type { NodeHarness } from "@zinc/platform-node";
 import { DesktopIpcChannels, executionIpcSchemas } from "../../../shared/contracts/desktop-ipc.contract";
 import { safeHandle, type TrustedIpcSender } from "../../ipc/safe-handle";
 

@@ -1,4 +1,4 @@
-# `@any-harness/workflow-pro` 包设计
+# `@zinc/workflow-pro` 包设计
 
 日期：2026-08-03
 
@@ -24,9 +24,9 @@ OSS 包以 `peerDependencies` 声明，避免宿主安装多份 Registry：
 ```json
 {
   "peerDependencies": {
-    "@any-harness/core": "^1.0.0",
-    "@any-harness/node-schema": "^1.0.0",
-    "@any-harness/workflow": "^1.0.0"
+    "@zinc/core": "^1.0.0",
+    "@zinc/node-schema": "^1.0.0",
+    "@zinc/workflow": "^1.0.0"
   }
 }
 ```

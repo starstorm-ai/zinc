@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { JsonValue } from "@any-harness/core";
-import type { ExecutionEvent } from "@any-harness/execution-engine";
+import type { JsonValue } from "@zinc/core";
+import type { ExecutionEvent } from "@zinc/execution-engine";
 import { collectShellTranscript } from "./shell-transcript";
 
 describe("shell transcript", () => {

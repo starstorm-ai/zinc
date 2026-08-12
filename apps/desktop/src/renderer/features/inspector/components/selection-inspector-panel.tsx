@@ -16,10 +16,10 @@ import {
   FlashFlow20Regular,
   Save20Regular
 } from "@fluentui/react-icons";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@any-harness/workflow";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph, WorkflowRecord, WorkflowValidationResult } from "@zinc/workflow";
 import { InspectorPanel } from "../../../components/ui";
-import type { AgentDetection } from "@any-harness/sdk/api";
+import type { AgentDetection } from "@zinc/sdk/api";
 import { workflowNodeAvatarProps, workflowNodeTypeLabel } from "../../workflow-editor/components/workflow-node-presentation";
 import { InspectorSection } from "./inspector-fields";
 import { NodeInspector } from "./node-inspector";

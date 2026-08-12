@@ -1,15 +1,15 @@
-import type { BuiltinNodeKind } from "@any-harness/node-schema";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { BuiltinNodeKind } from "@zinc/node-schema";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 
 type WorkflowNodeIo = EditableWorkflowGraph["nodes"][number]["io"];
 
 export function createNodeIo(type: BuiltinNodeKind, workspacePath = ""): WorkflowNodeIo {
   const objectSchema = { type: "object", additionalProperties: true } as const;
   const cwdBinding = workspacePath
-    ? [{ target: "/cwd", value: { kind: "literal" as const, value: workspacePath }, optional: type === "any-harness:shell" }]
+    ? [{ target: "/cwd", value: { kind: "literal" as const, value: workspacePath }, optional: type === "zinc:shell" }]
     : [];
 
-  if (type === "any-harness:agent") return {
+  if (type === "zinc:agent") return {
     inputSchema: {
       type: "object",
       properties: {
@@ -34,7 +34,7 @@ export function createNodeIo(type: BuiltinNodeKind, workspacePath = ""): Workflo
     ],
     outputSchema: {}
   };
-  if (type === "any-harness:shell") return {
+  if (type === "zinc:shell") return {
     inputSchema: { type: "object", properties: { command: { type: "string" }, commandLine: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" }, stdin: { type: "string" }, env: { type: "object" } }, required: ["command"], additionalProperties: true },
     bindings: [
       { target: "/command", value: { kind: "literal", value: "node" } },
@@ -43,7 +43,7 @@ export function createNodeIo(type: BuiltinNodeKind, workspacePath = ""): Workflo
     ],
     outputSchema: { type: "object", properties: { exitCode: { type: ["integer", "null"] }, processStatus: { enum: ["completed", "failed", "canceled", "timed_out"] }, stdout: { type: "string" }, stderr: { type: "string" } }, required: ["exitCode", "processStatus", "stdout", "stderr"], additionalProperties: false }
   };
-  if (type === "any-harness:if" || type === "any-harness:loop") return { inputSchema: objectSchema, bindings: [], outputSchema: {} };
+  if (type === "zinc:if" || type === "zinc:loop") return { inputSchema: objectSchema, bindings: [], outputSchema: {} };
   return { inputSchema: objectSchema, bindings: [], outputSchema: objectSchema };
 }
 
@@ -51,7 +51,7 @@ export function applyDefaultNodeCwds(graph: EditableWorkflowGraph, workspacePath
   if (!workspacePath) return graph;
   let changed = false;
   const nodes = graph.nodes.map((node) => {
-    if (node.kind !== "any-harness:agent" && node.kind !== "any-harness:shell") return node;
+    if (node.kind !== "zinc:agent" && node.kind !== "zinc:shell") return node;
     if (node.io.bindings.some((binding) => binding.target === "/cwd")) return node;
     changed = true;
     return {
@@ -60,7 +60,7 @@ export function applyDefaultNodeCwds(graph: EditableWorkflowGraph, workspacePath
         ...node.io,
         bindings: [
           ...node.io.bindings,
-          { target: "/cwd", value: { kind: "literal" as const, value: workspacePath }, optional: node.kind === "any-harness:shell" }
+          { target: "/cwd", value: { kind: "literal" as const, value: workspacePath }, optional: node.kind === "zinc:shell" }
         ]
       }
     };

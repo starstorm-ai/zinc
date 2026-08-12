@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { AgentProfile, AgentReportedOutcome } from "@any-harness/sdk/api";
+import type { JsonValue } from "@zinc/core";
+import type { AgentProfile, AgentReportedOutcome } from "@zinc/sdk/api";
 
 export type AgentSessionStatus = "created" | "running" | "completed" | "failed" | "canceled" | "timed_out";
 export type AgentCallStatus = "inProgress" | "completed" | "failed" | "declined" | "canceled";

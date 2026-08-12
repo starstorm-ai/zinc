@@ -8,8 +8,8 @@ import {
   Play20Filled,
   Stop20Filled,
 } from "@fluentui/react-icons";
-import type { ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
+import type { ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
 import "./execution-control-bar.css";
 
 type ControlAction = "pause" | "continue" | "step" | "restart" | "retry" | "";

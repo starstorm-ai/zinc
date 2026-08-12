@@ -1,4 +1,4 @@
-# `@any-harness/cli` 应用包设计
+# `@zinc/cli` 应用包设计
 
 日期：2026-08-03
 
@@ -6,7 +6,7 @@
 
 ## 1. 定位
 
-`cli` 是 `any-harness` 命令行产品入口。它把 SDK 的应用能力转换为适合人类终端、Shell 脚本和 CI 的稳定命令接口。
+`cli` 是 `zinc` 命令行产品入口。它把 SDK 的应用能力转换为适合人类终端、Shell 脚本和 CI 的稳定命令接口。
 
 CLI 与 SDK 必须分开：SDK 是可嵌入的程序 API；CLI 是 SDK 的一个 Adapter。CLI 不能替代 SDK，也不应成为 Desktop 或 MCP 的依赖。
 
@@ -86,29 +86,29 @@ apps/cli/
 ## 6. 初始命令面
 
 ```text
-any-harness node list
-any-harness node describe <kind>
+zinc node list
+zinc node describe <kind>
 
-any-harness workflow validate <file>
-any-harness workflow inspect <file>
-any-harness workflow upgrade <file>
-any-harness workflow import <file>
-any-harness workflow export <workflow-id> [--output <file>]
+zinc workflow validate <file>
+zinc workflow inspect <file>
+zinc workflow upgrade <file>
+zinc workflow import <file>
+zinc workflow export <workflow-id> [--output <file>]
 
-any-harness run start <workflow-ref> [--input <json-or-file>]
-any-harness run status <execution-id>
-any-harness run events <execution-id> [--follow]
-any-harness run cancel <execution-id>
-any-harness run retry <execution-id>
+zinc run start <workflow-ref> [--input <json-or-file>]
+zinc run status <execution-id>
+zinc run events <execution-id> [--follow]
+zinc run cancel <execution-id>
+zinc run retry <execution-id>
 
-any-harness capability list
-any-harness config doctor
-any-harness mcp serve
+zinc capability list
+zinc config doctor
+zinc mcp serve
 ```
 
 命令名面向用户任务，不暴露 Repository、TransitionPlan、Runtime MCP 等内部概念。
 
-`mcp serve` 仅启动 `@any-harness/mcp-server` 的标准入口；MCP 实现本身仍在独立 workspace 中。
+`mcp serve` 仅启动 `@zinc/mcp-server` 的标准入口；MCP 实现本身仍在独立 workspace 中。
 
 ## 7. Command Handler 设计
 
@@ -141,8 +141,8 @@ export interface CliContext {
 
 ```text
 命令行参数
-  > ANY_HARNESS_* 环境变量
-  > 项目配置 .any-harness/config.json
+  > ZINC_* 环境变量
+  > 项目配置 .zinc/config.json
   > 用户配置
   > 产品默认值
 ```
@@ -172,7 +172,7 @@ Secret 只接受安全环境变量或外部 secret provider，不在 `config sho
 
 ```ts
 interface CliEnvelope<T> {
-  apiVersion: "any-harness.cli/v1";
+  apiVersion: "zinc.cli/v1";
   ok: boolean;
   data?: T;
   error?: ApiErrorDto;
@@ -232,8 +232,8 @@ Commercial CLI   create-node-harness + verified Pro extensions
 ## 13. 可嵌入关系
 
 ```text
-其他 App 想调用功能 → 使用 @any-harness/sdk
-Shell/CI 想调用功能 → 使用 any-harness CLI
+其他 App 想调用功能 → 使用 @zinc/sdk
+Shell/CI 想调用功能 → 使用 zinc CLI
 Agent 想调用功能     → 使用 MCP Server
 ```
 

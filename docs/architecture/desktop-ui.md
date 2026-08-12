@@ -55,9 +55,9 @@ Parallel、Join、Approval 目前在节点库中显示但禁用；其开放条�
 
 ## 3. Renderer 边界
 
-Renderer 只能通过 preload 暴露的 `window.anyHarness` typed API 调用主进程，不能：
+Renderer 只能通过 preload 暴露的 `window.zinc` typed API 调用主进程，不能：
 
-- 直接 import Node.js `fs`、SQLite 或 `@any-harness/platform-node` 内部模块；
+- 直接 import Node.js `fs`、SQLite 或 `@zinc/platform-node` 内部模块；
 - 直接读写 `.workflow.json`；
 - 自行启动 Agent/Shell 进程；
 - 复制 Compiler 或 Execution Coordinator 的业务规则；
@@ -65,7 +65,7 @@ Renderer 只能通过 preload 暴露的 `window.anyHarness` typed API 调用主�
 
 ```mermaid
 flowchart LR
-  UI["React Renderer"] -->|window.anyHarness| PRE["Preload bridge"]
+  UI["React Renderer"] -->|window.zinc| PRE["Preload bridge"]
   PRE -->|allowlisted IPC + validation| MAIN["Electron Main"]
   MAIN --> SDK["SDK / Platform application facade"]
   SDK --> STORE["Filesystem + SQLite adapters"]

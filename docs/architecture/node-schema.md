@@ -1,4 +1,4 @@
-# `@any-harness/node-schema`
+# `@zinc/node-schema`
 
 > 状态：开放 Node contract、Registry 和内置 Definition 基线已实现。完整 upgrade chain 与第三方 contribution 见 [engineering-backlog.md](../engineering-backlog.md)。
 
@@ -32,18 +32,18 @@ type NodeKind = `${string}:${string}`;
 内置 Kind：
 
 ```text
-any-harness:agent
-any-harness:shell
-any-harness:if
-any-harness:parallel
-any-harness:join
-any-harness:loop
-any-harness:approval
+zinc:agent
+zinc:shell
+zinc:if
+zinc:parallel
+zinc:join
+zinc:loop
+zinc:approval
 ```
 
 规则：
 
-- 第一方 namespace 固定为 `any-harness`；第三方例如 `acme:deploy`。
+- 第一方 namespace 固定为 `zinc`；第三方例如 `acme:deploy`。
 - namespace/name 使用小写 kebab-case。
 - `kind` 持久化后不可仅因展示需求改名；展示名称来自 `presentation.displayName`。
 - 持久化节点版本叫 `kindVersion`，不能与 npm version 或 Workflow `schemaVersion` 混用。

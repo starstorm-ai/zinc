@@ -1,5 +1,5 @@
 import type { IpcMain } from "electron";
-import { defaultWorkspaceRoot } from "@any-harness/platform-node";
+import { defaultWorkspaceRoot } from "@zinc/platform-node";
 import { DesktopIpcChannels, projectIpcSchemas } from "../../../shared/contracts/desktop-ipc.contract";
 import type { FileDialogService } from "../../dialogs/file-dialog-service";
 import { safeHandle, type TrustedIpcSender } from "../../ipc/safe-handle";

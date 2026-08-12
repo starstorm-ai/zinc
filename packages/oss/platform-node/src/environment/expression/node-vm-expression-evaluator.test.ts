@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EvaluationContext } from "@any-harness/execution-engine";
+import type { EvaluationContext } from "@zinc/execution-engine";
 import { NodeVmExpressionEvaluator } from "./node-vm-expression-evaluator";
 
 const context: EvaluationContext = {

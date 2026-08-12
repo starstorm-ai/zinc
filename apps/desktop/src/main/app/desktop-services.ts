@@ -1,5 +1,5 @@
 import path from "node:path";
-import { createNodeHarness, defaultWorkspaceRoot, type NodeHarness } from "@any-harness/platform-node";
+import { createNodeHarness, defaultWorkspaceRoot, type NodeHarness } from "@zinc/platform-node";
 import { ProjectWorkspaceService } from "../projects/project-workspace-service";
 
 export interface DesktopServices {

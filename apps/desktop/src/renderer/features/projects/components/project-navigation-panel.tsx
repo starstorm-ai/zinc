@@ -27,7 +27,7 @@ import {
   FolderAdd20Regular,
   FolderOpen20Regular
 } from "@fluentui/react-icons";
-import type { WorkflowRecord } from "@any-harness/workflow";
+import type { WorkflowRecord } from "@zinc/workflow";
 import type { ProjectRecord } from "../../../../shared/contracts/project.contract";
 import { NavigationPanel } from "../../../components/ui";
 import "./project-navigation-panel.css";

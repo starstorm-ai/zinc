@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import readline from "node:readline";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { AgentProfile } from "@zinc/sdk/api";
 
 export interface CodexTransportStartOptions {
   profile: AgentProfile;

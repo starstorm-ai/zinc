@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Clock, IdGenerator } from "@any-harness/core";
+import type { Clock, IdGenerator } from "@zinc/core";
 
 export class SystemClock implements Clock {
   now(): string {

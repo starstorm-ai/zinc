@@ -1,4 +1,4 @@
-import type { ExecutionEvent } from "@any-harness/execution-engine";
+import type { ExecutionEvent } from "@zinc/execution-engine";
 
 export function collectShellTranscript(events: ExecutionEvent[], nodeId: string) {
   return events

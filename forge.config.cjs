@@ -4,9 +4,9 @@ const path = require("node:path");
 const { FusesPlugin } = require("@electron-forge/plugin-fuses");
 const { FuseV1Options, FuseVersion } = require("@electron/fuses");
 
-const appName = "Any Harness";
+const appName = "Zinc";
 const executableName = appName;
-const appId = "com.anyharness.desktop";
+const appId = "com.zinc.desktop";
 const projectRoot = __dirname;
 const iconBasePath = path.join(projectRoot, "build", "icon");
 const sqlJsWasmPath = path.join(projectRoot, "node_modules", "sql.js", "dist", "sql-wasm.wasm");
@@ -40,7 +40,7 @@ module.exports = {
     executableName,
     appBundleId: appId,
     appCategoryType: "public.app-category.developer-tools",
-    appCopyright: `Copyright © ${new Date().getFullYear()} Any Harness`,
+    appCopyright: `Copyright © ${new Date().getFullYear()} Zinc`,
     icon: iconBasePath,
     asar: true,
     prune: true,
@@ -61,8 +61,8 @@ module.exports = {
       /^\/node_modules\/sql\.js\/dist\/.*\.wasm$/
     ],
     win32metadata: {
-      CompanyName: "Any Harness",
-      FileDescription: "Any Harness desktop workflow orchestrator",
+      CompanyName: "Zinc",
+      FileDescription: "Zinc desktop workflow orchestrator",
       InternalName: executableName,
       OriginalFilename: `${executableName}.exe`,
       ProductName: appName,
@@ -88,7 +88,7 @@ module.exports = {
       name: "@electron-forge/maker-dmg",
       platforms: ["darwin"],
       config: (arch) => ({
-        name: `any-harness-${require("./package.json").version}-mac-${arch}`,
+        name: `zinc-${require("./package.json").version}-mac-${arch}`,
         icon: `${iconBasePath}.icns`,
         overwrite: true,
         format: "UDZO"
@@ -99,9 +99,9 @@ module.exports = {
       platforms: ["win32"],
       config: {
         name: appName,
-        shortName: "AnyHarness",
+        shortName: "Zinc",
         description: "Local multi-agent workflow orchestrator desktop application.",
-        manufacturer: "Any Harness",
+        manufacturer: "Zinc",
         exe: `${executableName}.exe`,
         icon: `${iconBasePath}.ico`,
         appUserModelId: appId,
@@ -153,7 +153,7 @@ module.exports = {
 };
 
 async function materializeRuntimeWorkspacePackages(buildPath) {
-  const scopePath = path.join(buildPath, "node_modules", "@any-harness");
+  const scopePath = path.join(buildPath, "node_modules", "@zinc");
   await fs.mkdir(scopePath, { recursive: true });
   for (const packageName of runtimeWorkspacePackages) {
     const sourcePath = path.join(projectRoot, "packages", "oss", packageName);

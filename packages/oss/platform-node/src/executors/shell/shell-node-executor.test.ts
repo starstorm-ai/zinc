@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import path from "node:path";
-import type { JsonValue } from "@any-harness/core";
-import { BUILTIN_NODE_KINDS } from "@any-harness/node-schema";
-import type { NodeExecutionContext } from "@any-harness/execution-engine";
+import type { JsonValue } from "@zinc/core";
+import { BUILTIN_NODE_KINDS } from "@zinc/node-schema";
+import type { NodeExecutionContext } from "@zinc/execution-engine";
 import type { ShellRunnerPort } from "../../ports";
 import { ShellNodeExecutor } from "./shell-node-executor";
 

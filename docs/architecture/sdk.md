@@ -1,4 +1,4 @@
-# `@any-harness/sdk`
+# `@zinc/sdk`
 
 > 状态：平台无关的 SDK 基线已实现。API DTO、CallerContext、Extension Registry 等收敛项见 [engineering-backlog.md](../engineering-backlog.md)。
 
@@ -18,11 +18,11 @@ Desktop、未来 CLI/MCP 和第三方 App 应使用同一套 `HarnessClient` 语
 为减少包数量，当前公共 contract 从 SDK 子路径导出：
 
 ```ts
-import type { HarnessClient } from "@any-harness/sdk/api";
-import { createHarness } from "@any-harness/sdk";
+import type { HarnessClient } from "@zinc/sdk/api";
+import { createHarness } from "@zinc/sdk";
 ```
 
-当前不创建 `@any-harness/api` 或 `@any-harness/contracts`。只有 Remote/Web Client 成为独立消费者、且只安装 contract 的收益足以抵消版本与发布成本时，才考虑拆包。
+当前不创建 `@zinc/api` 或 `@zinc/contracts`。只有 Remote/Web Client 成为独立消费者、且只安装 contract 的收益足以抵消版本与发布成本时，才考虑拆包。
 
 ## 3. 依赖规则
 

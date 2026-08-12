@@ -1,4 +1,4 @@
-# `@any-harness/core`
+# `@zinc/core`
 
 > 状态：最小基础契约已实现。Extension manifest/version 校验等增强项见 [engineering-backlog.md](../engineering-backlog.md)。
 
@@ -139,7 +139,7 @@ Workflow 和 Execution 的纯逻辑不得直接调用：
 }
 ```
 
-禁止 `@any-harness/core/src/*` deep import。新增 export 前必须说明跨包消费者和稳定性。
+禁止 `@zinc/core/src/*` deep import。新增 export 前必须说明跨包消费者和稳定性。
 
 ## 7. 代码位置
 

@@ -1,6 +1,6 @@
 import vm from "node:vm";
-import type { JsonValue } from "@any-harness/core";
-import type { EvaluationContext, ExpressionEvaluator } from "@any-harness/execution-engine";
+import type { JsonValue } from "@zinc/core";
+import type { EvaluationContext, ExpressionEvaluator } from "@zinc/execution-engine";
 
 export interface NodeVmExpressionEvaluatorOptions {
   timeoutMs?: number;

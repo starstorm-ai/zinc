@@ -1,4 +1,4 @@
-import type { Clock } from "@any-harness/core";
+import type { Clock } from "@zinc/core";
 
 export class FakeClock implements Clock {
   private instant: Date;

@@ -2,7 +2,7 @@
 
 > 状态：当前实现与发布约束。架构边界见 [desktop.md](../architecture/desktop.md)。`forge.config.cjs` 是打包行为的唯一事实来源，本文说明如何使用和验证它。
 
-Any Harness uses Electron Forge for the complete desktop build pipeline:
+Zinc uses Electron Forge for the complete desktop build pipeline:
 
 - Electron Packager creates local `.app` and `.exe` application bundles.
 - `@electron-forge/maker-dmg` creates macOS DMG images.
@@ -91,8 +91,8 @@ products.
 For unattended enterprise deployment:
 
 ```powershell
-msiexec /i "Any Harness.msi" /quiet /norestart
-msiexec /x "Any Harness.msi" /quiet /norestart
+msiexec /i "Zinc.msi" /quiet /norestart
+msiexec /x "Zinc.msi" /quiet /norestart
 ```
 
 ## Checksums
@@ -143,7 +143,7 @@ and the MSI. Keep certificates and passwords outside the repository.
 - Runtime dependencies stay in `dependencies`; build and renderer-only
   dependencies stay in `devDependencies` so Forge can prune them.
 - npm workspace packages are development-time symlinks. Forge's
-  `packageAfterPrune` hook replaces `node_modules/@any-harness/*` symlinks with
+  `packageAfterPrune` hook replaces `node_modules/@zinc/*` symlinks with
   each runtime package's `package.json` and built `dist/`, so the ASAR never
   depends on `packages/oss/*` paths that are excluded from the bundle.
 - The runtime workspace allowlist currently contains `core`, `node-schema`,
@@ -164,7 +164,7 @@ and the MSI. Keep certificates and passwords outside the repository.
 不要只验证 `npm run build`。至少检查：
 
 1. `app.asar` 中存在 `apps/desktop/dist` 和六个 materialized runtime packages。
-2. `node_modules/@any-harness/*` 不是指向仓库 `packages/oss/*` 的 symlink。
+2. `node_modules/@zinc/*` 不是指向仓库 `packages/oss/*` 的 symlink。
 3. SQL.js WASM 位于 Electron resources，并可被 packaged main process 加载。
 4. 应用可启动、创建简单 Workflow，并从 Agent 或 Shell 节点发起一次执行。
 5. macOS ad-hoc/trusted signature 或 Windows Authenticode verification 成功。

@@ -1,4 +1,4 @@
-# `@any-harness/testing`
+# `@zinc/testing`
 
 > 状态：确定性测试工具与 Memory Adapter 已实现；公开 conformance/golden/replay kit 尚未完成，见 [engineering-backlog.md](../engineering-backlog.md)。
 
@@ -137,7 +137,7 @@ Fixture helper 只能减少样板，不能绕过 Schema/Validation 或直接构�
 
 ## 9. 目标 Conformance Kit
 
-未来由 `@any-harness/testing` 导出工厂式 contract：
+未来由 `@zinc/testing` 导出工厂式 contract：
 
 ```ts
 runWorkflowRepositoryContract(() => createRepository());

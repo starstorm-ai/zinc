@@ -5,19 +5,19 @@
     "jsx": "react-jsx",
     "baseUrl": ".",
     "paths": {
-      "@any-harness/core": ["packages/oss/core/src/index.ts"],
-      "@any-harness/core/*": ["packages/oss/core/src/*"],
-      "@any-harness/node-schema": ["packages/oss/node-schema/src/index.ts"],
-      "@any-harness/node-schema/*": ["packages/oss/node-schema/src/*"],
-      "@any-harness/workflow": ["packages/oss/workflow/src/index.ts"],
-      "@any-harness/workflow/*": ["packages/oss/workflow/src/*"],
-      "@any-harness/execution-engine": ["packages/oss/execution-engine/src/index.ts"],
-      "@any-harness/execution-engine/*": ["packages/oss/execution-engine/src/*"],
-      "@any-harness/sdk": ["packages/oss/sdk/src/index.ts"],
-      "@any-harness/sdk/*": ["packages/oss/sdk/src/*"],
-      "@any-harness/platform-node": ["packages/oss/platform-node/src/index.ts"],
-      "@any-harness/platform-node/*": ["packages/oss/platform-node/src/*"],
-      "@any-harness/testing": ["packages/oss/testing/src/index.ts"]
+      "@zinc/core": ["packages/oss/core/src/index.ts"],
+      "@zinc/core/*": ["packages/oss/core/src/*"],
+      "@zinc/node-schema": ["packages/oss/node-schema/src/index.ts"],
+      "@zinc/node-schema/*": ["packages/oss/node-schema/src/*"],
+      "@zinc/workflow": ["packages/oss/workflow/src/index.ts"],
+      "@zinc/workflow/*": ["packages/oss/workflow/src/*"],
+      "@zinc/execution-engine": ["packages/oss/execution-engine/src/index.ts"],
+      "@zinc/execution-engine/*": ["packages/oss/execution-engine/src/*"],
+      "@zinc/sdk": ["packages/oss/sdk/src/index.ts"],
+      "@zinc/sdk/*": ["packages/oss/sdk/src/*"],
+      "@zinc/platform-node": ["packages/oss/platform-node/src/index.ts"],
+      "@zinc/platform-node/*": ["packages/oss/platform-node/src/*"],
+      "@zinc/testing": ["packages/oss/testing/src/index.ts"]
     }
   },
   "include": ["packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx", "vite.config.ts", "vitest.config.ts"]

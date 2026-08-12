@@ -1,5 +1,5 @@
-import type { CapabilityId, JsonSchema, JsonValue } from "@any-harness/core";
-import type { WorkflowNodeSpec } from "@any-harness/node-schema";
+import type { CapabilityId, JsonSchema, JsonValue } from "@zinc/core";
+import type { WorkflowNodeSpec } from "@zinc/node-schema";
 
 export const WORKFLOW_SCHEMA_VERSION = 1 as const;
 

@@ -1,6 +1,6 @@
-import { DomainError } from "@any-harness/core";
-import type { NodeDefinition, NodeDefinitionRegistryPort, NodeKind } from "@any-harness/node-schema";
-import type { ExecutionCoordinator } from "@any-harness/execution-engine";
+import { DomainError } from "@zinc/core";
+import type { NodeDefinition, NodeDefinitionRegistryPort, NodeKind } from "@zinc/node-schema";
+import type { ExecutionCoordinator } from "@zinc/execution-engine";
 import type { HarnessClient, HarnessEventListener, NodeSchemaView, WorkflowOperation } from "../api";
 import { WorkflowApplicationService } from "./workflow-application-service";
 
@@ -32,7 +32,7 @@ export class DefaultHarnessClient implements HarnessClient {
       return this.workflowService.applyOperations(input.workflowId, input.expectedRevision, input.operations);
     },
     validate: async (input: { workflowId: string }) => { this.ensureOpen(); return this.workflowService.validateDraft(input.workflowId); },
-    validateGraph: async (input: { graph: import("@any-harness/workflow").EditableWorkflowGraph }) => { this.ensureOpen(); return this.workflowService.validateGraph(input.graph); },
+    validateGraph: async (input: { graph: import("@zinc/workflow").EditableWorkflowGraph }) => { this.ensureOpen(); return this.workflowService.validateGraph(input.graph); },
     publish: async (input: { workflowId: string; expectedRevision: number }) => { this.ensureOpen(); return this.workflowService.publish(input.workflowId, input.expectedRevision); },
     export: async (input: { workflowId: string }) => { this.ensureOpen(); return this.workflowService.serializeWorkflow(input.workflowId); },
     rename: async (input: { workflowId: string; expectedRevision: number; name?: string; description?: string }) => { this.ensureOpen(); return this.workflowService.renameWorkflow(input.workflowId, input.expectedRevision, input); },
@@ -42,7 +42,7 @@ export class DefaultHarnessClient implements HarnessClient {
       this.ensureOpen();
       return this.workflowService.assignProjectFile(input.workflowId, input.projectId, input.filePath);
     },
-    importProjectDocument: async (input: { projectId: string; filePath: string; document: import("@any-harness/workflow").WorkflowDocument }) => {
+    importProjectDocument: async (input: { projectId: string; filePath: string; document: import("@zinc/workflow").WorkflowDocument }) => {
       this.ensureOpen();
       return this.workflowService.loadProjectDocument(input.projectId, input.filePath, input.document);
     },

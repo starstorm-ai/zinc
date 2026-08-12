@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
 import { agentThreadId, currentAgentConversation, upsertAgentConversationSnapshot } from "./agent-conversation";
 
 describe("agent conversation history", () => {

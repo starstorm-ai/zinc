@@ -1,6 +1,6 @@
 # Runtime MCP
 
-> 状态：当前实现说明。Runtime MCP 是 Agent 节点执行期间的内部结果通道，位于 `@any-harness/platform-node`；它与未来供外部 Agent 创建/管理 Workflow 的 [MCP Server](./mcp-server.md) 不是同一个组件。
+> 状态：当前实现说明。Runtime MCP 是 Agent 节点执行期间的内部结果通道，位于 `@zinc/platform-node`；它与未来供外部 Agent 创建/管理 Workflow 的 [MCP Server](./mcp-server.md) 不是同一个组件。
 
 ## 1. 为什么需要独立结果通道
 
@@ -72,7 +72,7 @@ binding = bindingId + sessionId + runId + nodeId + executionId + attempt
 
 对 Provider 暴露的是：
 
-- server name：`any-harness-runtime`；
+- server name：`zinc-runtime`；
 - loopback Streamable HTTP URL：`http://127.0.0.1:{port}/mcp/{bindingId}`；
 - 随机 bearer token；
 - 本次 contract 开启的工具列表。
@@ -84,7 +84,7 @@ binding = bindingId + sessionId + runId + nodeId + executionId + attempt
 - binding 带过期时间；finalize/close 后不可继续写入。
 - HTTP 只监听 `127.0.0.1`，只接受 `POST`，请求体当前限制为 1 MiB。
 - Runtime 不把 token 持久化到 `AgentStateStore`。
-- 节点业务 MCP 禁止使用保留名称 `any-harness-runtime`。
+- 节点业务 MCP 禁止使用保留名称 `zinc-runtime`。
 
 Fake Connector 测试可通过同一 binding 的 in-process `invokeTool` 调用，不改变工具语义。
 

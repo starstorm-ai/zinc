@@ -2,9 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { replacementPlan, type ExecutionSnapshot } from "@any-harness/execution-engine";
-import { documentFromEditableGraph, type WorkflowRecord } from "@any-harness/workflow";
-import { FakeClock, workflowGraph } from "@any-harness/testing";
+import { replacementPlan, type ExecutionSnapshot } from "@zinc/execution-engine";
+import { documentFromEditableGraph, type WorkflowRecord } from "@zinc/workflow";
+import { FakeClock, workflowGraph } from "@zinc/testing";
 import { SqliteDatabase } from "./database";
 import { SqliteExecutionStore } from "./execution-store";
 import { SqliteWorkflowRepository } from "./workflow-repository";
@@ -45,7 +45,7 @@ describe("SQLite adapters", () => {
 });
 
 async function databaseFixture() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "any-harness-sqlite-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "zinc-sqlite-"));
   temporaryDirectories.push(directory);
   const options = {
     filePath: path.join(directory, "harness.sqlite"),

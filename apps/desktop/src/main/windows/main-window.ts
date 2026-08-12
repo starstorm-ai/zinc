@@ -21,7 +21,7 @@ export async function createMainWindow({
     height: 940,
     minWidth: 1120,
     minHeight: 760,
-    title: "Any Harness",
+    title: "Zinc",
     backgroundColor: "#10141b",
     webPreferences: {
       preload: preloadPath,

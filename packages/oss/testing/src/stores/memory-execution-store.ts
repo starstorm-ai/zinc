@@ -1,5 +1,5 @@
-import { DomainError } from "@any-harness/core";
-import type { ExecutionRun, ExecutionSnapshot, ExecutionStore, NodeAttempt, TransitionPlan } from "@any-harness/execution-engine";
+import { DomainError } from "@zinc/core";
+import type { ExecutionRun, ExecutionSnapshot, ExecutionStore, NodeAttempt, TransitionPlan } from "@zinc/execution-engine";
 
 export class MemoryExecutionStore implements ExecutionStore {
   private readonly snapshots = new Map<string, ExecutionSnapshot>();

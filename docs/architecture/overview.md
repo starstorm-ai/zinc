@@ -1,4 +1,4 @@
-# Any Harness Monorepo 架构
+# Zinc Monorepo 架构
 
 日期：2026-08-03
 
@@ -18,17 +18,17 @@
 
 ```mermaid
 flowchart TB
-    CORE["@any-harness/core"]
-    SCHEMA["@any-harness/node-schema"]
-    WORKFLOW["@any-harness/workflow"]
-    ENGINE["@any-harness/execution-engine"]
-    SDK["@any-harness/sdk"]
-    PLATFORM["@any-harness/platform-node"]
-    TESTING["@any-harness/testing"]
+    CORE["@zinc/core"]
+    SCHEMA["@zinc/node-schema"]
+    WORKFLOW["@zinc/workflow"]
+    ENGINE["@zinc/execution-engine"]
+    SDK["@zinc/sdk"]
+    PLATFORM["@zinc/platform-node"]
+    TESTING["@zinc/testing"]
 
-    ENT["@any-harness/entitlements (private)"]
-    WPRO["@any-harness/workflow-pro (private)"]
-    EPRO["@any-harness/execution-engine-pro (private)"]
+    ENT["@zinc/entitlements (private)"]
+    WPRO["@zinc/workflow-pro (private)"]
+    EPRO["@zinc/execution-engine-pro (private)"]
 
     DESKTOP["apps/desktop"]
     CLI["apps/cli"]
@@ -68,7 +68,7 @@ flowchart TB
 ## 3. 当前目录
 
 ```text
-any-harness/
+zinc/
 ├── apps/
 │   ├── desktop/                 # 已实现 Electron 宿主
 │   ├── cli/                     # Placeholder
@@ -128,7 +128,7 @@ flowchart LR
 因此：
 
 - 不创建独立、重复业务逻辑的 `api` 包。
-- 公共 DTO 从 `@any-harness/sdk/api` 导出。
+- 公共 DTO 从 `@zinc/sdk/api` 导出。
 - CLI 永远不是 SDK 的替代品，也不被 Desktop/MCP 调用。
 - 将来出现独立远程协议消费者后，再评估拆出纯 contracts 包。
 
@@ -248,7 +248,7 @@ ExecutionExtension
 
 ## 12. 命名约定
 
-- Node Kind 使用 `namespace:name`，例如 `any-harness:agent`。
+- Node Kind 使用 `namespace:name`，例如 `zinc:agent`。
 - 持久化节点版本叫 `kindVersion`。
 - Workflow 文档版本叫 `schemaVersion`，当前为数字 `1`。
 - 单次节点执行叫 `NodeAttempt`；UI 聚合投影叫 `NodeRunSummary`。

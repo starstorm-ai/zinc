@@ -18,10 +18,10 @@ import {
   type NodeProps
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { NodeKind } from "@any-harness/node-schema";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import type { EditableWorkflowGraph } from "@any-harness/workflow";
-import type { AgentDetection } from "@any-harness/sdk/api";
+import type { NodeKind } from "@zinc/node-schema";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import type { EditableWorkflowGraph } from "@zinc/workflow";
+import type { AgentDetection } from "@zinc/sdk/api";
 import { getWorkflowNodeMetadata, WorkflowNodePersonaContent } from "./workflow-card-editor";
 import { workflowNodeDescription, workflowOutletTone } from "./workflow-node-presentation";
 
@@ -279,11 +279,11 @@ function WorkflowNodeView({ data, selected }: NodeProps<WorkflowFlowNode>) {
 }
 
 function outletsForNode(node: EditableWorkflowGraph["nodes"][number], edges: EditableWorkflowGraph["edges"]) {
-  if (node.kind === "any-harness:if") return ["true", "false"];
-  if (node.kind === "any-harness:loop") return ["body", "done"];
-  if (node.kind === "any-harness:approval") return ["approved", "rejected"];
-  if (["any-harness:agent", "any-harness:shell"].includes(node.kind)) return ["success", "failure"];
-  if (node.kind === "any-harness:parallel") {
+  if (node.kind === "zinc:if") return ["true", "false"];
+  if (node.kind === "zinc:loop") return ["body", "done"];
+  if (node.kind === "zinc:approval") return ["approved", "rejected"];
+  if (["zinc:agent", "zinc:shell"].includes(node.kind)) return ["success", "failure"];
+  if (node.kind === "zinc:parallel") {
     const configured = Array.isArray(node.config.branches) ? node.config.branches.map(String).filter(Boolean) : [];
     const connected = edges.filter((edge) => edge.from === node.id).map((edge) => edge.outlet);
     return [...new Set(configured.length ? configured : connected.length ? connected : ["branch-1", "branch-2"])];
@@ -303,8 +303,8 @@ function humanizeFieldName(value: string) {
 
 function statusForNode(type: NodeKind, runStatus?: string) {
   if (runStatus) return runStatus;
-  if (type === "any-harness:if" || type === "any-harness:approval") return "review";
-  if (type === "any-harness:shell") return "awaiting";
+  if (type === "zinc:if" || type === "zinc:approval") return "review";
+  if (type === "zinc:shell") return "awaiting";
   return "ready";
 }
 

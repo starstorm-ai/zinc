@@ -1,6 +1,6 @@
-import type { JsonSchema, JsonValue } from "@any-harness/core";
-import type { NodeKind, WorkflowNodeSpec } from "@any-harness/node-schema";
-import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@any-harness/execution-engine";
+import type { JsonSchema, JsonValue } from "@zinc/core";
+import type { NodeKind, WorkflowNodeSpec } from "@zinc/node-schema";
+import type { ExecutionEvent, ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@zinc/execution-engine";
 import type {
   EditableWorkflowGraph,
   WorkflowDocument,
@@ -8,8 +8,8 @@ import type {
   WorkflowOperation,
   WorkflowValidationResult,
   WorkflowVersion,
-} from "@any-harness/workflow";
-export type { WorkflowOperation } from "@any-harness/workflow";
+} from "@zinc/workflow";
+export type { WorkflowOperation } from "@zinc/workflow";
 
 export interface NodeSchemaView {
   kind: NodeKind;

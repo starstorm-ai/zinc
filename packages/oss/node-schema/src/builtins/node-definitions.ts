@@ -1,4 +1,4 @@
-import type { JsonSchema } from "@any-harness/core";
+import type { JsonSchema } from "@zinc/core";
 import {
   BUILTIN_NODE_KINDS,
   type NodeDefinition,

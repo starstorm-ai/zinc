@@ -74,13 +74,13 @@ interface WorkflowNodeSpec {
 内置 Kind：
 
 ```text
-any-harness:agent
-any-harness:shell
-any-harness:if
-any-harness:parallel
-any-harness:join
-any-harness:loop
-any-harness:approval
+zinc:agent
+zinc:shell
+zinc:if
+zinc:parallel
+zinc:join
+zinc:loop
+zinc:approval
 ```
 
 Schema 是公开契约，不等于 OSS 中包含全部执行实现。当前 Agent、Shell、If 可执行；Parallel/Join、Loop、Approval 需要未安装的商业 Capability，因此在创建 Run 前失败。

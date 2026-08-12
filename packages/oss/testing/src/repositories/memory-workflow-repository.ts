@@ -1,5 +1,5 @@
-import { DomainError } from "@any-harness/core";
-import type { WorkflowRecord, WorkflowRepository, WorkflowVersion } from "@any-harness/workflow";
+import { DomainError } from "@zinc/core";
+import type { WorkflowRecord, WorkflowRepository, WorkflowVersion } from "@zinc/workflow";
 
 export class MemoryWorkflowRepository implements WorkflowRepository {
   private readonly workflows = new Map<string, WorkflowRecord>();

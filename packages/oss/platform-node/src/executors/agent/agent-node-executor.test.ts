@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ExecutionSnapshot } from "@any-harness/execution-engine";
-import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions } from "@any-harness/node-schema";
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { ExecutionSnapshot } from "@zinc/execution-engine";
+import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions } from "@zinc/node-schema";
+import type { AgentProfile } from "@zinc/sdk/api";
 import type { AgentServicePort } from "../../ports";
 import { AgentNodeExecutor } from "./agent-node-executor";
 
@@ -91,7 +91,7 @@ describe("AgentNodeExecutor", () => {
   });
 
   it("resolves skill folders and forwards system prompt, skills and MCP servers", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "any-harness-agent-skill-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "zinc-agent-skill-"));
     const skillDirectory = path.join(root, "review-skill");
     await mkdir(skillDirectory);
     await writeFile(path.join(skillDirectory, "SKILL.md"), "---\nname: review-guidelines\ndescription: Review changes\n---\n\nReview carefully.\n");
@@ -179,7 +179,7 @@ describe("AgentNodeExecutor", () => {
 
     await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", skills: ["missing"] } }))
       .resolves.toMatchObject({ status: "failed", error: { code: "AGENT_SKILL_NOT_FOUND" } });
-    await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", mcp: { "any-harness-runtime": {} } } }))
+    await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", mcp: { "zinc-runtime": {} } } }))
       .resolves.toMatchObject({ status: "failed", error: { code: "AGENT_MCP_SERVER_RESERVED" } });
     await expect(new AgentNodeExecutor(agents).execute({ ...base, input: { prompt: "work", cwd: "/workspace", mcp: { invalid: "not-an-object" } } }))
       .resolves.toMatchObject({ status: "failed", error: { code: "AGENT_MCP_INVALID" } });

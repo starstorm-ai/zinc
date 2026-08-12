@@ -1,5 +1,5 @@
-import { createDefaultNodeDefinitions, type NodeKind } from "@any-harness/node-schema";
-import { createDefaultWorkflowGraph, type EditableWorkflowGraph } from "@any-harness/workflow";
+import { createDefaultNodeDefinitions, type NodeKind } from "@zinc/node-schema";
+import { createDefaultWorkflowGraph, type EditableWorkflowGraph } from "@zinc/workflow";
 
 export class WorkflowBuilder {
   private readonly definitions = createDefaultNodeDefinitions();

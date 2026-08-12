@@ -1,6 +1,6 @@
 {
-  "name": "any-harness",
-  "productName": "Any Harness",
+  "name": "zinc",
+  "productName": "Zinc",
   "version": "0.1.0",
   "private": true,
   "workspaces": [
@@ -9,7 +9,7 @@
     "apps/*"
   ],
   "description": "Embeddable workflow and agent execution platform with a desktop host.",
-  "author": "Any Harness",
+  "author": "Zinc",
   "license": "UNLICENSED",
   "main": "apps/desktop/dist/main/main.js",
   "engines": {
@@ -40,12 +40,12 @@
     "checksums": "node scripts/checksums.mjs out/make"
   },
   "dependencies": {
-    "@any-harness/core": "0.1.0",
-    "@any-harness/execution-engine": "0.1.0",
-    "@any-harness/node-schema": "0.1.0",
-    "@any-harness/platform-node": "0.1.0",
-    "@any-harness/sdk": "0.1.0",
-    "@any-harness/workflow": "0.1.0",
+    "@zinc/core": "0.1.0",
+    "@zinc/execution-engine": "0.1.0",
+    "@zinc/node-schema": "0.1.0",
+    "@zinc/platform-node": "0.1.0",
+    "@zinc/sdk": "0.1.0",
+    "@zinc/workflow": "0.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "ajv": "^8.20.0",
     "sql.js": "^1.14.1",

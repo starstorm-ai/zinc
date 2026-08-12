@@ -1,4 +1,4 @@
-# `@any-harness/mcp-server` 应用包设计
+# `@zinc/mcp-server` 应用包设计
 
 日期：2026-08-03
 
@@ -191,7 +191,7 @@ Tool 返回以结构化内容为主，并附简短文本摘要：
 
 ```ts
 interface McpToolResult<T> {
-  apiVersion: "any-harness.mcp/v1";
+  apiVersion: "zinc.mcp/v1";
   data?: T;
   error?: ApiErrorDto;
   diagnostics?: DiagnosticDto[];
@@ -208,10 +208,10 @@ interface McpToolResult<T> {
 建议提供只读、可缓存的 Resource：
 
 ```text
-any-harness://nodes/{kind}/schema
-any-harness://workflows/{workflowId}
-any-harness://executions/{executionId}
-any-harness://executions/{executionId}/events
+zinc://nodes/{kind}/schema
+zinc://workflows/{workflowId}
+zinc://executions/{executionId}
+zinc://executions/{executionId}/events
 ```
 
 规则：
@@ -307,7 +307,7 @@ Transport 只负责连接和身份上下文，不改变 Tool 业务语义。
 
 ### 集成与 E2E
 
-- 使用 `@any-harness/testing` Workflow fixture 完成 discover → create → validate → execute → observe。
+- 使用 `@zinc/testing` Workflow fixture 完成 discover → create → validate → execute → observe。
 - 两个 Agent 并发修改同一 Workflow 的冲突处理。
 - stdio 协议输出无日志污染。
 - HTTP auth、session teardown、cancel 和 reconnect。

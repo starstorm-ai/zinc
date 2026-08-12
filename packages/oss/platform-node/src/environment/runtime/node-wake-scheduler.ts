@@ -1,4 +1,4 @@
-import type { WakeScheduler } from "@any-harness/execution-engine";
+import type { WakeScheduler } from "@zinc/execution-engine";
 
 export class NodeWakeScheduler implements WakeScheduler {
   schedule(at: string, task: () => void): void {

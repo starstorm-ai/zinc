@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions } from "@any-harness/node-schema";
-import { compileWorkflow, documentFromEditableGraph, validateCompiledWorkflow, type WorkflowVersion } from "@any-harness/workflow";
-import { ControllableExecutor, DeterministicIdGenerator, FakeClock, MemoryExecutionStore, workflowGraph } from "@any-harness/testing";
+import { BUILTIN_NODE_KINDS, createDefaultNodeDefinitions } from "@zinc/node-schema";
+import { compileWorkflow, documentFromEditableGraph, validateCompiledWorkflow, type WorkflowVersion } from "@zinc/workflow";
+import { ControllableExecutor, DeterministicIdGenerator, FakeClock, MemoryExecutionStore, workflowGraph } from "@zinc/testing";
 import { NodeExecutorRegistry } from "../executors/node-executor-registry";
 import type { NodeExecutor, NodeOutcome } from "../executors/node-executor";
 import type { ExpressionEvaluator } from "../evaluation/evaluator";

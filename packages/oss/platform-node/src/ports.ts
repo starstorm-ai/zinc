@@ -1,4 +1,4 @@
-import type { AgentProfile } from "@any-harness/sdk/api";
+import type { AgentProfile } from "@zinc/sdk/api";
 import type { AgentTurnInput, AgentTurnResult } from "./agent/core/runtime-service";
 import type { ShellRunInput, ShellRunResult } from "./shell/core/types";
 

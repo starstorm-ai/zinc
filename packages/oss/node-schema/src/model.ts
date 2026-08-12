@@ -1,15 +1,15 @@
-import type { CapabilityId, JsonSchema, JsonValue } from "@any-harness/core";
+import type { CapabilityId, JsonSchema, JsonValue } from "@zinc/core";
 
 export type NodeKind = `${string}:${string}`;
 
 export const BUILTIN_NODE_KINDS = {
-  agent: "any-harness:agent",
-  shell: "any-harness:shell",
-  if: "any-harness:if",
-  parallel: "any-harness:parallel",
-  join: "any-harness:join",
-  loop: "any-harness:loop",
-  approval: "any-harness:approval",
+  agent: "zinc:agent",
+  shell: "zinc:shell",
+  if: "zinc:if",
+  parallel: "zinc:parallel",
+  join: "zinc:join",
+  loop: "zinc:loop",
+  approval: "zinc:approval",
 } as const satisfies Record<string, NodeKind>;
 
 export type BuiltinNodeKind = typeof BUILTIN_NODE_KINDS[keyof typeof BUILTIN_NODE_KINDS];

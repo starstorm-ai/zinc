@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ExecutionRun, ExecutionSnapshot } from "@any-harness/execution-engine";
+import type { ExecutionRun, ExecutionSnapshot } from "@zinc/execution-engine";
 import {
   agentNodeParticipated,
   currentAgentConversation,
@@ -8,8 +8,8 @@ import {
   upsertAgentConversationSnapshot
 } from "../agent-conversation";
 
-export const agentConversationResetStoragePrefix = "any-harness.agent-conversation-reset.";
-export const agentConversationClearedThreadStoragePrefix = "any-harness.agent-conversation-cleared-thread.";
+export const agentConversationResetStoragePrefix = "zinc.agent-conversation-reset.";
+export const agentConversationClearedThreadStoragePrefix = "zinc.agent-conversation-cleared-thread.";
 
 export interface AgentConversationClient {
   getRunSnapshot(runId: string): Promise<unknown>;

@@ -1,5 +1,5 @@
 import type { IpcMain } from "electron";
-import type { NodeHarness } from "@any-harness/platform-node";
+import type { NodeHarness } from "@zinc/platform-node";
 import type { FileDialogService } from "../dialogs/file-dialog-service";
 import { registerAgentHandlers } from "../features/agents/register-agent-handlers";
 import { registerExecutionHandlers } from "../features/executions/register-execution-handlers";

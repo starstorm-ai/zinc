@@ -1,5 +1,5 @@
-import type { JsonValue } from "@any-harness/core";
-import type { NodeKind } from "@any-harness/node-schema";
+import type { JsonValue } from "@zinc/core";
+import type { NodeKind } from "@zinc/node-schema";
 import type { NodeExecutionContext, NodeExecutor, NodeExecutorRegistryPort, NodeOutcome } from "./node-executor";
 
 export class NodeExecutorRegistry implements NodeExecutorRegistryPort {
