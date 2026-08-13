@@ -6,7 +6,8 @@
   min-height: 0;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 8px;
   padding: 3px 10px;
   border-bottom: 1px solid var(--colorNeutralStroke2);
   background: var(--colorNeutralBackground2);
@@ -19,6 +20,20 @@
   margin: 0;
   padding: 0;
   gap: 1px;
+}
+
+.executionControlBar .workflowControlToolbar {
+  margin-left: auto;
+}
+
+.workflowControlToolbar .fui-Switch {
+  padding: 0 4px;
+}
+
+.workflowControlToolbar > .fui-ToolbarButton {
+  min-width: 30px;
+  width: 30px;
+  height: 30px;
 }
 
 .executionControlButtonWrap {

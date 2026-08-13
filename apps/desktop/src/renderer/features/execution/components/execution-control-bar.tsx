@@ -1,11 +1,12 @@
 import React from "react";
-import { Spinner, Toolbar, ToolbarButton, ToolbarDivider, Tooltip } from "@fluentui/react-components";
+import { Spinner, Switch, Toolbar, ToolbarButton, ToolbarDivider, Tooltip } from "@fluentui/react-components";
 import {
   ArrowClockwise20Regular,
   ArrowReset20Regular,
   ArrowStepOver20Regular,
   Pause20Regular,
   Play20Filled,
+  Save20Regular,
   Stop20Filled,
 } from "@fluentui/react-icons";
 import type { ExecutionRun, ExecutionSnapshot, NodeExecutionActions } from "@zinc/execution-engine";
@@ -23,6 +24,9 @@ export function ExecutionControlBar({
   starting,
   stopping,
   controlAction,
+  viewMode,
+  saveState,
+  canSave,
   onStart,
   onPause,
   onContinue,
@@ -30,6 +34,8 @@ export function ExecutionControlBar({
   onRestart,
   onStep,
   onRetry,
+  onViewModeChange,
+  onSave,
 }: {
   selectedNode?: EditableWorkflowGraph["nodes"][number];
   selectedRun?: ExecutionRun;
@@ -39,6 +45,9 @@ export function ExecutionControlBar({
   starting: boolean;
   stopping: boolean;
   controlAction: ControlAction;
+  viewMode: "canvas" | "cards";
+  saveState: "idle" | "saving" | "saved" | "error";
+  canSave: boolean;
   onStart: () => Promise<void>;
   onPause: () => Promise<void>;
   onContinue: () => Promise<void>;
@@ -46,6 +55,8 @@ export function ExecutionControlBar({
   onRestart: () => Promise<void>;
   onStep: () => Promise<void>;
   onRetry: () => Promise<void>;
+  onViewModeChange: (viewMode: "canvas" | "cards") => void;
+  onSave: () => void;
 }) {
   const run = snapshot?.run ?? selectedRun;
   const controlMode = run?.control?.mode ?? "continuous";
@@ -106,6 +117,23 @@ export function ExecutionControlBar({
           icon={controlAction === "retry" ? <Spinner size="tiny" /> : <ArrowClockwise20Regular />}
           onClick={onRetry}
         />
+      </Toolbar>
+      <Toolbar className="workflowControlToolbar" aria-label="Workflow view and file controls" size="small">
+        <Tooltip content={viewMode === "canvas" ? "Switch to cards view" : "Switch to canvas view"} relationship="label">
+          <Switch
+            checked={viewMode === "cards"}
+            aria-label={viewMode === "canvas" ? "Switch to cards view" : "Switch to canvas view"}
+            onChange={(_event, data) => onViewModeChange(data.checked ? "cards" : "canvas")}
+          />
+        </Tooltip>
+        <Tooltip content={saveState === "saving" ? "Saving workflow" : "Save workflow"} relationship="label">
+          <ToolbarButton
+            aria-label={saveState === "saving" ? "Saving workflow" : "Save workflow"}
+            disabled={!canSave || saveState === "saving"}
+            icon={saveState === "saving" ? <Spinner size="tiny" /> : <Save20Regular />}
+            onClick={onSave}
+          />
+        </Tooltip>
       </Toolbar>
     </div>
   );
