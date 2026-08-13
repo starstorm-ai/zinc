@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Avatar,
   Button,
-  Switch,
   Toast,
   ToastBody,
   Toaster,
@@ -12,14 +11,12 @@ import {
 } from "@fluentui/react-components";
 import {
   CheckmarkCircle20Filled,
-  ErrorCircle20Filled,
-  Save20Regular
+  ErrorCircle20Filled
 } from "@fluentui/react-icons";
 import type { JsonValue } from "@zinc/core";
 import type { ExecutionRun, NodeExecutionActions } from "@zinc/execution-engine";
 import { editableGraphFromDocument, type EditableWorkflowGraph, type WorkflowRecord, type WorkflowValidationResult } from "@zinc/workflow";
 import type { ProjectRecord } from "../../shared/contracts/project.contract";
-import appIconUrl from "../assets/app-icon.png";
 import type { AgentDetection } from "@zinc/sdk/api";
 import { useRunTracker } from "../features/execution";
 import { ExecutionControlBar } from "../features/execution/components/execution-control-bar";
@@ -624,6 +621,9 @@ export function DesktopApp() {
       starting={execution.starting}
       stopping={execution.stopping}
       controlAction={execution.controlAction}
+      viewMode={viewMode}
+      saveState={saveState}
+      canSave={Boolean(graph)}
       onStart={() => runControl(startSelectedNode)}
       onPause={() => runControl(execution.pauseRun)}
       onContinue={() => runControl(execution.continueRun)}
@@ -631,33 +631,13 @@ export function DesktopApp() {
       onRestart={() => runControl(() => execution.restartRun(clearedAgentThreadIds(execution.selectedRun)))}
       onStep={() => runControl(execution.stepRun)}
       onRetry={() => runControl(() => execution.retryAttempt(nodeActions.retry.attemptId ?? ""))}
+      onViewModeChange={setViewMode}
+      onSave={() => void saveDraftWithToast()}
     />
   );
 
   return (
     <main className="app">
-      <header className="topbar">
-        <div className="brand">
-          <img className="mark" src={appIconUrl} alt="" aria-hidden="true" />
-          <strong>zinc</strong>
-        </div>
-        <Switch
-          className="workflowViewSwitch"
-          checked={viewMode === "cards"}
-          label={viewMode === "cards" ? "Cards" : "Canvas"}
-          onChange={(_event, data) => setViewMode(data.checked ? "cards" : "canvas")}
-        />
-        <Button
-          appearance="subtle"
-          size="small"
-          icon={<Save20Regular />}
-          disabled={!graph || saveState === "saving"}
-          onClick={() => void saveDraftWithToast()}
-        >
-          {saveState === "saving" ? "Saving…" : "Save"}
-        </Button>
-      </header>
-
       <Toaster toasterId={saveToasterId} position="top" />
 
       <div className="workspaceShell">

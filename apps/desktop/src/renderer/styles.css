@@ -142,51 +142,8 @@ button:not([class*="fui-"]).primary:hover {
   min-width: 0;
   height: 100vh;
   display: grid;
-  grid-template-rows: 48px 1fr;
+  grid-template-rows: 1fr;
   background: var(--bg-sunken);
-}
-
-.topbar {
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 18px;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.brand strong {
-  font-size: 18px;
-  line-height: 20px;
-  font-weight: 700;
-  text-transform: lowercase;
-}
-
-.mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  display: block;
-  object-fit: cover;
-  box-shadow: var(--shadow-raised);
-}
-
-.workflowViewSwitch.fui-Switch {
-  flex: 0 0 auto;
-  padding: 0;
-}
-
-.workflowViewSwitch .fui-Switch__label {
-  min-width: 48px;
-  color: var(--colorNeutralForeground1);
-  font-weight: var(--fontWeightSemibold);
 }
 
 .saveToast.fui-Toast {
